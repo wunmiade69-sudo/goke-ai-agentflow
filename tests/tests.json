@@ -1,0 +1,31 @@
+[
+  {
+    "name": "Create an account and workspace",
+    "sanity": true,
+    "viewport": "desktop",
+    "covers": ["Supabase sign up and sign in", "organization creation", "owner membership provisioning", "workspace data isolation"],
+    "steps": ["Create an account and confirm email if requested", "Sign in", "Create a workspace named Tobi Tech"],
+    "expected": "The Tobi Tech workspace opens and the new account is its owner."
+  },
+  {
+    "name": "Create and configure an agent",
+    "viewport": "desktop",
+    "covers": ["Agent CRUD", "provider/model selection", "agent status and autonomy persistence"],
+    "steps": ["Open Agent studio", "Create Support Desk", "Edit its welcome message", "Refresh the page"],
+    "expected": "Support Desk remains present with its saved configuration."
+  },
+  {
+    "name": "Save business knowledge and a channel draft",
+    "viewport": "desktop",
+    "covers": ["Knowledge source creation", "Agent assignment", "Channel draft state"],
+    "steps": ["Save an FAQ", "Create a Telegram channel draft", "Review the channel record"],
+    "expected": "The FAQ is listed and the Telegram channel remains Draft until its provider handshake is verified."
+  },
+  {
+    "name": "AI test chat requires provider configuration",
+    "viewport": "mobile",
+    "covers": ["Agent preview", "Missing provider key error", "Responsive layout"],
+    "steps": ["Create an active agent", "Open Test agent", "Send a message before adding its provider key"],
+    "expected": "The preview explains that the provider key is missing and does not fabricate a response."
+  }
+]
