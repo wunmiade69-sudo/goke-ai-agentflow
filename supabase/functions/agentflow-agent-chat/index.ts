@@ -981,10 +981,13 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
     + maxOutputTokensPerResponse * Math.max(0, maxProviderCallsPerResponse - 1);
   const projectedTokens = projectedInputTokenTotal + maxOutputTokensPerResponse;
   const projectedCost = estimateProviderCost(provider, effectiveModelName, projectedInputTokenTotal, maxOutputTokensPerResponse);
-  // Reserve ten Google Search queries inside the same organisation spend reservation.
-  // This is charged to the business cap even if Google's provider-level monthly free
-  // Search allocation has not been exhausted.
-  const groundingReserveUsd = webBrowsingRequested ? 0.14 : 0;
+  if (webBrowsingRequested && projectedCost.usd === null) {
+    return json({ ok: false, error: 'Web browsing is paused for this model because its AI cost cannot be estimated safely against your business spending cap. Select a supported Google model or contact your administrator.', code: 'web_browsing_cost_unknown' }, 409);
+  }
+  // Reserve up to twenty Google Search queries inside the same organisation spend
+  // reservation at the published $14 / 1,000 request rate. This is deliberately
+  // conservative and does not rely on Google's separate monthly free quota.
+  const groundingReserveUsd = webBrowsingRequested ? 0.28 : 0;
   const projectedCostUsd = projectedCost.usd === null ? null : Number((projectedCost.usd + groundingReserveUsd).toFixed(10));
   const { data: reservation, error: reservationError } = await ctx.supabaseAdmin.rpc('reserve_ai_usage', {
     p_organization_id: organizationId,
