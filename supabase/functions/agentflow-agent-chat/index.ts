@@ -420,10 +420,10 @@ function resolveWebBrowsingMode(settings: Record<string, unknown>): 'off' | 'whe
 
 function shouldUseWebBrowsing(mode: 'off' | 'when_requested' | 'automatic', message: string): boolean {
   if (mode === 'off') return false;
-  const explicit = /\\b(search (?:the )?web|browse (?:the )?web|look up online|find online|research online|check online|on the internet|on the web|find sources|with sources|cite sources|latest|newest|up[- ]to[- ]date|current|right now|today|this week|this month|recent news|news today|breaking news|2026 updates)\\b/i.test(message);
+  const explicit = /\b(?:search\s+(?:(?:the\s+)?(?:web|internet|online|google)|on\s+google)|browse\s+(?:(?:the\s+)?(?:web|internet|online))|look\s+(?:it\s+up\s+)?online|find\s+online|research\s+online|check\s+online|on\s+the\s+internet|on\s+the\s+web|find\s+sources|with\s+sources|cite\s+sources|latest|newest|up[- ]to[- ]date|current|right\s+now|today|this\s+week|this\s+month|recent\s+news|news\s+today|breaking\s+news|2026\s+updates)\b/i.test(message);
   if (explicit) return true;
   if (mode !== 'automatic') return false;
-  return /\\b(current (?:price|rate|president|ceo|law|regulation|version|status)|price|pricing|exchange rate|weather|opening hours|availability|schedule|election|news|release notes|software version|recent developments|latest update)\\b/i.test(message);
+  return /\b(?:current\s+(?:price|rate|president|ceo|law|regulation|version|status)|price|pricing|exchange\s+rate|weather|opening\s+hours|availability|schedule|election|news|release\s+notes|software\s+version|recent\s+developments|latest\s+update)\b/i.test(message);
 }
 
 function providerOutputWasTruncated(provider: string, finishReason: string): boolean {
