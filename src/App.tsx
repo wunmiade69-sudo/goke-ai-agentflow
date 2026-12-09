@@ -64,7 +64,7 @@ const getAgentBrowsingMode = (agent: Agent): WebBrowsingMode => {
   return mode === 'when_requested' || mode === 'automatic' ? mode : 'off';
 };
 const isExplicitWebSearchRequest = (message: string): boolean =>
-  /\\b(?:search\\s+(?:(?:the\\s+)?(?:web|internet|online|google)|on\\s+google)|browse\\s+(?:(?:the\\s+)?(?:web|internet|online))|look\\s+(?:it\\s+up\\s+)?online|find\\s+online|research\\s+online|check\\s+online|on\\s+the\\s+internet|on\\s+the\\s+web|find\\s+sources|with\\s+sources|cite\\s+sources|latest|newest|up[- ]to[- ]date|current|right\\s+now|today|this\\s+week|this\\s+month|recent\\s+news|news\\s+today|breaking\\s+news|2026\\s+updates)\\b/i.test(message);
+  /\b(?:search\s+(?:(?:the\s+)?(?:web|internet|online|google)|on\s+google)|browse\s+(?:(?:the\s+)?(?:web|internet|online))|look\s+(?:it\s+up\s+)?online|find\s+online|research\s+online|check\s+online|on\s+the\s+internet|on\s+the\s+web|find\s+sources|with\s+sources|cite\s+sources|latest|newest|up[- ]to[- ]date|current|right\s+now|today|this\s+week|this\s+month|recent\s+news|news\s+today|breaking\s+news|2026\s+updates)\b/i.test(message);
 type ProviderKey = 'openai' | 'anthropic' | 'google';
 type ProviderStatusState = 'connected' | 'not_configured' | 'invalid_key' | 'access_denied' | 'rate_limited' | 'unavailable' | 'needs_attention';
 type ProviderStatus = { state: ProviderStatusState; message: string; checkedAt: string; httpStatus?: number; models?: string[] };
@@ -165,9 +165,9 @@ async function responseErrorDetails(error: unknown, data?: Record<string, unknow
     'model_not_found', 'request_input_token_limit', 'plan_response_limits_invalid',
     'usage_finalize_failed'
   ]);
-  const retryable = !nonRetryable.has(code) && (status === 429 || (status !== undefined && status >= 500) ||
-    ['provider_rate_or_quota_limit', 'provider_unavailable', 'conversation_memory_unavailable', 'usage_preflight_unavailable', 'empty_provider_response'].includes(code) ||
-    Boolean(error));
+  const retryable = !nonRetryable.has(code) && (status === undefined
+    ? Boolean(error)
+    : status === 429 || status >= 500 || ['provider_rate_or_quota_limit', 'provider_unavailable', 'conversation_memory_unavailable', 'usage_preflight_unavailable', 'empty_provider_response'].includes(code));
   return { message, code, retryable };
 }
 
