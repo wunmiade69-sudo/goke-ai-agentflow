@@ -165,9 +165,11 @@ async function responseErrorDetails(error: unknown, data?: Record<string, unknow
     'model_not_found', 'request_input_token_limit', 'plan_response_limits_invalid',
     'usage_finalize_failed'
   ]);
-  const retryable = !nonRetryable.has(code) && (status === undefined
-    ? Boolean(error)
-    : status === 429 || status >= 500 || ['provider_rate_or_quota_limit', 'provider_unavailable', 'conversation_memory_unavailable', 'usage_preflight_unavailable', 'empty_provider_response'].includes(code));
+  const retryable = !nonRetryable.has(code) && (
+    status === 429 || (status !== undefined && status >= 500) ||
+    ['provider_rate_or_quota_limit', 'provider_unavailable', 'provider_request_failed', 'conversation_memory_unavailable', 'usage_preflight_unavailable', 'empty_provider_response'].includes(code) ||
+    (status === undefined && Boolean(error)
+  ));
   return { message, code, retryable };
 }
 
