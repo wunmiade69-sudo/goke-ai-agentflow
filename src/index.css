@@ -106,3 +106,5 @@
 @media(max-width:760px){.customer-form{grid-template-columns:1fr}.customer-form .form-actions,.customer-form .field-help{grid-column:auto}.heading-actions{justify-content:flex-end}}
 
 .status-tag.connected{color:#087f76;background:#e7f8f4}.status-tag.invalid_key,.status-tag.access_denied,.status-tag.needs_attention{color:#a34c3e;background:#fff0eb}.status-tag.unavailable,.status-tag.rate_limited,.status-tag.not_configured{color:#8a7449;background:#fbf4e7}.status-tag.checking{color:#526b85;background:#edf4fb}.connection-note{margin:11px 0 0;color:#8a958d;font-size:10px;line-height:1.65}.spin{animation:spin .9s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
+
+@media(min-width:1100px){.usage-summary-metrics{grid-template-columns:repeat(5,minmax(0,1fr))}}

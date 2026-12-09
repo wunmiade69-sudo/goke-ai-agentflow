@@ -80,5 +80,23 @@
       "Temporarily test an invalid key in a safe test environment and confirm it is not shown as connected"
     ],
     "expected": "Provider status is based on a real API validation request; connection errors are specific and the model selector reflects the provider catalogue when it is available."
+  },
+  {
+    "name": "Chat history persistence and AI usage metering",
+    "viewport": "mobile",
+    "covers": [
+      "Inbound and assistant message persistence",
+      "Provider token counts",
+      "Monthly usage summary",
+      "Estimated AI cost"
+    ],
+    "steps": [
+      "Open an active Google-powered agent and send a short test message",
+      "Confirm the chat preview displays the assistant reply",
+      "Open Inbox and verify both the user message and assistant reply are saved",
+      "Open Plan & billing as owner/admin and refresh the monthly AI usage summary",
+      "Confirm request count, input tokens, output tokens and Gemini 3.5 Flash-Lite estimated cost are updated"
+    ],
+    "expected": "The inbound record stores zero tokens, the assistant record stores the provider's token counts, one successful agent_message usage event is recorded, and the owner/admin view shows a clearly labelled paid-tier estimate rather than an invoice amount."
   }
 ]

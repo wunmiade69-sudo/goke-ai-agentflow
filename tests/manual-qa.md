@@ -33,7 +33,9 @@ The current release has passed its Vercel preview and production builds. The pro
 - [ ] Members can test an active agent but cannot change its setup.
 - [ ] Add shared knowledge and knowledge assigned to one agent.
 - [ ] Add at least one AI provider key to Supabase Function Secrets.
-- [ ] Test an active agent and verify the reply, conversation, messages and usage event are saved.
+- [ ] Test an active agent and verify the reply, conversation and both user/assistant messages are saved; confirm the inbound message stores zero tokens and the assistant message stores actual token counts.
+- [ ] Confirm the paired message insert does not fail the `messages.input_tokens` NOT NULL constraint.
+- [ ] Confirm a successful reply also writes one usage event with provider, model, input/output tokens and an estimated cost where a published price is available.
 - [ ] Confirm a missing provider key produces a helpful error and never a fabricated reply.
 - [ ] Confirm agent messages are blocked when a subscription is missing, overdue, canceled or past its valid period.
 - [ ] Confirm a valid trial or active paid plan follows the intended access policy.
@@ -77,6 +79,16 @@ The current release has passed its Vercel preview and production builds. The pro
 - [ ] Open agent settings and confirm Gemini 2.5 model IDs are not offered in the Google model selector.
 - [ ] Send `Reply with exactly OK.` in Test agent and confirm a successful reply is stored in conversation history.
 - [ ] Temporarily test with an invalid provider key in a safe non-production environment and confirm the preview displays the provider's actual error message.
-- [ ] As an owner/admin, open Plan & billing and confirm monthly request, total-token, input-token, output-token and provider totals load.
+- [ ] As an owner/admin, open Plan & billing and confirm monthly request, total-token, input-token, output-token, provider and estimated-cost totals load.
+- [ ] Confirm Gemini 3.5 Flash-Lite cost estimates use the published standard paid-tier rates and the UI clearly states that costs are estimates, not invoices.
+- [ ] Confirm unsupported model prices show as unavailable rather than zero or a guessed amount.
 - [ ] Sign in as a normal member and confirm detailed organization usage is not exposed.
-- [ ] Confirm the UI does not claim an API spend estimate or hard plan cap until provider pricing and plan allowances are configured.
+- [ ] Confirm hard monthly plan limits are not advertised or enforced until allowances are approved and configured.
+
+
+## 9 December 2026 — usage reliability follow-up
+
+- [ ] Send a valid agent test message and verify a success event records input/output tokens and an estimate where pricing is known.
+- [ ] Temporarily break provider access in a non-production environment and verify a failed-attempt event is recorded without inventing token counts or costs.
+- [ ] Verify usage summary distinguishes successful replies, failed attempts and total requests.
+- [ ] Confirm provider usage is recorded even if a later conversation-history save fails.
