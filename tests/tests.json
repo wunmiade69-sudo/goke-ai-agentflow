@@ -98,5 +98,42 @@
       "Confirm request count, input tokens, output tokens and Gemini 3.5 Flash-Lite estimated cost are updated"
     ],
     "expected": "The inbound record stores zero tokens, the assistant record stores the provider's token counts, one successful agent_message usage event is recorded, and the owner/admin view shows a clearly labelled paid-tier estimate rather than an invoice amount."
+  },
+  {
+    "name": "Private document knowledge and agent memory",
+    "viewport": "mobile",
+    "covers": [
+      "Private Storage upload",
+      "PDF/DOCX text extraction",
+      "Organization-scoped full-text knowledge retrieval",
+      "Per-conversation memory window",
+      "Agent tool allowlist"
+    ],
+    "steps": [
+      "Sign in as owner/admin and open Business knowledge",
+      "Upload a text-based PDF or DOCX and assign it to an agent",
+      "Open agent settings and enable conversation memory with a chosen message window",
+      "Enable read-only customer search and leave write tools approval-gated",
+      "Test the same conversation with a follow-up question about the uploaded document"
+    ],
+    "expected": "The agent retrieves relevant business information and recent turns only from its organization and conversation; stored files remain private and sensitive actions stay approval-gated."
+  },
+  {
+    "name": "Scheduled follow-up automation",
+    "viewport": "mobile",
+    "covers": [
+      "One-time and recurring schedules",
+      "pg_cron processing",
+      "Approval-only follow-up generation",
+      "Automation run history"
+    ],
+    "steps": [
+      "Enable Create follow-up tasks with approval required in agent settings",
+      "Open Workflows and create a one-time follow-up a few minutes in the future",
+      "Wait for the scheduled runner to create a pending approval request",
+      "Review and approve the request on Action approvals",
+      "Verify the task appears only after the approval is executed"
+    ],
+    "expected": "The scheduler creates a pending approval request and never creates a task or sends an external message without an owner/admin approval."
   }
 ]

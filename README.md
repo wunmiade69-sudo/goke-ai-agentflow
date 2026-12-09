@@ -40,6 +40,9 @@ Flutterwave supports dynamic first charges while keeping the payment plan's stan
 - Provider-specific model catalogues returned by the live provider APIs; the agent editor can select returned models or accept a manually entered model ID.
 - Automatic connection re-check on app load and when the user returns to the active browser tab, with a 30-second cooldown.
 - Role-based navigation and customer-friendly wording. Technical checks are kept in the owner/admin area.
+- Plan & billing usage dashboard with monthly request/token/provider/cost totals, in-app spending alerts, business-level usage budgets and platform-admin plan allowance defaults.
+- Server-side usage reservations and enforcement before provider calls; failed attempts count as requests and actual tokens are finalized after the AI provider responds.
+- Starter, Growth and Business monthly limits remain unlimited and hard enforcement remains off until a platform administrator configures approved allowances.
 
 ## Hosted services
 
@@ -47,11 +50,11 @@ The following Supabase Edge Functions are deployed separately from the Vite webs
 
 | Function | Active version | Purpose |
 |---|---:|---|
-| `agentflow-agent-chat` | 13 | AI replies, membership checks, plan checks, protected approvals, provider validation and model catalogues |
+| `agentflow-agent-chat` | 25 | AI replies, provider validation, conversation memory, knowledge retrieval, protected approvals and configurable usage enforcement |
 | `flutterwave-billing` | 8 | Pricing, first-purchase discount reservation, checkout and transaction verification |
 | `flutterwave-webhook` | 8 | Flutterwave notifications, signature verification and payment activation |
 
-The website source package does not include a deployable snapshot of `agentflow-agent-chat`. The live Supabase function is the source of truth; export its active source before maintaining it from a separate repository. Do not deploy an older local copy over version 13.
+The website source package does not include a deployable snapshot of `agentflow-agent-chat`. The live Supabase function is the source of truth; export its active source before maintaining it from a separate repository. Do not deploy an older local copy over version 25.
 
 Supabase dashboard: https://supabase.com/dashboard/project/wfspgiuhyiopuduylrpf
 

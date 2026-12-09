@@ -108,3 +108,62 @@
 .status-tag.connected{color:#087f76;background:#e7f8f4}.status-tag.invalid_key,.status-tag.access_denied,.status-tag.needs_attention{color:#a34c3e;background:#fff0eb}.status-tag.unavailable,.status-tag.rate_limited,.status-tag.not_configured{color:#8a7449;background:#fbf4e7}.status-tag.checking{color:#526b85;background:#edf4fb}.connection-note{margin:11px 0 0;color:#8a958d;font-size:10px;line-height:1.65}.spin{animation:spin .9s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
 
 @media(min-width:1100px){.usage-summary-metrics{grid-template-columns:repeat(5,minmax(0,1fr))}}
+
+/* Phase 3 & 4: private knowledge, agent controls and scheduled workflow UI */
+.agent-controls-panel{display:grid;gap:13px;padding:15px;border:1px solid var(--line,rgba(255,255,255,.1));border-radius:14px;background:rgba(255,255,255,.025)}
+.agent-controls-panel>div:first-child{display:grid;gap:5px}
+.agent-controls-panel>div:first-child strong{color:var(--text,#f6f7fb);font-size:13px}
+.agent-controls-panel .muted{margin:0;font-size:11px;line-height:1.55}
+.switch-row,.tool-toggle-row{display:flex;align-items:center;justify-content:space-between;gap:13px;padding:11px 12px;border:1px solid var(--line,rgba(255,255,255,.09));border-radius:10px;background:rgba(255,255,255,.025);color:var(--text,#f6f7fb);font-size:12px}
+.switch-row input,.tool-toggle-row input{width:18px;height:18px;accent-color:#27b9d9;flex:0 0 auto}
+.tool-toggle-row span{display:grid;gap:4px;min-width:0}
+.tool-toggle-row strong{font-size:12px}
+.tool-toggle-row small{color:var(--muted,#94a3b8);font-size:10px;line-height:1.45}
+.file-selection{display:flex;align-items:center;gap:9px;padding:10px 12px;border:1px solid var(--line,rgba(255,255,255,.1));border-radius:10px;background:rgba(255,255,255,.035);color:var(--text,#f6f7fb);font-size:11px}
+.file-selection span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.file-selection svg{flex:0 0 auto;color:#16a4c6}
+.file-selection small{color:var(--muted,#94a3b8);white-space:nowrap}
+.automation-create-panel{margin-bottom:16px}
+.automation-approval-note{display:flex;align-items:flex-start;gap:9px;padding:12px 13px;border:1px solid rgba(36,173,151,.2);border-radius:10px;background:rgba(36,173,151,.06);color:var(--text,#f6f7fb);font-size:11px;line-height:1.55}
+.automation-approval-note svg{flex:0 0 auto;color:#2bb8a0;margin-top:1px}
+.automation-list{display:grid;gap:0}
+.automation-row,.automation-run-row{display:flex;align-items:center;gap:13px;padding:14px 2px;border-bottom:1px solid var(--line,rgba(255,255,255,.08))}
+.automation-row:last-child,.automation-run-row:last-child{border-bottom:0}
+.automation-row .grow,.automation-run-row .grow{display:grid;gap:4px;min-width:0}
+.automation-row strong,.automation-run-row strong{color:var(--text,#f6f7fb);font-size:12px}
+.automation-row small,.automation-run-row small{color:var(--muted,#94a3b8);font-size:10px;line-height:1.45}
+.automation-error{color:#d67c6d!important}
+.automation-run-row{padding:11px 2px}
+@media(max-width:640px){.automation-row{align-items:flex-start;flex-wrap:wrap}.automation-row .grow{flex:1 1 calc(100% - 56px)}.automation-row>.button,.automation-row>.icon-button{margin-left:50px}.automation-run-row{align-items:flex-start;flex-wrap:wrap}.automation-run-row>.button{margin-left:50px}}
+
+/* Phase 5: configurable usage budgets, alerts and plan allowances */
+.usage-limit-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:14px 0 18px}
+.usage-limit-card{min-width:0;padding:14px;border:1px solid var(--line);border-radius:12px;background:#fbfcfa}
+.usage-limit-head{display:flex;align-items:center;justify-content:space-between;gap:8px;color:#748176;font-size:10px}
+.usage-limit-head strong{color:#63774a;font-size:9px;white-space:nowrap}
+.usage-limit-value{display:flex;align-items:baseline;gap:6px;margin:12px 0 8px}
+.usage-limit-value strong{font-size:22px;letter-spacing:-.05em}
+.usage-limit-value small{color:#929d95;font-size:10px}
+.usage-progress{height:7px;overflow:hidden;border-radius:99px;background:#e9eee5}
+.usage-progress span{display:block;height:100%;border-radius:99px;background:var(--accent);transition:width .25s ease}
+.usage-policy-intro{max-width:760px;margin:-4px 0 18px;font-size:11px;line-height:1.65}
+.usage-policy-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}
+.usage-policy-form label,.plan-allowance-card label{min-width:0}
+.usage-policy-form .field-help{font-weight:400;line-height:1.5}
+.usage-alert-toggle{display:flex;align-items:center;gap:9px;align-self:center}
+.usage-alert-toggle input{width:17px;height:17px;flex:0 0 auto;accent-color:var(--accent)}
+.usage-policy-form .form-actions{grid-column:1/-1;display:flex;justify-content:flex-end}
+.usage-alert-row{display:flex;align-items:center;gap:11px;padding:12px 0;border-top:1px solid var(--line)}
+.usage-alert-icon{display:grid;width:34px;height:34px;flex:0 0 auto;place-items:center;border-radius:10px;color:#a77d32;background:#fbf4e7}
+.usage-alert-row .grow{display:grid;gap:4px;min-width:0}
+.usage-alert-row strong{font-size:11px;line-height:1.45}
+.usage-alert-row small{color:#929d95;font-size:9px}
+.plan-allowance-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:14px}
+.plan-allowance-card{display:grid;align-content:start;gap:11px;min-width:0;padding:15px;border:1px solid var(--line);border-radius:13px;background:#fbfcfa}
+.plan-allowance-title{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+.plan-allowance-title strong{text-transform:capitalize;font-size:14px}
+.plan-allowance-card label{font-size:10px}
+.plan-allowance-card input,.plan-allowance-card select{padding:10px;font-size:11px}
+.plan-allowance-card .button{margin-top:2px}
+@media(max-width:900px){.plan-allowance-grid{grid-template-columns:1fr 1fr}}
+@media(max-width:700px){.usage-limit-grid,.usage-policy-form,.plan-allowance-grid{grid-template-columns:1fr}.usage-policy-form .form-actions{justify-content:stretch}.usage-policy-form .form-actions .button{width:100%}.usage-alert-row{align-items:flex-start;flex-wrap:wrap}.usage-alert-row>.button{margin-left:45px}}

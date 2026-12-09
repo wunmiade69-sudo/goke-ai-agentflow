@@ -3,23 +3,52 @@ import {
   Activity, AlertCircle, ArrowUpRight, Bot, Check, CheckCircle2, ChevronDown,
   Command, CreditCard, Database, FileText, Globe, LayoutDashboard, LogOut,
   MessageCircle, MessageSquare, MoreHorizontal, Plus, RefreshCw, Search, Send,
-  Settings, ShieldCheck, Sparkles, Trash2, X, Zap, Users, ListTodo,
+  Settings, ShieldCheck, Sparkles, Trash2, X, Zap, Users, ListTodo, CalendarClock, FileUp,
 } from 'lucide-react';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from './lib/supabase';
 
-type Page = 'overview' | 'agents' | 'customers' | 'tasks' | 'knowledge' | 'channels' | 'inbox' | 'approvals' | 'usage' | 'settings';
+type Page = 'overview' | 'agents' | 'customers' | 'tasks' | 'knowledge' | 'automations' | 'channels' | 'inbox' | 'approvals' | 'usage' | 'settings';
 type Agent = {
   id: string; organization_id: string; name: string; description: string; agent_type: string;
   status: string; autonomy_level: string; model_provider: string; model_name: string;
-  system_prompt: string; welcome_message: string;
+  system_prompt: string; welcome_message: string; settings?: Record<string, unknown>;
 };
 type Channel = { id: string; display_name: string; channel_type: string; status: string; created_at: string; agent_id: string };
-type Knowledge = { id: string; title: string; source_type: string; content: string; status: string; created_at: string; agent_id: string | null };
+type Knowledge = { id: string; title: string; source_type: string; content: string; status: string; created_at: string; agent_id: string | null; storage_path?: string | null; file_size_bytes?: number | null; mime_type?: string | null; metadata?: Record<string, unknown> };
+type AutomationRule = { id: string; organization_id: string; agent_id: string; name: string; schedule_type: 'once' | 'daily' | 'weekly'; timezone: string; next_run_at: string; task_title: string; task_description: string; enabled: boolean; max_runs: number | null; run_count: number; last_run_at: string | null; last_error: string | null; created_at: string };
+type AutomationRun = { id: string; rule_id: string | null; scheduled_for: string; status: string; approval_id: string | null; error_message: string | null; created_at: string };
+type AgentToolFlags = { search_customers: boolean; create_customer: boolean; create_follow_up: boolean };
+
 type Conversation = { id: string; subject: string | null; status: string; last_message_at: string | null; created_at: string; agent_id: string };
 type Approval = { id: string; action_summary: string; tool_key: string; status: string; created_at: string; agent_id: string };
 type Usage = { id: string; event_type: string; quantity: number; unit: string; created_at: string };
-type UsageSummary = { monthStart: string; monthEnd?: string; requestCount: number; failedRequests?: number; totalRequests?: number; totalTokens: number; inputTokens: number; outputTokens: number; estimatedCostUsd?: number; knownCostEvents?: number; costDisclaimer?: string; byProvider: Record<string, { requests: number; failedRequests?: number; tokens: number; estimatedCostUsd?: number; knownCostEvents?: number }>; truncated?: boolean };
+type UsageSummary = {
+  monthStart: string; monthEnd?: string; billingPeriodStart?: string; billingPeriodEnd?: string; planCode?: string;
+  requestCount: number; failedRequests?: number; totalRequests?: number; totalTokens: number; inputTokens: number; outputTokens: number;
+  estimatedCostUsd?: number; knownCostEvents?: number; costDisclaimer?: string;
+  byProvider: Record<string, { requests: number; failedRequests?: number; tokens: number; estimatedCostUsd?: number; knownCostEvents?: number }>;
+  truncated?: boolean; alerts?: UsageAlert[]; isPlatformAdmin?: boolean;
+  planAllowance?: UsageAllowance; organizationPolicy?: OrganizationUsagePolicy; effectiveLimits?: EffectiveUsageLimits;
+  planAllowances?: UsageAllowance[];
+};
+type UsageAllowance = {
+  plan_code: string; max_monthly_ai_requests: number | null; max_monthly_ai_tokens: number | null;
+  max_monthly_estimated_spend_usd: number | null; warning_thresholds: number[]; enforcement_mode: 'off' | 'warn' | 'block';
+};
+type OrganizationUsagePolicy = {
+  max_monthly_ai_requests: number | null; max_monthly_ai_tokens: number | null; max_monthly_estimated_spend_usd: number | null;
+  warning_thresholds: number[]; enforcement_mode: 'off' | 'warn' | 'block'; alerts_enabled: boolean;
+};
+type EffectiveUsageLimits = {
+  maxMonthlyAiRequests: number | null; maxMonthlyAiTokens: number | null; maxMonthlyEstimatedSpendUsd: number | null;
+  enforcementMode: 'off' | 'warn' | 'block'; warningThresholds: number[];
+};
+type UsageAlert = { id: string; metric: string; threshold_percent: number; current_value: number; limit_value: number; message: string; created_at: string; acknowledged_at: string | null };
+type UsageAllowanceDraft = {
+  maxMonthlyAiRequests: string; maxMonthlyAiTokens: string; maxMonthlyEstimatedSpendUsd: string;
+  warningThresholds: string; enforcementMode: 'off' | 'warn' | 'block';
+};
 type Customer = { id: string; full_name: string | null; email: string | null; phone: string | null; created_at: string };
 type AgentTask = { id: string; title: string; description: string; status: string; due_at: string | null; created_at: string; agent_id: string };
 type PlanPrice = { plan_code: 'starter' | 'growth' | 'business'; display_name: string; amount: number; firstPaymentAmount: number; discountPercent: number; currency: string; interval: string };
@@ -42,6 +71,7 @@ const navigation: { id: Page; label: string; icon: typeof LayoutDashboard }[] = 
   { id: 'tasks', label: 'Tasks', icon: ListTodo },
   { id: 'inbox', label: 'Inbox', icon: MessageSquare },
   { id: 'knowledge', label: 'Business knowledge', icon: Database },
+  { id: 'automations', label: 'Workflows', icon: CalendarClock },
   { id: 'channels', label: 'Channels', icon: Globe },
   { id: 'approvals', label: 'Action approvals', icon: ShieldCheck },
   { id: 'usage', label: 'Plan & billing', icon: CreditCard },
@@ -55,13 +85,13 @@ const blankAgent = {
 };
 const pageTitle: Record<Page, string> = {
   overview: 'Overview', agents: 'AI agents', customers: 'Customers', tasks: 'Tasks', knowledge: 'Business knowledge',
-  channels: 'Channels', inbox: 'Inbox', approvals: 'Action approvals',
+  channels: 'Channels', inbox: 'Inbox', approvals: 'Action approvals', automations: 'Workflows',
   usage: 'Plan & billing', settings: 'Business settings'
 };
 
 const initials = (text: string) => text.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? '').join('') || 'AF';
 const pretty = (text: string) => text.replace(/_/g, ' ').replace(/\b\w/g, (character: string) => character.toUpperCase());
-const statusLabel = (value: string) => ({ active: 'Running', draft: 'Not launched', connected: 'Connected', not_connected: 'Not connected', not_configured: 'Not connected', invalid_key: 'Invalid key', access_denied: 'Access denied', rate_limited: 'Rate limited', unavailable: 'Unavailable', checking: 'Checking', needs_attention: 'Check connection', paused: 'Paused', archived: 'Archived', pending: 'Needs review', approved: 'Approved', executed: 'Completed', rejected: 'Declined', expired: 'Expired', open: 'Open', in_progress: 'In progress', completed: 'Completed', cancelled: 'Cancelled', error: 'Needs your attention', trial: 'Trial', past_due: 'Payment needed', canceled: 'Canceled' } as Record<string, string>)[value] ?? pretty(value);
+const statusLabel = (value: string) => ({ active: 'Running', draft: 'Not launched', connected: 'Connected', not_connected: 'Not connected', not_configured: 'Not connected', invalid_key: 'Invalid key', access_denied: 'Access denied', rate_limited: 'Rate limited', unavailable: 'Unavailable', checking: 'Checking', needs_attention: 'Check connection', paused: 'Paused', archived: 'Archived', pending: 'Needs review', approved: 'Approved', executed: 'Completed', rejected: 'Declined', expired: 'Expired', open: 'Open', in_progress: 'In progress', completed: 'Completed', cancelled: 'Cancelled', error: 'Needs your attention', awaiting_approval: 'Awaiting approval', processing: 'Processing', failed: 'Failed', trial: 'Trial', past_due: 'Payment needed', canceled: 'Canceled' } as Record<string, string>)[value] ?? pretty(value);
 const dateLabel = (value?: string | null) => value ? new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(new Date(value)) : '—';
 const friendlyError = (error: unknown, fallback: string) => {
   const message = error instanceof Error ? error.message.toLowerCase() : String(error ?? '').toLowerCase();
@@ -86,6 +116,46 @@ async function responseErrorMessage(error: unknown): Promise<string> {
   return '';
 }
 
+const localDateTimeValue = (date: Date) => {
+  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
+  return local.toISOString().slice(0, 16);
+};
+
+async function extractKnowledgeText(file: File): Promise<string> {
+  const extension = file.name.toLowerCase().split('.').pop() ?? '';
+  if (extension === 'pdf') {
+    const pdfjs = await import('pdfjs-dist');
+    const worker = await import('pdfjs-dist/build/pdf.worker.min.mjs?url');
+    pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
+    const document = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+    const pages: string[] = [];
+    const pageLimit = Math.min(document.numPages, 100);
+    for (let pageNo = 1; pageNo <= pageLimit; pageNo += 1) {
+      const page = await document.getPage(pageNo);
+      const text = await page.getTextContent();
+      pages.push(text.items.map((item: any) => typeof item.str === 'string' ? item.str : '').filter(Boolean).join(' '));
+      if (pages.join('\n').length >= 180_000) break;
+    }
+    const pageLimitNote = document.numPages > pageLimit
+      ? '\n\n[Additional pages omitted after the 100-page extraction limit.]'
+      : '';
+    const extracted = pages.join('\n\n').trim() + pageLimitNote;
+    if (extracted.length < 20) throw new Error('This PDF did not contain enough selectable text. Scanned-image PDFs need OCR before they can be used.');
+    return extracted.slice(0, 180_000);
+  }
+  if (extension === 'docx') {
+    const mammoth = await import('mammoth');
+    const extracted = await mammoth.extractRawText({ arrayBuffer: await file.arrayBuffer() });
+    const value = String(extracted.value ?? '').trim();
+    if (value.length < 20) throw new Error('This Word document did not contain enough readable text.');
+    return value.slice(0, 180_000);
+  }
+  if (['txt', 'md', 'csv', 'json'].includes(extension)) {
+    return (await file.text()).trim().slice(0, 180_000);
+  }
+  throw new Error('Use a PDF, DOCX, TXT, Markdown, CSV or JSON file.');
+}
+
 export default function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
@@ -107,6 +177,8 @@ export default function App() {
   const [approvals, setApprovals] = useState<Approval[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [tasks, setTasks] = useState<AgentTask[]>([]);
+  const [automationRules, setAutomationRules] = useState<AutomationRule[]>([]);
+  const [automationRuns, setAutomationRuns] = useState<AutomationRun[]>([]);
   const [customerSearch, setCustomerSearch] = useState('');
   const [customerFormOpen, setCustomerFormOpen] = useState(false);
   const [customerDraft, setCustomerDraft] = useState({ full_name: '', email: '', phone: '' });
@@ -115,6 +187,13 @@ export default function App() {
   const [usage, setUsage] = useState<Usage[]>([]);
   const [monthlyUsage, setMonthlyUsage] = useState<UsageSummary | null>(null);
   const [monthlyUsageLoading, setMonthlyUsageLoading] = useState(false);
+  const [usagePolicyDraft, setUsagePolicyDraft] = useState<UsageAllowanceDraft>({ maxMonthlyAiRequests: '', maxMonthlyAiTokens: '', maxMonthlyEstimatedSpendUsd: '', warningThresholds: '50,80,90,100', enforcementMode: 'off' });
+  const [usagePolicyAlertsEnabled, setUsagePolicyAlertsEnabled] = useState(true);
+  const [usagePolicySaving, setUsagePolicySaving] = useState(false);
+  const [usagePolicyNotice, setUsagePolicyNotice] = useState('');
+  const [planAllowanceDrafts, setPlanAllowanceDrafts] = useState<Record<string, UsageAllowanceDraft>>({});
+  const [planAllowanceSaving, setPlanAllowanceSaving] = useState('');
+  const [planAllowanceNotice, setPlanAllowanceNotice] = useState('');
   const [subscription, setSubscription] = useState<{ plan_code: string; status: string; currency: string; current_period_end?: string | null } | null>(null);
   const [billingSaving, setBillingSaving] = useState(false);
   const [billingNotice, setBillingNotice] = useState('');
@@ -129,9 +208,16 @@ export default function App() {
   const [agentModal, setAgentModal] = useState(false);
   const [editingAgent, setEditingAgent] = useState<Agent | null>(null);
   const [agentDraft, setAgentDraft] = useState(blankAgent);
+  const [memoryEnabled, setMemoryEnabled] = useState(true);
+  const [memoryTurns, setMemoryTurns] = useState('12');
+  const [agentToolFlags, setAgentToolFlags] = useState<AgentToolFlags>({ search_customers: true, create_customer: false, create_follow_up: false });
   const [knowledgeTitle, setKnowledgeTitle] = useState('');
   const [knowledgeContent, setKnowledgeContent] = useState('');
   const [knowledgeAgent, setKnowledgeAgent] = useState('');
+  const [knowledgeFile, setKnowledgeFile] = useState<File | null>(null);
+  const [knowledgeUploading, setKnowledgeUploading] = useState(false);
+  const [automationDraft, setAutomationDraft] = useState({ name: '', agent_id: '', schedule_type: 'once' as 'once' | 'daily' | 'weekly', next_run_local: localDateTimeValue(new Date(Date.now() + 60 * 60 * 1000)), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Africa/Lagos', task_title: '', task_description: '', max_runs: '' });
+  const [automationSaving, setAutomationSaving] = useState(false);
   const [channelName, setChannelName] = useState('');
   const [channelType, setChannelType] = useState('website');
   const [conversation, setConversation] = useState<Conversation | null>(null);
@@ -209,9 +295,77 @@ export default function App() {
     if (invokeError || data?.error) {
       setMonthlyUsage(null);
     } else {
-      setMonthlyUsage(data as UsageSummary);
+      const summary = data as UsageSummary;
+      setMonthlyUsage(summary);
+      const policy = summary.organizationPolicy;
+      const plan = summary.planAllowance;
+      setUsagePolicyDraft({
+        maxMonthlyAiRequests: policy?.max_monthly_ai_requests == null ? '' : String(policy.max_monthly_ai_requests),
+        maxMonthlyAiTokens: policy?.max_monthly_ai_tokens == null ? '' : String(policy.max_monthly_ai_tokens),
+        maxMonthlyEstimatedSpendUsd: policy?.max_monthly_estimated_spend_usd == null ? '' : String(policy.max_monthly_estimated_spend_usd),
+        warningThresholds: (policy?.warning_thresholds ?? plan?.warning_thresholds ?? [50, 80, 90, 100]).join(','),
+        enforcementMode: policy?.enforcement_mode ?? 'off'
+      });
+      setUsagePolicyAlertsEnabled(policy?.alerts_enabled !== false);
+      if (summary.planAllowances?.length) {
+        setPlanAllowanceDrafts(Object.fromEntries(summary.planAllowances.map((item) => [item.plan_code, {
+          maxMonthlyAiRequests: item.max_monthly_ai_requests == null ? '' : String(item.max_monthly_ai_requests),
+          maxMonthlyAiTokens: item.max_monthly_ai_tokens == null ? '' : String(item.max_monthly_ai_tokens),
+          maxMonthlyEstimatedSpendUsd: item.max_monthly_estimated_spend_usd == null ? '' : String(item.max_monthly_estimated_spend_usd),
+          warningThresholds: (item.warning_thresholds ?? [50, 80, 90, 100]).join(','),
+          enforcementMode: item.enforcement_mode ?? 'off'
+        }])));
+      }
     }
     setMonthlyUsageLoading(false);
+  }
+
+  async function saveUsagePolicy(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!org || (role !== 'owner' && role !== 'admin')) return;
+    const thresholds = usagePolicyDraft.warningThresholds.split(',').map((value) => Number(value.trim())).filter(Number.isFinite);
+    if (thresholds.length < 1 || thresholds.length > 5) { setUsagePolicyNotice('Enter between one and five warning percentages.'); return; }
+    setUsagePolicySaving(true); setUsagePolicyNotice('');
+    const { data, error: invokeError } = await supabase.functions.invoke('agentflow-agent-chat', {
+      body: {
+        action: 'update_usage_policy', organizationId: org.id,
+        maxMonthlyAiRequests: usagePolicyDraft.maxMonthlyAiRequests.trim() || null,
+        maxMonthlyAiTokens: usagePolicyDraft.maxMonthlyAiTokens.trim() || null,
+        maxMonthlyEstimatedSpendUsd: usagePolicyDraft.maxMonthlyEstimatedSpendUsd.trim() || null,
+        warningThresholds: thresholds, enforcementMode: usagePolicyDraft.enforcementMode,
+        alertsEnabled: usagePolicyAlertsEnabled
+      }
+    });
+    if (invokeError || data?.error) setUsagePolicyNotice(await responseErrorMessage(invokeError) || data?.error || 'We could not save your usage settings.');
+    else { setUsagePolicyNotice('Usage budget and alert settings saved.'); if (org) void loadUsageSummary(org.id); }
+    setUsagePolicySaving(false);
+  }
+
+  async function savePlanAllowance(planCode: string) {
+    if (!monthlyUsage?.isPlatformAdmin) return;
+    const draft = planAllowanceDrafts[planCode];
+    if (!draft) return;
+    const thresholds = draft.warningThresholds.split(',').map((value) => Number(value.trim())).filter(Number.isFinite);
+    if (thresholds.length < 1 || thresholds.length > 5) { setPlanAllowanceNotice('Enter between one and five warning percentages.'); return; }
+    setPlanAllowanceSaving(planCode); setPlanAllowanceNotice('');
+    const { data, error: invokeError } = await supabase.functions.invoke('agentflow-agent-chat', {
+      body: {
+        action: 'update_plan_usage_allowance', organizationId: org?.id, planCode,
+        maxMonthlyAiRequests: draft.maxMonthlyAiRequests.trim() || null,
+        maxMonthlyAiTokens: draft.maxMonthlyAiTokens.trim() || null,
+        maxMonthlyEstimatedSpendUsd: draft.maxMonthlyEstimatedSpendUsd.trim() || null,
+        warningThresholds: thresholds, enforcementMode: draft.enforcementMode
+      }
+    });
+    if (invokeError || data?.error) setPlanAllowanceNotice(await responseErrorMessage(invokeError) || data?.error || 'We could not save this plan allowance.');
+    else { setPlanAllowanceNotice(pretty(planCode) + ' allowances saved.'); if (org) void loadUsageSummary(org.id); }
+    setPlanAllowanceSaving('');
+  }
+
+  async function acknowledgeUsageAlert(alert: UsageAlert) {
+    if (!org || (role !== 'owner' && role !== 'admin')) return;
+    const { error: updateError } = await supabase.from('usage_alerts').update({ acknowledged_at: new Date().toISOString(), acknowledged_by: session?.user.id }).eq('id', alert.id).eq('organization_id', org.id);
+    if (!updateError) void loadUsageSummary(org.id);
   }
 
   async function loadBillingCatalog(organizationId: string) {
@@ -276,16 +430,18 @@ export default function App() {
     }
     const current = organizations[0];
     setOrg(current);
-    const [member, agentRows, channelRows, knowledgeRows, conversationRows, approvalRows, customerRows, taskRows, usageRows, sub, billing] = await Promise.all([
+    const [member, agentRows, channelRows, knowledgeRows, conversationRows, approvalRows, customerRows, taskRows, usageRows, automationRows, automationRunRows, sub, billing] = await Promise.all([
       supabase.from('organization_members').select('role').eq('organization_id', current.id).eq('user_id', session.user.id).maybeSingle(),
       supabase.from('agents').select('*').eq('organization_id', current.id).neq('status', 'archived').order('created_at', { ascending: false }),
       supabase.from('channels').select('id,display_name,channel_type,status,created_at,agent_id').eq('organization_id', current.id).order('created_at', { ascending: false }),
-      supabase.from('knowledge_sources').select('id,title,source_type,content,status,created_at,agent_id').eq('organization_id', current.id).order('created_at', { ascending: false }),
+      supabase.from('knowledge_sources').select('id,title,source_type,content,status,created_at,agent_id,storage_path,file_size_bytes,mime_type,metadata').eq('organization_id', current.id).order('created_at', { ascending: false }),
       supabase.from('conversations').select('id,subject,status,last_message_at,created_at,agent_id').eq('organization_id', current.id).order('updated_at', { ascending: false }).limit(50),
       supabase.from('tool_approvals').select('id,action_summary,tool_key,status,created_at,agent_id').eq('organization_id', current.id).order('created_at', { ascending: false }).limit(50),
       supabase.from('customers').select('id,full_name,email,phone,created_at').eq('organization_id', current.id).order('created_at', { ascending: false }).limit(300),
       supabase.from('agent_tasks').select('id,title,description,status,due_at,created_at,agent_id').eq('organization_id', current.id).order('created_at', { ascending: false }).limit(300),
       supabase.from('usage_events').select('id,event_type,quantity,unit,created_at').eq('organization_id', current.id).order('created_at', { ascending: false }).limit(100),
+      supabase.from('automation_rules').select('*').eq('organization_id', current.id).order('created_at', { ascending: false }).limit(100),
+      supabase.from('automation_runs').select('id,rule_id,scheduled_for,status,approval_id,error_message,created_at').eq('organization_id', current.id).order('created_at', { ascending: false }).limit(100),
       supabase.from('subscriptions').select('plan_code,status,currency,current_period_end').eq('organization_id', current.id).maybeSingle(),
       supabase.from('organization_billing_preferences').select('currency,payment_provider').eq('organization_id', current.id).maybeSingle()
     ]);
@@ -298,6 +454,8 @@ export default function App() {
     setCustomers((customerRows.data ?? []) as Customer[]);
     setTasks((taskRows.data ?? []) as AgentTask[]);
     setUsage((usageRows.data ?? []) as Usage[]);
+    setAutomationRules((automationRows.data ?? []) as AutomationRule[]);
+    setAutomationRuns((automationRunRows.data ?? []) as AutomationRun[]);
     setSubscription(sub.data);
     setBusy(false);
     if (member.data?.role === 'owner' || member.data?.role === 'admin') void loadBillingCatalog(current.id);
@@ -307,7 +465,7 @@ export default function App() {
     if (session?.user) void loadBusinessAccount();
     else {
       setOrg(null); setAgents([]); setChannels([]); setKnowledge([]);
-      setConversations([]); setApprovals([]); setCustomers([]); setTasks([]); setUsage([]); setHealth(null); setBillingPlans([]);
+      setConversations([]); setApprovals([]); setCustomers([]); setTasks([]); setUsage([]); setAutomationRules([]); setAutomationRuns([]); setHealth(null); setBillingPlans([]);
     }
   }, [session?.user.id]);
 
@@ -364,7 +522,7 @@ export default function App() {
     setBusy(false);
   }
 
-  function openAgentForm(agent?: Agent) {
+  async function openAgentForm(agent?: Agent) {
     setEditingAgent(agent ?? null);
     setAgentDraft(agent ? {
       name: agent.name, description: agent.description ?? '', agent_type: agent.agent_type,
@@ -373,7 +531,22 @@ export default function App() {
       model_name: agent.model_provider === 'google' && /^gemini-2\.5-/i.test(agent.model_name) ? 'gemini-3.5-flash-lite' : agent.model_name,
       system_prompt: agent.system_prompt, welcome_message: agent.welcome_message
     } : { ...blankAgent });
+    const settings = agent?.settings ?? {};
+    setMemoryEnabled(settings.conversation_memory_enabled !== false);
+    setMemoryTurns(['6', '12', '20'].includes(String(settings.conversation_memory_turns ?? 12)) ? String(settings.conversation_memory_turns ?? 12) : '12');
+    setAgentToolFlags({ search_customers: true, create_customer: false, create_follow_up: false });
     setAgentModal(true);
+    if (agent && org) {
+      const { data, error: toolError } = await supabase.from('agent_tools')
+        .select('tool_key,enabled').eq('organization_id', org.id).eq('agent_id', agent.id);
+      if (!toolError && data?.length) {
+        const flags: AgentToolFlags = { search_customers: false, create_customer: false, create_follow_up: false };
+        for (const item of data) {
+          if (item.tool_key in flags) flags[item.tool_key as keyof AgentToolFlags] = Boolean(item.enabled);
+        }
+        setAgentToolFlags(flags);
+      }
+    }
   }
 
   async function saveAgent(event: FormEvent<HTMLFormElement>) {
@@ -385,13 +558,46 @@ export default function App() {
       organization_id: org.id, name: agentDraft.name.trim(), description: agentDraft.description.trim(),
       agent_type: agentDraft.agent_type, status: agentDraft.status, autonomy_level: agentDraft.autonomy_level,
       model_provider: agentDraft.model_provider, model_name: agentDraft.model_name.trim(),
-      system_prompt: agentDraft.system_prompt.trim(), welcome_message: agentDraft.welcome_message.trim(), created_by: session.user.id
+      system_prompt: agentDraft.system_prompt.trim(), welcome_message: agentDraft.welcome_message.trim(),
+      settings: {
+        ...(editingAgent?.settings ?? {}),
+        conversation_memory_enabled: memoryEnabled,
+        conversation_memory_turns: Number(memoryTurns)
+      },
+      created_by: session.user.id
     };
-    const result = editingAgent
-      ? await supabase.from('agents').update(payload).eq('id', editingAgent.id).eq('organization_id', org.id)
-      : await supabase.from('agents').insert(payload);
-    if (result.error) setError(friendlyError(result.error, 'We could not save the agent. Please try again.'));
-    else { setAgentModal(false); await loadBusinessAccount(); }
+    let savedAgentId = editingAgent?.id ?? '';
+    let saveError: unknown = null;
+    if (editingAgent) {
+      const result = await supabase.from('agents').update(payload).eq('id', editingAgent.id).eq('organization_id', org.id);
+      saveError = result.error;
+    } else {
+      const result = await supabase.from('agents').insert(payload).select('id').single();
+      saveError = result.error;
+      savedAgentId = result.data?.id ?? '';
+    }
+    if (saveError || !savedAgentId) {
+      setError(friendlyError(saveError, 'We could not save the agent. Please try again.'));
+      setBusy(false);
+      return;
+    }
+    const toolRows = (Object.entries(agentToolFlags) as [keyof AgentToolFlags, boolean][]).map(([toolKey, enabled]) => ({
+      organization_id: org.id,
+      agent_id: savedAgentId,
+      tool_key: toolKey,
+      enabled,
+      approval_required: toolKey !== 'search_customers',
+      settings: {}
+    }));
+    const { error: toolsError } = await supabase.from('agent_tools').upsert(toolRows, { onConflict: 'agent_id,tool_key' });
+    if (toolsError) {
+      setError('The agent was saved, but its tool permissions were not. Reopen its settings and save the permissions again.');
+      setBusy(false);
+      await loadBusinessAccount();
+      return;
+    }
+    setAgentModal(false);
+    await loadBusinessAccount();
     setBusy(false);
   }
 
@@ -404,15 +610,130 @@ export default function App() {
   async function saveKnowledge(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!org || !session?.user) return;
-    if (knowledgeTitle.trim().length < 2 || knowledgeContent.trim().length < 8) { setError('Add a title and at least 8 characters of useful information.'); return; }
-    setBusy(true);
-    const { error: insertError } = await supabase.from('knowledge_sources').insert({
-      organization_id: org.id, agent_id: knowledgeAgent || null, source_type: 'faq',
-      title: knowledgeTitle.trim(), content: knowledgeContent.trim(), status: 'ready', created_by: session.user.id
-    });
-    if (insertError) setError(friendlyError(insertError, 'We could not save that information. Please try again.'));
-    else { setKnowledgeTitle(''); setKnowledgeContent(''); setKnowledgeAgent(''); await loadBusinessAccount(); }
+    if (knowledgeTitle.trim().length < 2) { setError('Add a title for this knowledge source.'); return; }
+    setBusy(true); setKnowledgeUploading(Boolean(knowledgeFile)); setError('');
+    let uploadedPath: string | null = null;
+    try {
+      let content = knowledgeContent.trim();
+      let sourceType = 'faq';
+      let fileMetadata: Record<string, unknown> = {};
+      if (knowledgeFile) {
+        if (knowledgeFile.size > 10 * 1024 * 1024) throw new Error('Choose a file smaller than 10 MB.');
+        content = await extractKnowledgeText(knowledgeFile);
+        if (content.length < 20) throw new Error('Add a little more readable text to this source before saving.');
+        sourceType = 'file';
+        const sourceId = crypto.randomUUID();
+        const safeFileName = knowledgeFile.name.normalize('NFKD').replace(/[^a-zA-Z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 100) || 'business-document';
+        const extension = knowledgeFile.name.toLowerCase().split('.').pop() ?? '';
+        const mimeByExtension: Record<string, string> = {
+          pdf: 'application/pdf', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          txt: 'text/plain', md: 'text/markdown', csv: 'text/csv', json: 'application/json'
+        };
+        const safeMimeType = mimeByExtension[extension] ?? knowledgeFile.type;
+        uploadedPath = `${org.id}/${sourceId}-${safeFileName}`;
+        const { error: uploadError } = await supabase.storage.from('agentflow-knowledge').upload(uploadedPath, knowledgeFile, {
+          contentType: safeMimeType, upsert: false
+        });
+        if (uploadError) throw uploadError;
+        fileMetadata = { storage_path: uploadedPath, file_size_bytes: knowledgeFile.size, mime_type: safeMimeType || null, metadata: { original_filename: knowledgeFile.name } };
+      } else if (content.length < 8) {
+        throw new Error('Add at least 8 characters of useful information or choose a document.');
+      }
+      const { error: insertError } = await supabase.from('knowledge_sources').insert({
+        organization_id: org.id, agent_id: knowledgeAgent || null, source_type: sourceType,
+        title: knowledgeTitle.trim(), content, status: 'ready', created_by: session.user.id,
+        ...fileMetadata
+      });
+      if (insertError) {
+        if (uploadedPath) {
+          await supabase.storage.from('agentflow-knowledge').remove([uploadedPath]);
+          uploadedPath = null;
+        }
+        throw insertError;
+      }
+      setKnowledgeTitle(''); setKnowledgeContent(''); setKnowledgeAgent(''); setKnowledgeFile(null);
+      const fileInput = document.getElementById('knowledge-file-input') as HTMLInputElement | null;
+      if (fileInput) fileInput.value = '';
+      await loadBusinessAccount();
+    } catch (saveError) {
+      if (uploadedPath) await supabase.storage.from('agentflow-knowledge').remove([uploadedPath]);
+      setError(saveError instanceof Error && saveError.message ? saveError.message : friendlyError(saveError, 'We could not save that information. Please try again.'));
+    } finally {
+      setBusy(false); setKnowledgeUploading(false);
+    }
+  }
+
+  async function deleteKnowledge(item: Knowledge) {
+    if (!org || (role !== 'owner' && role !== 'admin')) return;
+    if (!window.confirm(`Delete “${item.title}” from business knowledge?`)) return;
+    setBusy(true); setError('');
+    if (item.storage_path) {
+      const { error: fileError } = await supabase.storage.from('agentflow-knowledge').remove([item.storage_path]);
+      if (fileError) {
+        setError('We could not remove the private document. The knowledge record has been left in place.');
+        setBusy(false);
+        return;
+      }
+    }
+    const { error: deleteError } = await supabase.from('knowledge_sources').delete().eq('id', item.id).eq('organization_id', org.id);
+    if (deleteError) setError(friendlyError(deleteError, 'We could not delete that knowledge source.'));
+    else await loadBusinessAccount();
     setBusy(false);
+  }
+
+  async function saveAutomationRule(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!org || !session?.user || (role !== 'owner' && role !== 'admin')) return;
+    const agent = agents.find((item) => item.id === automationDraft.agent_id);
+    if (!agent || agent.status !== 'active') { setError('Choose an active agent for this workflow.'); return; }
+    if (automationDraft.name.trim().length < 2 || automationDraft.task_title.trim().length < 2) { setError('Add a workflow name and a follow-up title.'); return; }
+    const nextRun = new Date(automationDraft.next_run_local);
+    if (!automationDraft.next_run_local || !Number.isFinite(nextRun.getTime()) || nextRun.getTime() <= Date.now()) {
+      setError('Choose a future date and time for the workflow.'); return;
+    }
+    setAutomationSaving(true); setError('');
+    const { data: tool, error: toolError } = await supabase.from('agent_tools').select('enabled,approval_required')
+      .eq('organization_id', org.id).eq('agent_id', agent.id).eq('tool_key', 'create_follow_up').maybeSingle();
+    if (toolError || !tool?.enabled || !tool.approval_required) {
+      setError('First open this agent’s settings and enable “Create follow-up tasks” with approval required.');
+      setAutomationSaving(false);
+      return;
+    }
+    const maxRuns = automationDraft.schedule_type === 'once' ? 1 : (automationDraft.max_runs.trim() ? Number(automationDraft.max_runs) : null);
+    if (maxRuns !== null && (!Number.isInteger(maxRuns) || maxRuns < 1 || maxRuns > 365)) {
+      setError('Maximum runs must be a whole number between 1 and 365.');
+      setAutomationSaving(false);
+      return;
+    }
+    const { error: insertError } = await supabase.from('automation_rules').insert({
+      organization_id: org.id, agent_id: agent.id, name: automationDraft.name.trim(),
+      schedule_type: automationDraft.schedule_type, timezone: automationDraft.timezone,
+      next_run_at: nextRun.toISOString(), action_type: 'create_follow_up_approval',
+      task_title: automationDraft.task_title.trim(), task_description: automationDraft.task_description.trim(),
+      enabled: true, max_runs: maxRuns, created_by: session.user.id
+    });
+    if (insertError) setError(friendlyError(insertError, 'We could not save this workflow. Please try again.'));
+    else {
+      setAutomationDraft({ name: '', agent_id: agent.id, schedule_type: 'once', next_run_local: localDateTimeValue(new Date(Date.now() + 60 * 60 * 1000)), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Africa/Lagos', task_title: '', task_description: '', max_runs: '' });
+      await loadBusinessAccount();
+    }
+    setAutomationSaving(false);
+  }
+
+  async function toggleAutomationRule(rule: AutomationRule) {
+    if (!org || (role !== 'owner' && role !== 'admin')) return;
+    const { error: updateError } = await supabase.from('automation_rules').update({ enabled: !rule.enabled, last_error: null })
+      .eq('id', rule.id).eq('organization_id', org.id);
+    if (updateError) setError(friendlyError(updateError, 'We could not update this workflow.'));
+    else await loadBusinessAccount();
+  }
+
+  async function deleteAutomationRule(rule: AutomationRule) {
+    if (!org || (role !== 'owner' && role !== 'admin')) return;
+    if (!window.confirm(`Delete the workflow “${rule.name}”? Existing approval requests will remain available for review.`)) return;
+    const { error: deleteError } = await supabase.from('automation_rules').delete().eq('id', rule.id).eq('organization_id', org.id);
+    if (deleteError) setError(friendlyError(deleteError, 'We could not delete this workflow.'));
+    else await loadBusinessAccount();
   }
 
   async function saveChannel(event: FormEvent<HTMLFormElement>) {
@@ -556,7 +877,9 @@ export default function App() {
         </section></>;
     }
 
-    if (page === 'knowledge') return <><PageHeading eyebrow="BUSINESS KNOWLEDGE" title="Give your agents the facts." text="Store trusted answers, policies and product information in one place." /><div className="two-column">{(role === 'owner' || role === 'admin') ? <section className="panel"><PanelTitle eyebrow="ADD INFORMATION" title="Add business knowledge" /><form className="form-stack" onSubmit={saveKnowledge}><label>Title<input value={knowledgeTitle} onChange={(e) => setKnowledgeTitle(e.target.value)} placeholder="e.g. Screen replacement policy" required /></label><label>Assign to agent<select value={knowledgeAgent} onChange={(e) => setKnowledgeAgent(e.target.value)}><option value="">Available to all agents</option>{agents.map((agent) => <option key={agent.id} value={agent.id}>{agent.name}</option>)}</select></label><label>Knowledge<textarea rows={7} value={knowledgeContent} onChange={(e) => setKnowledgeContent(e.target.value)} placeholder="Add business facts, prices, process steps, opening hours, FAQs or policies." required /></label><button className="button primary wide" disabled={busy || !agents.length}><Plus size={15} /> Save knowledge source</button>{!agents.length && <small className="field-help">Create an agent first.</small>}</form></section> : <section className="panel"><PanelTitle eyebrow="BUSINESS KNOWLEDGE" title="Additions managed by your admin" /><Notice kind="info">You can view trusted business information here. Ask your business owner or admin to add or update it.</Notice></section>}<section className="panel"><PanelTitle eyebrow="SAVED INFORMATION" title="Business knowledge" action={<span className="count-pill">{knowledge.length}</span>} />{knowledge.length ? knowledge.map((item) => <div className="knowledge-row" key={item.id}><div className="file-icon"><FileText size={17} /></div><div className="grow"><strong>{item.title}</strong><small>{item.agent_id ? agentName(item.agent_id) : 'Shared with all agents'} · {dateLabel(item.created_at)}</small><p>{item.content.slice(0, 155)}{item.content.length > 155 ? '…' : ''}</p></div><StatusTag value={item.status} /></div>) : <Empty icon={Database} title="No sources saved" text="Add business FAQs and policies so agents can answer consistently." />}</section></div></>;
+    if (page === 'knowledge') return <><PageHeading eyebrow="BUSINESS KNOWLEDGE" title="Give your agents the facts." text="Add FAQs or upload private business documents. Agents retrieve relevant information when they answer." /><div className="two-column">{(role === 'owner' || role === 'admin') ? <section className="panel"><PanelTitle eyebrow="ADD INFORMATION" title="Add a knowledge source" /><form className="form-stack" onSubmit={saveKnowledge}><label>Title<input value={knowledgeTitle} onChange={(e) => setKnowledgeTitle(e.target.value)} placeholder="e.g. Refund policy or product guide" required /></label><label>Assign to agent<select value={knowledgeAgent} onChange={(e) => setKnowledgeAgent(e.target.value)}><option value="">Available to all agents</option>{agents.map((agent) => <option key={agent.id} value={agent.id}>{agent.name}</option>)}</select></label><label>Upload a document <span className="optional-label">Optional · PDF, DOCX, TXT, MD, CSV or JSON · up to 10 MB</span><input id="knowledge-file-input" type="file" accept=".pdf,.docx,.txt,.md,.csv,.json,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,text/markdown,text/csv,application/json" onChange={(e) => { const file = e.target.files?.[0] ?? null; setKnowledgeFile(file); if (file && !knowledgeTitle.trim()) setKnowledgeTitle(file.name.replace(/\.[^.]+$/, '')); }} /></label>{knowledgeFile && <div className="file-selection"><FileUp size={16} /><span>{knowledgeFile.name}</span><small>{(knowledgeFile.size / 1024 / 1024).toFixed(2)} MB</small><button type="button" className="icon-button" onClick={() => { setKnowledgeFile(null); const node = document.getElementById('knowledge-file-input') as HTMLInputElement | null; if (node) node.value = ''; }}><X size={14} /></button></div>}<label>Or paste knowledge <span className="optional-label">Optional when a document is uploaded</span><textarea rows={6} value={knowledgeContent} onChange={(e) => setKnowledgeContent(e.target.value)} placeholder="Add business facts, prices, process steps, opening hours, FAQs or policies." /></label><button className="button primary wide" disabled={busy || !agents.length}>{knowledgeUploading ? 'Reading and securing document…' : 'Save knowledge source'}<Plus size={15} /></button>{!agents.length && <small className="field-help">Create an agent first.</small>}<small className="field-help">Documents are stored in a private business folder. The extracted text is indexed for relevant agent answers. Scanned-image PDFs need OCR before upload.</small></form></section> : <section className="panel"><PanelTitle eyebrow="BUSINESS KNOWLEDGE" title="Managed by your admin" /><Notice kind="info">You can view trusted business information here. Ask your business owner or admin to add or update it.</Notice></section>}<section className="panel"><PanelTitle eyebrow="SAVED INFORMATION" title="Business knowledge" action={<span className="count-pill">{knowledge.length}</span>} />{knowledge.length ? knowledge.map((item) => <div className="knowledge-row" key={item.id}><div className="file-icon"><FileText size={17} /></div><div className="grow"><strong>{item.title}</strong><small>{item.source_type === 'file' ? 'Private document' : pretty(item.source_type)} · {item.agent_id ? agentName(item.agent_id) : 'Shared with all agents'} · {dateLabel(item.created_at)}</small><p>{item.content.slice(0, 155)}{item.content.length > 155 ? '…' : ''}</p></div><StatusTag value={item.status} />{(role === 'owner' || role === 'admin') && <button className="icon-button" title="Delete knowledge source" onClick={() => void deleteKnowledge(item)}><Trash2 size={15} /></button>}</div>) : <Empty icon={Database} title="No sources saved" text="Add business FAQs or upload company documents so agents can answer consistently." />}</section></div></>;
+
+    if (page === 'automations') return <><PageHeading eyebrow="BUSINESS AUTOMATION" title="Schedule repeatable follow-ups." text="Create one-time or recurring workflows. Every scheduled run creates an approval request before a task is added." action={<span className="count-pill">{automationRules.filter((rule) => rule.enabled).length} active workflows</span>} />{(role === 'owner' || role === 'admin') && <section className="panel automation-create-panel"><PanelTitle eyebrow="NEW WORKFLOW" title="Schedule a follow-up" /><form className="form-stack" onSubmit={saveAutomationRule}><div className="form-grid"><label>Workflow name<input value={automationDraft.name} onChange={(e) => setAutomationDraft({ ...automationDraft, name: e.target.value })} placeholder="e.g. Daily open-lead review" minLength={2} required /></label><label>Agent<select value={automationDraft.agent_id} onChange={(e) => setAutomationDraft({ ...automationDraft, agent_id: e.target.value })} required><option value="">Choose an active agent</option>{agents.filter((agent) => agent.status === 'active').map((agent) => <option key={agent.id} value={agent.id}>{agent.name}</option>)}</select></label></div><div className="form-grid"><label>Frequency<select value={automationDraft.schedule_type} onChange={(e) => setAutomationDraft({ ...automationDraft, schedule_type: e.target.value as 'once' | 'daily' | 'weekly' })}><option value="once">One time</option><option value="daily">Every day</option><option value="weekly">Every week</option></select></label><label>First run<input type="datetime-local" value={automationDraft.next_run_local} onChange={(e) => setAutomationDraft({ ...automationDraft, next_run_local: e.target.value })} required /></label></div><div className="form-grid"><label>Timezone<input value={automationDraft.timezone} readOnly /><small className="field-help">Schedule time is entered in your device’s local timezone.</small></label>{automationDraft.schedule_type !== 'once' && <label>Stop after <span className="optional-label">Optional · maximum 365 runs</span><input type="number" min="1" max="365" value={automationDraft.max_runs} onChange={(e) => setAutomationDraft({ ...automationDraft, max_runs: e.target.value })} placeholder="No end limit" /></label>}</div><label>Follow-up task title<input value={automationDraft.task_title} onChange={(e) => setAutomationDraft({ ...automationDraft, task_title: e.target.value })} placeholder="e.g. Review new enquiries" minLength={2} required /></label><label>Task instructions<textarea rows={3} value={automationDraft.task_description} onChange={(e) => setAutomationDraft({ ...automationDraft, task_description: e.target.value })} placeholder="What should the team check or do?" /></label><div className="automation-approval-note"><ShieldCheck size={16} /><span>Each run will create a pending approval request. It will not create the task until an owner or admin approves it.</span></div><div className="form-actions"><button className="button primary" disabled={automationSaving || !agents.some((agent) => agent.id === automationDraft.agent_id && agent.status === 'active')}>{automationSaving ? 'Saving workflow…' : 'Save workflow'}<CalendarClock size={15} /></button></div></form></section>}{automationRules.length ? <section className="panel"><PanelTitle eyebrow="SCHEDULED WORK" title="Your workflows" /><div className="automation-list">{automationRules.map((rule) => <div className="automation-row" key={rule.id}><div className="task-symbol"><CalendarClock size={17} /></div><div className="grow"><strong>{rule.name}</strong><small>{rule.task_title} · {agentName(rule.agent_id)}</small><small>{pretty(rule.schedule_type)} · {rule.timezone} · next run {new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(rule.next_run_at))}</small>{rule.last_error && <small className="automation-error">{rule.last_error}</small>}</div><StatusTag value={rule.enabled ? 'active' : 'paused'} />{(role === 'owner' || role === 'admin') && <><button className="button ghost small" onClick={() => void toggleAutomationRule(rule)}>{rule.enabled ? 'Pause' : 'Resume'}</button><button className="icon-button" title="Delete workflow" onClick={() => void deleteAutomationRule(rule)}><Trash2 size={15} /></button></>}</div>)}</div></section> : <section className="panel"><Empty icon={CalendarClock} title="No scheduled workflows yet" text="Schedule a one-time or recurring task. Goke AI AgentFlow will create an approval request when it is due." /></section>}<section className="panel"><PanelTitle eyebrow="WORKFLOW HISTORY" title="Recent runs" action={<span className="count-pill">{automationRuns.length}</span>} />{automationRuns.length ? automationRuns.slice(0, 30).map((run) => <div className="automation-run-row" key={run.id}><div className="grow"><strong>{automationRules.find((rule) => rule.id === run.rule_id)?.name ?? 'Scheduled workflow'}</strong><small>{new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(run.scheduled_for))}</small>{run.error_message && <small className="automation-error">{run.error_message}</small>}</div><StatusTag value={run.status === 'awaiting_approval' ? 'pending' : run.status} />{run.approval_id && <button className="button ghost small" onClick={() => setPage('approvals')}>Review approval</button>}</div>) : <p className="muted">Runs will appear here when a workflow reaches its scheduled time.</p>}</section></>;
 
     if (page === 'channels') return <><PageHeading eyebrow="CUSTOMER CONTACT" title="Meet customers where they are." text="Choose where people can message your business and talk to your agents." />{(role === 'owner' || role === 'admin') ? <section className="panel channel-setup"><PanelTitle eyebrow="ADD A CHANNEL" title="Choose where customers can reach you" /><form className="channel-form" onSubmit={saveChannel}><label>Channel type<select value={channelType} onChange={(e) => setChannelType(e.target.value)}><option value="website">Website chat</option><option value="telegram">Telegram</option><option value="whatsapp">WhatsApp</option></select></label><label>Display name<input value={channelName} onChange={(e) => setChannelName(e.target.value)} placeholder="e.g. Main website" required /></label><div className="channel-agent-note"><Bot size={16} /> Assigned to: <strong>{agents[0]?.name ?? 'Create an agent first'}</strong></div><button className="button primary" disabled={busy || !agents.length}><Plus size={15} /> Add channel</button></form><Notice kind="info">This saves your channel choice. To receive real messages, its connection details must be added and checked in the next setup step.</Notice></section> : <Notice kind="info">Your business owner or admin manages channel setup. You can still view the channels available to your team.</Notice>}<div className="channel-grid">{[{ id: 'website', name: 'Website chat', description: 'Embed an assistant on your business website.', Icon: Globe }, { id: 'telegram', name: 'Telegram', description: 'Respond to customers and community questions.', Icon: Send }, { id: 'whatsapp', name: 'WhatsApp', description: 'Connect through the official WhatsApp Business Platform.', Icon: MessageCircle }].map((item) => <article className="channel-card" key={item.id}><div className="channel-icon"><item.Icon size={21} /></div><h3>{item.name}</h3><p>{item.description}</p><StatusTag value="not_connected" /></article>)}</div><section className="panel"><PanelTitle eyebrow="YOUR CHANNELS" title="Channels" action={<span className="count-pill">{channels.length}</span>} />{channels.length ? channels.map((item) => <div className="channel-row" key={item.id}><div className="channel-icon small-icon">{item.channel_type === 'website' ? <Globe size={17} /> : item.channel_type === 'telegram' ? <Send size={17} /> : <MessageCircle size={17} />}</div><div className="grow"><strong>{item.display_name}</strong><small>{pretty(item.channel_type)} · created {dateLabel(item.created_at)}</small></div><StatusTag value={item.status} /></div>) : <Empty icon={Globe} title="No channels added yet" text="Add a website, Telegram or WhatsApp channel to get started." />}</section></>;
 
@@ -590,7 +913,84 @@ export default function App() {
         {(role !== 'owner' && role !== 'admin') && <small className="field-help">Your business owner or admin can change the plan.</small>}
         <p className="billing-security-note"><ShieldCheck size={14} /> Payments are handled securely by Flutterwave. Your card details are not stored in AgentFlow.</p>
       </section>
-      {(role === 'owner' || role === 'admin') && <section className="panel"><PanelTitle eyebrow="THIS MONTH" title="AI usage overview" action={<button className="button ghost small" onClick={() => org && void loadUsageSummary(org.id)} disabled={monthlyUsageLoading}><RefreshCw size={13} className={monthlyUsageLoading ? 'spin' : ''} /> Refresh</button>} />{monthlyUsageLoading ? <div className="quiet-state">Calculating this month’s usage…</div> : monthlyUsage ? <><div className="metrics usage-summary-metrics">{metric('AI replies', String(monthlyUsage.requestCount), 'Successful agent messages', MessageCircle)}{metric('Total tokens', Number(monthlyUsage.totalTokens).toLocaleString(), 'Input + output', Activity)}{metric('Input tokens', Number(monthlyUsage.inputTokens).toLocaleString(), 'Sent to AI providers', ArrowUpRight)}{metric('Output tokens', Number(monthlyUsage.outputTokens).toLocaleString(), 'Returned by AI providers', Sparkles)}{metric('Estimated AI cost', Number(monthlyUsage.knownCostEvents ?? 0) > 0 ? `$${Number(monthlyUsage.estimatedCostUsd ?? 0).toFixed(4)}` : '—', Number(monthlyUsage.knownCostEvents ?? 0) > 0 ? 'USD · standard paid-tier estimate' : 'No supported price data yet', CreditCard)}</div><div className="usage-provider-list">{Object.entries(monthlyUsage.byProvider ?? {}).map(([provider, item]) => <div className="usage-row" key={provider}><div className="grow"><strong>{pretty(provider)}</strong><small>{item.requests} requests</small></div><strong>{Number(item.tokens).toLocaleString()} tokens</strong><small>{Number(item.knownCostEvents ?? 0) > 0 && typeof item.estimatedCostUsd === 'number' ? `$${item.estimatedCostUsd.toFixed(4)} estimated` : 'Cost estimate unavailable'}</small></div>)}</div>{monthlyUsage.truncated && <Notice kind="info">This is a partial monthly total. Contact support for a complete export.</Notice>}<p className="connection-note">{Number(monthlyUsage.failedRequests ?? 0)} failed attempts this month. {monthlyUsage.costDisclaimer ?? 'Usage totals cover the current calendar month. Cost figures are estimates, not provider invoices.'} Monthly plan limits are not yet enforced.</p></> : <Notice kind="info">Monthly usage is not available at the moment. Refresh to try again.</Notice>}</section>}
+      {(role === 'owner' || role === 'admin') && <>
+        <section className="panel">
+          <PanelTitle eyebrow="USAGE THIS BILLING PERIOD" title="AI usage overview" action={<button className="button ghost small" onClick={() => org && void loadUsageSummary(org.id)} disabled={monthlyUsageLoading}><RefreshCw size={13} className={monthlyUsageLoading ? 'spin' : ''} /> Refresh</button>} />
+          {monthlyUsageLoading ? <div className="quiet-state">Calculating this billing period’s usage…</div> : monthlyUsage ? <>
+            <p className="connection-note">{monthlyUsage.billingPeriodStart ? `Billing period ${dateLabel(monthlyUsage.billingPeriodStart)} – ${dateLabel(monthlyUsage.billingPeriodEnd)}` : 'Current billing period'} · {pretty(monthlyUsage.planCode ?? subscription?.plan_code ?? 'starter')} plan</p>
+            <div className="metrics usage-summary-metrics">
+              {metric('AI requests', String(monthlyUsage.totalRequests ?? (monthlyUsage.requestCount + Number(monthlyUsage.failedRequests ?? 0))), 'Successful + failed attempts', MessageCircle)}
+              {metric('Total tokens', Number(monthlyUsage.totalTokens).toLocaleString(), 'Input + output', Activity)}
+              {metric('Input tokens', Number(monthlyUsage.inputTokens).toLocaleString(), 'Sent to AI providers', ArrowUpRight)}
+              {metric('Output tokens', Number(monthlyUsage.outputTokens).toLocaleString(), 'Returned by AI providers', Sparkles)}
+              {metric('Estimated AI cost', Number(monthlyUsage.knownCostEvents ?? 0) > 0 ? `$${Number(monthlyUsage.estimatedCostUsd ?? 0).toFixed(4)}` : '—', Number(monthlyUsage.knownCostEvents ?? 0) > 0 ? 'USD · supported models only' : 'No supported price data yet', CreditCard)}
+            </div>
+            <div className="usage-limit-grid">
+              {[
+                { key: 'requests', label: 'AI requests', used: Number(monthlyUsage.totalRequests ?? (monthlyUsage.requestCount + Number(monthlyUsage.failedRequests ?? 0))), limit: monthlyUsage.effectiveLimits?.maxMonthlyAiRequests, unit: 'requests' },
+                { key: 'tokens', label: 'AI tokens', used: Number(monthlyUsage.totalTokens), limit: monthlyUsage.effectiveLimits?.maxMonthlyAiTokens, unit: 'tokens' },
+                { key: 'spend', label: 'Estimated spending', used: Number(monthlyUsage.estimatedCostUsd ?? 0), limit: monthlyUsage.effectiveLimits?.maxMonthlyEstimatedSpendUsd, unit: 'USD' }
+              ].map((cap) => {
+                const limit = cap.limit == null ? null : Number(cap.limit);
+                const percent = limit && limit > 0 ? Math.min(100, cap.used / limit * 100) : 0;
+                const shownUsed = cap.key === 'spend' ? `$${cap.used.toFixed(4)}` : cap.used.toLocaleString();
+                const shownLimit = limit == null ? 'Unlimited' : cap.key === 'spend' ? `$${limit.toFixed(2)}` : limit.toLocaleString();
+                return <div className="usage-limit-card" key={cap.key}>
+                  <div className="usage-limit-head"><span>{cap.label}</span><strong>{limit == null ? 'No limit set' : `${percent.toFixed(0)}% used`}</strong></div>
+                  <div className="usage-limit-value"><strong>{shownUsed}</strong><small>of {shownLimit}</small></div>
+                  {limit != null && <div className="usage-progress"><span style={{ width: `${percent}%` }} /></div>}
+                </div>;
+              })}
+            </div>
+            <div className="usage-provider-list">{(Object.entries(monthlyUsage.byProvider ?? {}) as [string, UsageSummary['byProvider'][string]][]).map(([provider, item]) => <div className="usage-row" key={provider}><div className="grow"><strong>{pretty(provider)}</strong><small>{item.requests} successful · {item.failedRequests ?? 0} failed requests</small></div><strong>{Number(item.tokens).toLocaleString()} tokens</strong><small>{Number(item.knownCostEvents ?? 0) > 0 && typeof item.estimatedCostUsd === 'number' ? `$${item.estimatedCostUsd.toFixed(4)} estimated` : 'Cost estimate unavailable'}</small></div>)}</div>
+            {monthlyUsage.truncated && <Notice kind="info">This is a partial billing-period total. Contact support for a complete export.</Notice>}
+            <p className="connection-note">{Number(monthlyUsage.failedRequests ?? 0)} failed attempts in this period. {monthlyUsage.costDisclaimer ?? 'Cost figures are estimates, not provider invoices.'}</p>
+          </> : <Notice kind="info">Monthly usage is not available at the moment. Refresh to try again.</Notice>}
+        </section>
+
+        {monthlyUsage && <section className="panel">
+          <PanelTitle eyebrow="BUSINESS CONTROLS" title="Monthly budget and spending alerts" />
+          <p className="muted usage-policy-intro">Set lower limits for this business, choose when you want warnings, or opt into blocking new AI requests when a limit is reached. Blank values inherit the plan allowance. You cannot raise limits above your plan.</p>
+          <form className="usage-policy-form" onSubmit={saveUsagePolicy}>
+            <label>Monthly AI request allowance <span className="optional-label">Optional</span><input type="number" min="1" step="1" value={usagePolicyDraft.maxMonthlyAiRequests} onChange={(event) => setUsagePolicyDraft({ ...usagePolicyDraft, maxMonthlyAiRequests: event.target.value })} placeholder={monthlyUsage.planAllowance?.max_monthly_ai_requests == null ? 'Unlimited by plan' : String(monthlyUsage.planAllowance.max_monthly_ai_requests)} /><small className="field-help">Counts successful and failed AI requests.</small></label>
+            <label>Monthly AI token allowance <span className="optional-label">Optional</span><input type="number" min="1" step="1" value={usagePolicyDraft.maxMonthlyAiTokens} onChange={(event) => setUsagePolicyDraft({ ...usagePolicyDraft, maxMonthlyAiTokens: event.target.value })} placeholder={monthlyUsage.planAllowance?.max_monthly_ai_tokens == null ? 'Unlimited by plan' : String(monthlyUsage.planAllowance.max_monthly_ai_tokens)} /><small className="field-help">Input and output tokens combined.</small></label>
+            <label>Monthly estimated spending budget (USD) <span className="optional-label">Optional</span><input type="number" min="0.01" step="0.01" value={usagePolicyDraft.maxMonthlyEstimatedSpendUsd} onChange={(event) => setUsagePolicyDraft({ ...usagePolicyDraft, maxMonthlyEstimatedSpendUsd: event.target.value })} placeholder={monthlyUsage.planAllowance?.max_monthly_estimated_spend_usd == null ? 'No spending cap' : String(monthlyUsage.planAllowance.max_monthly_estimated_spend_usd)} /><small className="field-help">Only verified model prices count toward this estimate. Unknown model prices cannot be safely hard-blocked.</small></label>
+            <label>Send alerts at (%)<input value={usagePolicyDraft.warningThresholds} onChange={(event) => setUsagePolicyDraft({ ...usagePolicyDraft, warningThresholds: event.target.value })} placeholder="50,80,90,100" /><small className="field-help">Comma-separated percentages, such as 50,80,90,100.</small></label>
+            <label>When a limit is reached<select value={usagePolicyDraft.enforcementMode} onChange={(event) => setUsagePolicyDraft({ ...usagePolicyDraft, enforcementMode: event.target.value as UsageAllowanceDraft['enforcementMode'] })}><option value="off">No blocking — alert toggle controls warnings</option><option value="warn">Warn when a limit is reached; keep agents running</option><option value="block">Block new requests before provider calls</option></select></label>
+            <label className="usage-alert-toggle"><input type="checkbox" checked={usagePolicyAlertsEnabled} onChange={(event) => setUsagePolicyAlertsEnabled(event.target.checked)} /> Enable in-app usage alerts</label>
+            <div className="form-actions"><button className="button primary" disabled={usagePolicySaving}>{usagePolicySaving ? 'Saving budget…' : 'Save budget and alerts'}</button></div>
+          </form>
+          {usagePolicyNotice && <Notice kind={usagePolicyNotice.toLowerCase().includes('saved') ? 'success' : 'info'}>{usagePolicyNotice}</Notice>}
+          <Notice kind="info">Current mode: {monthlyUsage.effectiveLimits?.enforcementMode === 'block' ? 'Hard limits are enabled.' : monthlyUsage.effectiveLimits?.enforcementMode === 'warn' ? 'Warnings only; AI requests continue.' : 'No hard limits are active.'} Cost controls use an estimate where supported, not the provider’s live invoice.</Notice>
+        </section>}
+
+        {monthlyUsage?.alerts?.length ? <section className="panel">
+          <PanelTitle eyebrow="USAGE NOTICES" title="Spending and allowance alerts" action={<span className="count-pill">{monthlyUsage.alerts.filter((alert) => !alert.acknowledged_at).length} unread</span>} />
+          {monthlyUsage.alerts.map((alert) => <div className="usage-alert-row" key={alert.id}>
+            <div className="usage-alert-icon"><AlertCircle size={16} /></div>
+            <div className="grow"><strong>{alert.message}</strong><small>{pretty(alert.metric)} · {alert.threshold_percent}% · {dateLabel(alert.created_at)}</small></div>
+            {alert.acknowledged_at ? <StatusTag value="completed" /> : <button className="button ghost small" onClick={() => void acknowledgeUsageAlert(alert)}>Dismiss</button>}
+          </div>)}
+        </section> : null}
+
+        {monthlyUsage?.isPlatformAdmin && <section className="panel">
+          <PanelTitle eyebrow="PLATFORM ADMINISTRATION" title="Default allowances by plan" />
+          <Notice kind="info">All three plans currently have unlimited usage and enforcement off. Set allowances here when the commercial limits have been approved. These defaults apply to all organizations on that plan; a business can choose a lower limit, never a higher one.</Notice>
+          <div className="plan-allowance-grid">{(monthlyUsage.planAllowances ?? []).map((plan) => {
+            const draft = planAllowanceDrafts[plan.plan_code] ?? { maxMonthlyAiRequests: '', maxMonthlyAiTokens: '', maxMonthlyEstimatedSpendUsd: '', warningThresholds: '50,80,90,100', enforcementMode: 'off' as const };
+            return <form className="plan-allowance-card" key={plan.plan_code} onSubmit={(event) => { event.preventDefault(); void savePlanAllowance(plan.plan_code); }}>
+              <div className="plan-allowance-title"><strong>{pretty(plan.plan_code)}</strong><StatusTag value={plan.enforcement_mode} /></div>
+              <label>Monthly requests<input type="number" min="1" step="1" value={draft.maxMonthlyAiRequests} onChange={(event) => setPlanAllowanceDrafts({ ...planAllowanceDrafts, [plan.plan_code]: { ...draft, maxMonthlyAiRequests: event.target.value } })} placeholder="Unlimited" /></label>
+              <label>Monthly tokens<input type="number" min="1" step="1" value={draft.maxMonthlyAiTokens} onChange={(event) => setPlanAllowanceDrafts({ ...planAllowanceDrafts, [plan.plan_code]: { ...draft, maxMonthlyAiTokens: event.target.value } })} placeholder="Unlimited" /></label>
+              <label>Monthly estimated spend (USD)<input type="number" min="0.01" step="0.01" value={draft.maxMonthlyEstimatedSpendUsd} onChange={(event) => setPlanAllowanceDrafts({ ...planAllowanceDrafts, [plan.plan_code]: { ...draft, maxMonthlyEstimatedSpendUsd: event.target.value } })} placeholder="No cap" /></label>
+              <label>Warning thresholds (%)<input value={draft.warningThresholds} onChange={(event) => setPlanAllowanceDrafts({ ...planAllowanceDrafts, [plan.plan_code]: { ...draft, warningThresholds: event.target.value } })} /></label>
+              <label>Enforcement<select value={draft.enforcementMode} onChange={(event) => setPlanAllowanceDrafts({ ...planAllowanceDrafts, [plan.plan_code]: { ...draft, enforcementMode: event.target.value as UsageAllowanceDraft['enforcementMode'] } })}><option value="off">Off</option><option value="warn">Warn only</option><option value="block">Block at limit</option></select></label>
+              <button className="button primary wide" disabled={planAllowanceSaving === plan.plan_code}>{planAllowanceSaving === plan.plan_code ? 'Saving…' : 'Save ' + pretty(plan.plan_code) + ' defaults'}</button>
+            </form>;
+          })}</div>
+          {planAllowanceNotice && <Notice kind={planAllowanceNotice.toLowerCase().includes('saved') ? 'success' : 'info'}>{planAllowanceNotice}</Notice>}
+        </section>}
+      </>}
       <section className="panel"><PanelTitle eyebrow="RECENT ACTIVITY" title="AI usage" action={<span className="count-pill">{usage.length}</span>} />{usage.length ? usage.map((item) => <div className="usage-row" key={item.id}><div className="usage-symbol"><Activity size={16} /></div><div className="grow"><strong>{pretty(item.event_type)}</strong><small>{Number(item.quantity).toLocaleString()} {item.unit} · {dateLabel(item.created_at)}</small></div><small className="muted">Saved</small></div>) : <Empty icon={Activity} title="No activity yet" text="Your agent activity will appear here as your team starts using it." />}</section>
     </>;
 
@@ -602,7 +1002,7 @@ export default function App() {
     {mobileMenu && <button className="mobile-scrim" aria-label="Close menu" onClick={() => setMobileMenu(false)} />}
     <main className="main-area"><header className="topbar"><div className="topbar-left"><button className="mobile-menu" onClick={() => setMobileMenu(true)}><Command size={18} /></button><div className="breadcrumb">Business <span>/</span> {pageTitle[page]}</div></div><div className="topbar-right"><span className="live-indicator"><i className={'status-dot ' + (health?.status === 'ok' ? 'online' : '')} />{health?.status === 'ok' ? 'AgentFlow ready' : 'AgentFlow checking'}</span><button className="icon-button" onClick={() => void loadBusinessAccount()} title="Refresh business account"><RefreshCw size={16} /></button><div className="topbar-avatar">{initials(session.user.email ?? 'User')}</div></div></header><div className="page-content">{error && <div className="notice error global-error"><AlertCircle size={16} /><span>{error}</span><button className="notice-close" onClick={() => setError('')}><X size={14} /></button></div>}{renderPage()}</div></main>
 
-    {agentModal && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setAgentModal(false); }}><section className="modal-card"><div className="modal-heading"><div><div className="eyebrow">{editingAgent ? 'AGENT SETTINGS' : 'NEW AGENT'}</div><h2>{editingAgent ? 'Edit your agent' : 'Create an agent'}</h2></div><button className="icon-button" onClick={() => setAgentModal(false)}><X size={17} /></button></div><form className="form-stack" onSubmit={saveAgent}><label>Agent name<input value={agentDraft.name} onChange={(e) => setAgentDraft({ ...agentDraft, name: e.target.value })} placeholder="e.g. Customer Support" minLength={2} required /></label><label>Description<input value={agentDraft.description} onChange={(e) => setAgentDraft({ ...agentDraft, description: e.target.value })} placeholder="What should this agent own?" /></label><div className="form-grid"><label>What should this agent help with?<select value={agentDraft.agent_type} onChange={(e) => setAgentDraft({ ...agentDraft, agent_type: e.target.value })}><option value="customer_support">Customer support</option><option value="sales">Sales</option><option value="operations">Operations</option><option value="custom">Custom</option></select></label><label>Launch status<select value={agentDraft.status} onChange={(e) => setAgentDraft({ ...agentDraft, status: e.target.value })}><option value="draft">Draft</option><option value="active">Active</option><option value="paused">Paused</option></select></label></div><div className="form-grid"><label>AI service<select value={agentDraft.model_provider} onChange={(e) => { const provider = e.target.value as ProviderKey; const available = (health?.providerStatus?.[provider]?.models ?? []).filter((model) => provider !== 'google' || !/^gemini-2\.5-/i.test(model)); const preferred = provider === 'openai' ? available.find((model) => /mini/i.test(model)) : provider === 'anthropic' ? available.find((model) => /haiku/i.test(model)) : available.find((model) => model === 'gemini-3.5-flash-lite') ?? available.find((model) => /flash/i.test(model)); const suggested = preferred ?? available[0] ?? (provider === 'openai' ? 'gpt-4.1-mini' : provider === 'anthropic' ? 'claude-3-5-haiku-latest' : 'gemini-3.5-flash-lite'); setAgentDraft({ ...agentDraft, model_provider: provider, model_name: available.includes(agentDraft.model_name) ? agentDraft.model_name : suggested }); }}><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option><option value="google">Google AI</option></select></label><label>AI model{(() => { const available = (health?.providerStatus?.[agentDraft.model_provider as ProviderKey]?.models ?? []).filter((model) => agentDraft.model_provider !== 'google' || !/^gemini-2\.5-/i.test(model)); const options = agentDraft.model_name && !available.includes(agentDraft.model_name) ? [agentDraft.model_name, ...available] : available; return options.length ? <select value={agentDraft.model_name} onChange={(e) => setAgentDraft({ ...agentDraft, model_name: e.target.value })} required>{options.map((model) => <option key={model} value={model}>{model}{model === agentDraft.model_name && !available.includes(model) ? ' · Current model' : ''}</option>)}</select> : <input value={agentDraft.model_name} onChange={(e) => setAgentDraft({ ...agentDraft, model_name: e.target.value })} required />; })()}<small className="field-help">{health?.providerStatus?.[agentDraft.model_provider as ProviderKey]?.state === 'connected' ? 'Choose from models returned by this provider. If none are listed, enter a model ID manually.' : 'Connect this provider to load its available models. You can still enter a model ID manually.'}</small></label></div><label>How much can this agent do?<select value={agentDraft.autonomy_level} onChange={(e) => setAgentDraft({ ...agentDraft, autonomy_level: e.target.value })}><option value="guarded">Guarded — ask before most actions</option><option value="balanced">Balanced — approval for sensitive actions</option><option value="high">High — broader autonomy within tool permissions</option></select></label><label>Instructions for this agent<textarea rows={5} value={agentDraft.system_prompt} onChange={(e) => setAgentDraft({ ...agentDraft, system_prompt: e.target.value })} required /></label><label>Welcome message<input value={agentDraft.welcome_message} onChange={(e) => setAgentDraft({ ...agentDraft, welcome_message: e.target.value })} /></label><Notice kind="info">Your agent can only use the tools you turn on. Important changes still need an owner or admin to approve them.</Notice><div className="modal-actions"><button type="button" className="button ghost" onClick={() => setAgentModal(false)}>Cancel</button><button className="button primary" disabled={busy}>{busy ? 'Saving…' : editingAgent ? 'Save changes' : 'Create agent'}<ArrowUpRight size={15} /></button></div></form></section></div>}
+    {agentModal && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setAgentModal(false); }}><section className="modal-card"><div className="modal-heading"><div><div className="eyebrow">{editingAgent ? 'AGENT SETTINGS' : 'NEW AGENT'}</div><h2>{editingAgent ? 'Edit your agent' : 'Create an agent'}</h2></div><button className="icon-button" onClick={() => setAgentModal(false)}><X size={17} /></button></div><form className="form-stack" onSubmit={saveAgent}><label>Agent name<input value={agentDraft.name} onChange={(e) => setAgentDraft({ ...agentDraft, name: e.target.value })} placeholder="e.g. Customer Support" minLength={2} required /></label><label>Description<input value={agentDraft.description} onChange={(e) => setAgentDraft({ ...agentDraft, description: e.target.value })} placeholder="What should this agent own?" /></label><div className="form-grid"><label>What should this agent help with?<select value={agentDraft.agent_type} onChange={(e) => setAgentDraft({ ...agentDraft, agent_type: e.target.value })}><option value="customer_support">Customer support</option><option value="sales">Sales</option><option value="operations">Operations</option><option value="custom">Custom</option></select></label><label>Launch status<select value={agentDraft.status} onChange={(e) => setAgentDraft({ ...agentDraft, status: e.target.value })}><option value="draft">Draft</option><option value="active">Active</option><option value="paused">Paused</option></select></label></div><div className="form-grid"><label>AI service<select value={agentDraft.model_provider} onChange={(e) => { const provider = e.target.value as ProviderKey; const available = (health?.providerStatus?.[provider]?.models ?? []).filter((model) => provider !== 'google' || !/^gemini-2\.5-/i.test(model)); const preferred = provider === 'openai' ? available.find((model) => /mini/i.test(model)) : provider === 'anthropic' ? available.find((model) => /haiku/i.test(model)) : available.find((model) => model === 'gemini-3.5-flash-lite') ?? available.find((model) => /flash/i.test(model)); const suggested = preferred ?? available[0] ?? (provider === 'openai' ? 'gpt-4.1-mini' : provider === 'anthropic' ? 'claude-3-5-haiku-latest' : 'gemini-3.5-flash-lite'); setAgentDraft({ ...agentDraft, model_provider: provider, model_name: available.includes(agentDraft.model_name) ? agentDraft.model_name : suggested }); }}><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option><option value="google">Google AI</option></select></label><label>AI model{(() => { const available = (health?.providerStatus?.[agentDraft.model_provider as ProviderKey]?.models ?? []).filter((model) => agentDraft.model_provider !== 'google' || !/^gemini-2\.5-/i.test(model)); const options = agentDraft.model_name && !available.includes(agentDraft.model_name) ? [agentDraft.model_name, ...available] : available; return options.length ? <select value={agentDraft.model_name} onChange={(e) => setAgentDraft({ ...agentDraft, model_name: e.target.value })} required>{options.map((model) => <option key={model} value={model}>{model}{model === agentDraft.model_name && !available.includes(model) ? ' · Current model' : ''}</option>)}</select> : <input value={agentDraft.model_name} onChange={(e) => setAgentDraft({ ...agentDraft, model_name: e.target.value })} required />; })()}<small className="field-help">{health?.providerStatus?.[agentDraft.model_provider as ProviderKey]?.state === 'connected' ? 'Choose from models returned by this provider. If none are listed, enter a model ID manually.' : 'Connect this provider to load its available models. You can still enter a model ID manually.'}</small></label></div><label>How much can this agent do?<select value={agentDraft.autonomy_level} onChange={(e) => setAgentDraft({ ...agentDraft, autonomy_level: e.target.value })}><option value="guarded">Guarded — ask before most actions</option><option value="balanced">Balanced — approval for sensitive actions</option><option value="high">High — broader autonomy within tool permissions</option></select></label><label>Instructions for this agent<textarea rows={5} value={agentDraft.system_prompt} onChange={(e) => setAgentDraft({ ...agentDraft, system_prompt: e.target.value })} required /></label><label>Welcome message<input value={agentDraft.welcome_message} onChange={(e) => setAgentDraft({ ...agentDraft, welcome_message: e.target.value })} /></label><div className="agent-controls-panel"><div><div className="eyebrow">CONVERSATION MEMORY</div><strong>Remember recent conversation context</strong><p className="muted">When enabled, the agent can refer to recent messages in this same conversation. It cannot use memory to bypass permissions.</p></div><label className="switch-row"><span>Use conversation memory</span><input type="checkbox" checked={memoryEnabled} onChange={(e) => setMemoryEnabled(e.target.checked)} /></label>{memoryEnabled && <label>Recent messages to remember<select value={memoryTurns} onChange={(e) => setMemoryTurns(e.target.value)}><option value="6">6 messages</option><option value="12">12 messages</option><option value="20">20 messages</option></select></label>}</div><div className="agent-controls-panel"><div><div className="eyebrow">AGENT TOOLS</div><strong>Choose what this agent is allowed to do</strong><p className="muted">Customer records and follow-up tasks always require a business owner or admin to approve each action.</p></div><label className="tool-toggle-row"><span><strong>Search customers</strong><small>Read-only lookup by name or email</small></span><input type="checkbox" checked={agentToolFlags.search_customers} onChange={(e) => setAgentToolFlags({ ...agentToolFlags, search_customers: e.target.checked })} /></label><label className="tool-toggle-row"><span><strong>Create customer records</strong><small>Approval required before a record is added</small></span><input type="checkbox" checked={agentToolFlags.create_customer} onChange={(e) => setAgentToolFlags({ ...agentToolFlags, create_customer: e.target.checked })} /></label><label className="tool-toggle-row"><span><strong>Create follow-up tasks</strong><small>Approval required before a task is created</small></span><input type="checkbox" checked={agentToolFlags.create_follow_up} onChange={(e) => setAgentToolFlags({ ...agentToolFlags, create_follow_up: e.target.checked })} /></label></div><Notice kind="info">Your agent can only use the tools you turn on. Sensitive actions remain protected by human approval.</Notice><div className="modal-actions"><button type="button" className="button ghost" onClick={() => setAgentModal(false)}>Cancel</button><button className="button primary" disabled={busy}>{busy ? 'Saving…' : editingAgent ? 'Save changes' : 'Create agent'}<ArrowUpRight size={15} /></button></div></form></section></div>}
 
     {chatAgent && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setChatAgent(null); }}><section className="chat-modal"><div className="modal-heading"><div className="chat-title"><div className="agent-avatar"><Bot size={19} /></div><div><h2>{chatAgent.name}</h2><small>{pretty(chatAgent.model_provider)} · {chatAgent.model_name}</small></div></div><button className="icon-button" onClick={() => setChatAgent(null)}><X size={17} /></button></div><div className="chat-messages">{chatMessages.length ? chatMessages.map((item, index) => <div className={'chat-line ' + item.role} key={item.role + index}><small>{item.role === 'assistant' ? chatAgent.name : 'You'}</small><p>{item.content}</p></div>) : <div className="chat-welcome"><div className="agent-avatar"><Sparkles size={19} /></div><strong>{chatAgent.welcome_message}</strong><span>Send a message to see how your agent responds.</span></div>}{chatBusy && <div className="typing"><i /><i /><i /> Preparing a reply</div>}{chatError && <Notice kind="error">{chatError}</Notice>}</div><form className="chat-compose" onSubmit={sendTestMessage}><input value={chatDraft} onChange={(e) => setChatDraft(e.target.value)} placeholder="Write a test message…" disabled={chatBusy} /><button className="button primary" disabled={chatBusy || !chatDraft.trim()}><Send size={16} /></button></form><small className="chat-footnote"><ShieldCheck size={13} /> This preview does not execute external business actions.</small></section></div>}
   </div>;
