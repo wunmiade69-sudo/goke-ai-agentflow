@@ -418,10 +418,13 @@ function resolveWebBrowsingMode(settings: Record<string, unknown>): 'off' | 'whe
   return mode === 'when_requested' || mode === 'automatic' ? mode : 'off';
 }
 
+function isExplicitWebBrowsingRequest(message: string): boolean {
+  return /\b(?:search\s+(?:(?:the\s+)?(?:web|internet|online|google)|on\s+google)|browse\s+(?:(?:the\s+)?(?:web|internet|online))|look\s+(?:it\s+up\s+)?online|find\s+online|research\s+online|check\s+online|on\s+the\s+internet|on\s+the\s+web|find\s+sources|with\s+sources|cite\s+sources|latest|newest|up[- ]to[- ]date|current|right\s+now|today|this\s+week|this\s+month|recent\s+news|news\s+today|breaking\s+news|2026\s+updates)\b/i.test(message);
+}
+
 function shouldUseWebBrowsing(mode: 'off' | 'when_requested' | 'automatic', message: string): boolean {
   if (mode === 'off') return false;
-  const explicit = /\b(?:search\s+(?:(?:the\s+)?(?:web|internet|online|google)|on\s+google)|browse\s+(?:(?:the\s+)?(?:web|internet|online))|look\s+(?:it\s+up\s+)?online|find\s+online|research\s+online|check\s+online|on\s+the\s+internet|on\s+the\s+web|find\s+sources|with\s+sources|cite\s+sources|latest|newest|up[- ]to[- ]date|current|right\s+now|today|this\s+week|this\s+month|recent\s+news|news\s+today|breaking\s+news|2026\s+updates)\b/i.test(message);
-  if (explicit) return true;
+  if (isExplicitWebBrowsingRequest(message)) return true;
   if (mode !== 'automatic') return false;
   return /\b(?:current\s+(?:price|rate|president|ceo|law|regulation|version|status)|price|pricing|exchange\s+rate|weather|opening\s+hours|availability|schedule|election|news|release\s+notes|software\s+version|recent\s+developments|latest\s+update)\b/i.test(message);
 }
@@ -881,6 +884,14 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
     : {};
   const conversationMemoryEnabled = agentSettings.conversation_memory_enabled !== false;
   const browsingMode = resolveWebBrowsingMode(agentSettings);
+  const explicitWebBrowsingRequest = isExplicitWebBrowsingRequest(message);
+  if (explicitWebBrowsingRequest && browsingMode === 'off') {
+    return json({
+      ok: false,
+      error: 'Web search is turned off for this agent. Ask a business owner or admin to enable “Only when the user asks” in Agent Settings.',
+      code: 'web_browsing_disabled'
+    }, 409);
+  }
   const webBrowsingRequested = shouldUseWebBrowsing(browsingMode, message);
   if (webBrowsingRequested && agent.model_provider !== 'google') {
     return json({ error: 'Web browsing is enabled for this agent, but internet search currently requires the Google AI (Gemini) provider. Change the agent provider to Google AI or turn browsing off.', code: 'web_browsing_requires_google' }, 409);
