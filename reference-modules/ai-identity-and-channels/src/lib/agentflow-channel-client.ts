@@ -1,0 +1,147 @@
+/**
+ * Client-side helpers for the AgentFlow channel gateway.
+ *
+ * This file does not store provider credentials. It uses the signed-in
+ * Supabase user's access token only to call owner/admin-protected routes.
+ */
+
+export type AgentflowChannel =
+  | "website"
+  | "telegram"
+  | "whatsapp"
+  | "x";
+
+export type ChannelConfigureInput = {
+  organizationId: string;
+  agentId: string;
+  channelId?: string;
+  channelType: Exclude<AgentflowChannel, "x">;
+  displayName: string;
+  allowedOrigins?: string[];
+  botToken?: string;
+  accessToken?: string;
+  appSecret?: string;
+  phoneNumberId?: string;
+  wabaId?: string;
+};
+
+export type XConnectInput = {
+  organizationId: string;
+  agentId: string;
+  channelId?: string;
+  displayName?: string;
+};
+
+export type GatewayOptions = {
+  supabaseUrl: string;
+  getAccessToken: () => Promise<string | null>;
+};
+
+export class AgentflowGatewayClient {
+  private readonly baseUrl: string;
+  private readonly getAccessToken: () => Promise<string | null>;
+
+  constructor(options: GatewayOptions) {
+    const url = options.supabaseUrl.replace(/\/+$/, "");
+    if (!/^https:\/\/.+/.test(url)) {
+      throw new Error("A valid HTTPS Supabase project URL is required.");
+    }
+    this.baseUrl = `${url}/functions/v1/agentflow-channel-gateway`;
+    this.getAccessToken = options.getAccessToken;
+  }
+
+  private async authorizedPost<T>(
+    route: string,
+    payload: Record<string, unknown>
+  ): Promise<T> {
+    const token = await this.getAccessToken();
+    if (!token) {
+      throw new Error("Your session has expired. Sign in again.");
+    }
+
+    const response = await fetch(`${this.baseUrl}/${route}`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify(payload)
+    });
+
+    const result = (await response.json().catch(() => ({}))) as
+      | T
+      | { error?: string };
+
+    if (!response.ok) {
+      const message =
+        typeof result === "object" &&
+        result !== null &&
+        "error" in result &&
+        typeof result.error === "string"
+          ? result.error
+          : `The channel service returned HTTP ${response.status}.`;
+      throw new Error(message);
+    }
+
+    return result as T;
+  }
+
+  configureChannel(input: ChannelConfigureInput) {
+    return this.authorizedPost<{
+      ok: boolean;
+      channel: {
+        id: string;
+        display_name: string;
+        channel_type: string;
+        status: string;
+      };
+      setup: Record<string, unknown>;
+    }>("configure", input as unknown as Record<string, unknown>);
+  }
+
+  async startXAuthorization(input: XConnectInput): Promise<{
+    ok: boolean;
+    channelId: string;
+    authorizationUrl: string;
+    redirectUri: string;
+    scope: string[];
+  }> {
+    const result = await this.authorizedPost<{
+      ok: boolean;
+      channelId: string;
+      authorizationUrl: string;
+      redirectUri: string;
+      scope: string[];
+    }>("x-connect", input as unknown as Record<string, unknown>);
+
+    if (!result.authorizationUrl.startsWith("https://x.com/")) {
+      throw new Error("The X authorization URL returned by the server is invalid.");
+    }
+    return result;
+  }
+
+  syncXMentions(channelId: string) {
+    return this.authorizedPost<{
+      ok: boolean;
+      fetched: number;
+      processed: number;
+      skipped: number;
+      failed: number;
+      account?: string;
+    }>("x-sync", { channelId });
+  }
+
+  getWebsiteWidgetScriptUrl(publicIdentifier: string): string {
+    if (!/^[A-Za-z0-9_-]{8,100}$/.test(publicIdentifier)) {
+      throw new Error("The website channel identifier is invalid.");
+    }
+    return `${this.baseUrl}/widget.js?key=${encodeURIComponent(
+      publicIdentifier
+    )}`;
+  }
+
+  getWebsiteEmbedCode(publicIdentifier: string): string {
+    const src = this.getWebsiteWidgetScriptUrl(publicIdentifier);
+    return `<script async src="${src}"></script>`;
+  }
+}
