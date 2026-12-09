@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from './lib/supabase';
+import { AgentflowGatewayClient, type AgentflowChannel } from '../reference-modules/ai-identity-and-channels/src/lib/agentflow-channel-client';
 
 type Page = 'overview' | 'agents' | 'customers' | 'tasks' | 'knowledge' | 'automations' | 'channels' | 'inbox' | 'approvals' | 'usage' | 'settings';
 type Agent = {
@@ -14,7 +15,8 @@ type Agent = {
   status: string; autonomy_level: string; model_provider: string; model_name: string;
   system_prompt: string; welcome_message: string; settings?: Record<string, unknown>;
 };
-type Channel = { id: string; display_name: string; channel_type: string; status: string; created_at: string; agent_id: string };
+type Channel = { id: string; display_name: string; channel_type: string; status: string; created_at: string; agent_id: string; public_identifier?: string | null; connected_at?: string | null; settings?: Record<string, unknown> };
+type GroundingSource = { title: string; url: string; domain?: string };
 type Knowledge = { id: string; title: string; source_type: string; content: string; status: string; created_at: string; agent_id: string | null; storage_path?: string | null; file_size_bytes?: number | null; mime_type?: string | null; metadata?: Record<string, unknown> };
 type AutomationRule = { id: string; organization_id: string; agent_id: string; name: string; schedule_type: 'once' | 'daily' | 'weekly'; timezone: string; next_run_at: string; task_title: string; task_description: string; enabled: boolean; max_runs: number | null; run_count: number; last_run_at: string | null; last_error: string | null; created_at: string };
 type AutomationRun = { id: string; rule_id: string | null; scheduled_for: string; status: string; approval_id: string | null; error_message: string | null; created_at: string };
@@ -211,6 +213,7 @@ export default function App() {
   const [memoryEnabled, setMemoryEnabled] = useState(true);
   const [memoryTurns, setMemoryTurns] = useState('12');
   const [agentToolFlags, setAgentToolFlags] = useState<AgentToolFlags>({ search_customers: true, create_customer: false, create_follow_up: false });
+  const [webBrowsingMode, setWebBrowsingMode] = useState<'off' | 'when_requested' | 'automatic'>('off');
   const [knowledgeTitle, setKnowledgeTitle] = useState('');
   const [knowledgeContent, setKnowledgeContent] = useState('');
   const [knowledgeAgent, setKnowledgeAgent] = useState('');
@@ -219,13 +222,21 @@ export default function App() {
   const [automationDraft, setAutomationDraft] = useState({ name: '', agent_id: '', schedule_type: 'once' as 'once' | 'daily' | 'weekly', next_run_local: localDateTimeValue(new Date(Date.now() + 60 * 60 * 1000)), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Africa/Lagos', task_title: '', task_description: '', max_runs: '' });
   const [automationSaving, setAutomationSaving] = useState(false);
   const [channelName, setChannelName] = useState('');
-  const [channelType, setChannelType] = useState('website');
+  const [channelType, setChannelType] = useState<AgentflowChannel>('website');
+  const [channelDraft, setChannelDraft] = useState({ channelId: '', channelType: 'website' as AgentflowChannel, displayName: '', agentId: '', allowedOrigins: '', botToken: '', accessToken: '', appSecret: '', phoneNumberId: '', wabaId: '' });
+  const [channelSaving, setChannelSaving] = useState(false);
+  const [channelNotice, setChannelNotice] = useState('');
+  const [inboxChannelFilter, setInboxChannelFilter] = useState('all');
+  const [inboxAgentFilter, setInboxAgentFilter] = useState('all');
+  const [testChannelId, setTestChannelId] = useState('');
   const [conversation, setConversation] = useState<Conversation | null>(null);
   const [messages, setMessages] = useState<{ id: string; role: string; content: string; created_at: string }[]>([]);
   const [chatAgent, setChatAgent] = useState<Agent | null>(null);
   const [chatConversationId, setChatConversationId] = useState('');
   const [chatDraft, setChatDraft] = useState('');
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [chatSources, setChatSources] = useState<GroundingSource[]>([]);
+  const [chatSearchQueries, setChatSearchQueries] = useState<string[]>([]);
   const [chatError, setChatError] = useState('');
   const [chatBusy, setChatBusy] = useState(false);
   const [mobileMenu, setMobileMenu] = useState(false);
@@ -433,7 +444,7 @@ export default function App() {
     const [member, agentRows, channelRows, knowledgeRows, conversationRows, approvalRows, customerRows, taskRows, usageRows, automationRows, automationRunRows, sub, billing] = await Promise.all([
       supabase.from('organization_members').select('role').eq('organization_id', current.id).eq('user_id', session.user.id).maybeSingle(),
       supabase.from('agents').select('*').eq('organization_id', current.id).neq('status', 'archived').order('created_at', { ascending: false }),
-      supabase.from('channels').select('id,display_name,channel_type,status,created_at,agent_id').eq('organization_id', current.id).order('created_at', { ascending: false }),
+      supabase.from('channels').select('id,display_name,channel_type,status,created_at,agent_id,public_identifier,connected_at,settings').eq('organization_id', current.id).order('created_at', { ascending: false }),
       supabase.from('knowledge_sources').select('id,title,source_type,content,status,created_at,agent_id,storage_path,file_size_bytes,mime_type,metadata').eq('organization_id', current.id).order('created_at', { ascending: false }),
       supabase.from('conversations').select('id,subject,status,last_message_at,created_at,agent_id').eq('organization_id', current.id).order('updated_at', { ascending: false }).limit(50),
       supabase.from('tool_approvals').select('id,action_summary,tool_key,status,created_at,agent_id').eq('organization_id', current.id).order('created_at', { ascending: false }).limit(50),
@@ -534,6 +545,8 @@ export default function App() {
     const settings = agent?.settings ?? {};
     setMemoryEnabled(settings.conversation_memory_enabled !== false);
     setMemoryTurns(['6', '12', '20'].includes(String(settings.conversation_memory_turns ?? 12)) ? String(settings.conversation_memory_turns ?? 12) : '12');
+    const browsing = settings.web_browsing && typeof settings.web_browsing === 'object' ? settings.web_browsing as Record<string, unknown> : {};
+    setWebBrowsingMode(['off', 'when_requested', 'automatic'].includes(String(browsing.mode)) ? String(browsing.mode) as 'off' | 'when_requested' | 'automatic' : 'off');
     setAgentToolFlags({ search_customers: true, create_customer: false, create_follow_up: false });
     setAgentModal(true);
     if (agent && org) {
@@ -562,7 +575,8 @@ export default function App() {
       settings: {
         ...(editingAgent?.settings ?? {}),
         conversation_memory_enabled: memoryEnabled,
-        conversation_memory_turns: Number(memoryTurns)
+        conversation_memory_turns: Number(memoryTurns),
+        web_browsing: { mode: webBrowsingMode }
       },
       created_by: session.user.id
     };
@@ -737,6 +751,92 @@ export default function App() {
   }
 
   async function saveChannel(event: FormEvent<HTMLFormElement>) {
+  function gatewayClient() {
+    return new AgentflowGatewayClient({
+      supabaseUrl: import.meta.env.VITE_SUPABASE_URL,
+      getAccessToken: async () => (await supabase.auth.getSession()).data.session?.access_token ?? null
+    });
+  }
+
+  function openChannelSetup(channel?: Channel, type?: AgentflowChannel) {
+    const kind = (channel?.channel_type ?? type ?? 'website') as AgentflowChannel;
+    const settings = channel?.settings ?? {};
+    setChannelDraft({
+      channelId: channel?.id ?? '', channelType: kind, displayName: channel?.display_name ?? '',
+      agentId: channel?.agent_id ?? agents.find((item) => item.status === 'active')?.id ?? '',
+      allowedOrigins: Array.isArray(settings.allowed_origins) ? (settings.allowed_origins as string[]).join(', ') : '',
+      botToken: '', accessToken: '', appSecret: '', phoneNumberId: '', wabaId: ''
+    });
+    setChannelNotice('');
+  }
+
+  async function saveChannel(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!org || (role !== 'owner' && role !== 'admin')) return;
+    if (channelDraft.displayName.trim().length < 2 || !channelDraft.agentId) {
+      setChannelNotice('Enter a channel name and select an active agent.'); return;
+    }
+    setChannelSaving(true); setChannelNotice('');
+    try {
+      const result = await gatewayClient().configureChannel({
+        organizationId: org.id, agentId: channelDraft.agentId,
+        ...(channelDraft.channelId ? { channelId: channelDraft.channelId } : {}),
+        channelType: channelDraft.channelType === 'x' ? 'website' : channelDraft.channelType,
+        displayName: channelDraft.displayName.trim(),
+        ...(channelDraft.channelType === 'website' ? { allowedOrigins: channelDraft.allowedOrigins.split(',').map((x) => x.trim()).filter(Boolean) } : {}),
+        ...(channelDraft.channelType === 'telegram' ? { botToken: channelDraft.botToken.trim() } : {}),
+        ...(channelDraft.channelType === 'whatsapp' ? {
+          accessToken: channelDraft.accessToken.trim(), appSecret: channelDraft.appSecret.trim(),
+          phoneNumberId: channelDraft.phoneNumberId.trim(), wabaId: channelDraft.wabaId.trim()
+        } : {})
+      });
+      setChannelNotice('Provider response: ' + JSON.stringify(result.setup ?? { status: result.channel.status }, null, 2));
+      await loadBusinessAccount();
+    } catch (err) {
+      setChannelNotice(err instanceof Error ? err.message : 'The channel could not be configured.');
+    } finally { setChannelSaving(false); }
+  }
+
+  async function connectXChannel(channel?: Channel) {
+    if (!org || (role !== 'owner' && role !== 'admin')) return;
+    const agent = agents.find((item) => item.id === (channel?.agent_id ?? channelDraft.agentId) && item.status === 'active');
+    if (!agent) { setChannelNotice('Select an active agent before connecting X.'); return; }
+    setChannelSaving(true); setChannelNotice('');
+    try {
+      const result = await gatewayClient().startXAuthorization({
+        organizationId: org.id, agentId: agent.id,
+        ...(channel ? { channelId: channel.id } : {}),
+        displayName: channel?.display_name ?? channelDraft.displayName ?? 'X account'
+      });
+      window.location.assign(result.authorizationUrl);
+    } catch (err) {
+      setChannelNotice(err instanceof Error ? err.message : 'X authorization could not be started.');
+      setChannelSaving(false);
+    }
+  }
+
+  async function disconnectChannel(channel: Channel) {
+    if (!org || (role !== 'owner' && role !== 'admin')) return;
+    if (!window.confirm('Disconnect ' + channel.display_name + '? Incoming messages will stop being processed.')) return;
+    setChannelSaving(true); setChannelNotice('');
+    try {
+      const result = await gatewayClient().disconnectChannel(channel.id);
+      setChannelNotice(result.warning ?? 'Channel disconnected. Existing conversations remain in your inbox.');
+      await loadBusinessAccount();
+    } catch (err) {
+      setChannelNotice(err instanceof Error ? err.message : 'The channel could not be disconnected.');
+    } finally { setChannelSaving(false); }
+  }
+
+  async function syncXChannel(channel: Channel) {
+    try {
+      const result = await gatewayClient().syncXMentions(channel.id);
+      setChannelNotice('X sync: ' + result.processed + ' processed, ' + result.skipped + ' skipped, ' + result.failed + ' failed.');
+      await loadBusinessAccount();
+    } catch (err) { setChannelNotice(err instanceof Error ? err.message : 'X mentions could not be synced.'); }
+  }
+
+
     event.preventDefault();
     if (!org || !agents.length) return;
     if (channelName.trim().length < 2) { setError('Enter a channel name.'); return; }
@@ -814,13 +914,15 @@ export default function App() {
     setChatMessages((items) => [...items, { role: 'user', content: message }]);
     setChatBusy(true); setChatError('');
     const { data, error: invokeError } = await supabase.functions.invoke('agentflow-agent-chat', {
-      body: { organizationId: org.id, agentId: chatAgent.id, conversationId: chatConversationId || undefined, message }
+      body: { organizationId: org.id, agentId: chatAgent.id, conversationId: chatConversationId || undefined, channelId: testChannelId || undefined, message }
     });
     if (invokeError || !data?.reply) {
       const providerMessage = data?.error ?? (invokeError ? await responseErrorMessage(invokeError) : '');
       setChatError(providerMessage || friendlyError(invokeError, 'Your agent could not reply. Please try again.'));
     } else {
       setChatMessages((items) => [...items, { role: 'assistant', content: data.reply as string }]);
+      setChatSources((data.sources ?? []) as GroundingSource[]);
+      setChatSearchQueries((data.searchQueries ?? []) as string[]);
       setChatConversationId(data.conversationId as string);
       await loadBusinessAccount();
       if (role === 'owner' || role === 'admin') void loadUsageSummary(org.id);
@@ -1002,9 +1104,9 @@ export default function App() {
     {mobileMenu && <button className="mobile-scrim" aria-label="Close menu" onClick={() => setMobileMenu(false)} />}
     <main className="main-area"><header className="topbar"><div className="topbar-left"><button className="mobile-menu" onClick={() => setMobileMenu(true)}><Command size={18} /></button><div className="breadcrumb">Business <span>/</span> {pageTitle[page]}</div></div><div className="topbar-right"><span className="live-indicator"><i className={'status-dot ' + (health?.status === 'ok' ? 'online' : '')} />{health?.status === 'ok' ? 'AgentFlow ready' : 'AgentFlow checking'}</span><button className="icon-button" onClick={() => void loadBusinessAccount()} title="Refresh business account"><RefreshCw size={16} /></button><div className="topbar-avatar">{initials(session.user.email ?? 'User')}</div></div></header><div className="page-content">{error && <div className="notice error global-error"><AlertCircle size={16} /><span>{error}</span><button className="notice-close" onClick={() => setError('')}><X size={14} /></button></div>}{renderPage()}</div></main>
 
-    {agentModal && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setAgentModal(false); }}><section className="modal-card"><div className="modal-heading"><div><div className="eyebrow">{editingAgent ? 'AGENT SETTINGS' : 'NEW AGENT'}</div><h2>{editingAgent ? 'Edit your agent' : 'Create an agent'}</h2></div><button className="icon-button" onClick={() => setAgentModal(false)}><X size={17} /></button></div><form className="form-stack" onSubmit={saveAgent}><label>Agent name<input value={agentDraft.name} onChange={(e) => setAgentDraft({ ...agentDraft, name: e.target.value })} placeholder="e.g. Customer Support" minLength={2} required /></label><label>Description<input value={agentDraft.description} onChange={(e) => setAgentDraft({ ...agentDraft, description: e.target.value })} placeholder="What should this agent own?" /></label><div className="form-grid"><label>What should this agent help with?<select value={agentDraft.agent_type} onChange={(e) => setAgentDraft({ ...agentDraft, agent_type: e.target.value })}><option value="customer_support">Customer support</option><option value="sales">Sales</option><option value="operations">Operations</option><option value="custom">Custom</option></select></label><label>Launch status<select value={agentDraft.status} onChange={(e) => setAgentDraft({ ...agentDraft, status: e.target.value })}><option value="draft">Draft</option><option value="active">Active</option><option value="paused">Paused</option></select></label></div><div className="form-grid"><label>AI service<select value={agentDraft.model_provider} onChange={(e) => { const provider = e.target.value as ProviderKey; const available = (health?.providerStatus?.[provider]?.models ?? []).filter((model) => provider !== 'google' || !/^gemini-2\.5-/i.test(model)); const preferred = provider === 'openai' ? available.find((model) => /mini/i.test(model)) : provider === 'anthropic' ? available.find((model) => /haiku/i.test(model)) : available.find((model) => model === 'gemini-3.5-flash-lite') ?? available.find((model) => /flash/i.test(model)); const suggested = preferred ?? available[0] ?? (provider === 'openai' ? 'gpt-4.1-mini' : provider === 'anthropic' ? 'claude-3-5-haiku-latest' : 'gemini-3.5-flash-lite'); setAgentDraft({ ...agentDraft, model_provider: provider, model_name: available.includes(agentDraft.model_name) ? agentDraft.model_name : suggested }); }}><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option><option value="google">Google AI</option></select></label><label>AI model{(() => { const available = (health?.providerStatus?.[agentDraft.model_provider as ProviderKey]?.models ?? []).filter((model) => agentDraft.model_provider !== 'google' || !/^gemini-2\.5-/i.test(model)); const options = agentDraft.model_name && !available.includes(agentDraft.model_name) ? [agentDraft.model_name, ...available] : available; return options.length ? <select value={agentDraft.model_name} onChange={(e) => setAgentDraft({ ...agentDraft, model_name: e.target.value })} required>{options.map((model) => <option key={model} value={model}>{model}{model === agentDraft.model_name && !available.includes(model) ? ' · Current model' : ''}</option>)}</select> : <input value={agentDraft.model_name} onChange={(e) => setAgentDraft({ ...agentDraft, model_name: e.target.value })} required />; })()}<small className="field-help">{health?.providerStatus?.[agentDraft.model_provider as ProviderKey]?.state === 'connected' ? 'Choose from models returned by this provider. If none are listed, enter a model ID manually.' : 'Connect this provider to load its available models. You can still enter a model ID manually.'}</small></label></div><label>How much can this agent do?<select value={agentDraft.autonomy_level} onChange={(e) => setAgentDraft({ ...agentDraft, autonomy_level: e.target.value })}><option value="guarded">Guarded — ask before most actions</option><option value="balanced">Balanced — approval for sensitive actions</option><option value="high">High — broader autonomy within tool permissions</option></select></label><label>Instructions for this agent<textarea rows={5} value={agentDraft.system_prompt} onChange={(e) => setAgentDraft({ ...agentDraft, system_prompt: e.target.value })} required /></label><label>Welcome message<input value={agentDraft.welcome_message} onChange={(e) => setAgentDraft({ ...agentDraft, welcome_message: e.target.value })} /></label><div className="agent-controls-panel"><div><div className="eyebrow">CONVERSATION MEMORY</div><strong>Remember recent conversation context</strong><p className="muted">When enabled, the agent can refer to recent messages in this same conversation. It cannot use memory to bypass permissions.</p></div><label className="switch-row"><span>Use conversation memory</span><input type="checkbox" checked={memoryEnabled} onChange={(e) => setMemoryEnabled(e.target.checked)} /></label>{memoryEnabled && <label>Recent messages to remember<select value={memoryTurns} onChange={(e) => setMemoryTurns(e.target.value)}><option value="6">6 messages</option><option value="12">12 messages</option><option value="20">20 messages</option></select></label>}</div><div className="agent-controls-panel"><div><div className="eyebrow">AGENT TOOLS</div><strong>Choose what this agent is allowed to do</strong><p className="muted">Customer records and follow-up tasks always require a business owner or admin to approve each action.</p></div><label className="tool-toggle-row"><span><strong>Search customers</strong><small>Read-only lookup by name or email</small></span><input type="checkbox" checked={agentToolFlags.search_customers} onChange={(e) => setAgentToolFlags({ ...agentToolFlags, search_customers: e.target.checked })} /></label><label className="tool-toggle-row"><span><strong>Create customer records</strong><small>Approval required before a record is added</small></span><input type="checkbox" checked={agentToolFlags.create_customer} onChange={(e) => setAgentToolFlags({ ...agentToolFlags, create_customer: e.target.checked })} /></label><label className="tool-toggle-row"><span><strong>Create follow-up tasks</strong><small>Approval required before a task is created</small></span><input type="checkbox" checked={agentToolFlags.create_follow_up} onChange={(e) => setAgentToolFlags({ ...agentToolFlags, create_follow_up: e.target.checked })} /></label></div><Notice kind="info">Your agent can only use the tools you turn on. Sensitive actions remain protected by human approval.</Notice><div className="modal-actions"><button type="button" className="button ghost" onClick={() => setAgentModal(false)}>Cancel</button><button className="button primary" disabled={busy}>{busy ? 'Saving…' : editingAgent ? 'Save changes' : 'Create agent'}<ArrowUpRight size={15} /></button></div></form></section></div>}
+    {agentModal && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setAgentModal(false); }}><section className="modal-card"><div className="modal-heading"><div><div className="eyebrow">{editingAgent ? 'AGENT SETTINGS' : 'NEW AGENT'}</div><h2>{editingAgent ? 'Edit your agent' : 'Create an agent'}</h2></div><button className="icon-button" onClick={() => setAgentModal(false)}><X size={17} /></button></div><form className="form-stack" onSubmit={saveAgent}><label>Agent name<input value={agentDraft.name} onChange={(e) => setAgentDraft({ ...agentDraft, name: e.target.value })} placeholder="e.g. Customer Support" minLength={2} required /></label><label>Description<input value={agentDraft.description} onChange={(e) => setAgentDraft({ ...agentDraft, description: e.target.value })} placeholder="What should this agent own?" /></label><div className="form-grid"><label>What should this agent help with?<select value={agentDraft.agent_type} onChange={(e) => setAgentDraft({ ...agentDraft, agent_type: e.target.value })}><option value="customer_support">Customer support</option><option value="sales">Sales</option><option value="operations">Operations</option><option value="custom">Custom</option></select></label><label>Launch status<select value={agentDraft.status} onChange={(e) => setAgentDraft({ ...agentDraft, status: e.target.value })}><option value="draft">Draft</option><option value="active">Active</option><option value="paused">Paused</option></select></label></div><div className="form-grid"><label>AI service<select value={agentDraft.model_provider} onChange={(e) => { const provider = e.target.value as ProviderKey; const available = (health?.providerStatus?.[provider]?.models ?? []).filter((model) => provider !== 'google' || !/^gemini-2\.5-/i.test(model)); const preferred = provider === 'openai' ? available.find((model) => /mini/i.test(model)) : provider === 'anthropic' ? available.find((model) => /haiku/i.test(model)) : available.find((model) => model === 'gemini-3.5-flash-lite') ?? available.find((model) => /flash/i.test(model)); const suggested = preferred ?? available[0] ?? (provider === 'openai' ? 'gpt-4.1-mini' : provider === 'anthropic' ? 'claude-3-5-haiku-latest' : 'gemini-3.5-flash-lite'); setAgentDraft({ ...agentDraft, model_provider: provider, model_name: available.includes(agentDraft.model_name) ? agentDraft.model_name : suggested }); }}><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option><option value="google">Google AI</option></select></label><label>AI model{(() => { const available = (health?.providerStatus?.[agentDraft.model_provider as ProviderKey]?.models ?? []).filter((model) => agentDraft.model_provider !== 'google' || !/^gemini-2\.5-/i.test(model)); const options = agentDraft.model_name && !available.includes(agentDraft.model_name) ? [agentDraft.model_name, ...available] : available; return options.length ? <select value={agentDraft.model_name} onChange={(e) => setAgentDraft({ ...agentDraft, model_name: e.target.value })} required>{options.map((model) => <option key={model} value={model}>{model}{model === agentDraft.model_name && !available.includes(model) ? ' · Current model' : ''}</option>)}</select> : <input value={agentDraft.model_name} onChange={(e) => setAgentDraft({ ...agentDraft, model_name: e.target.value })} required />; })()}<small className="field-help">{health?.providerStatus?.[agentDraft.model_provider as ProviderKey]?.state === 'connected' ? 'Choose from models returned by this provider. If none are listed, enter a model ID manually.' : 'Connect this provider to load its available models. You can still enter a model ID manually.'}</small></label></div><label>How much can this agent do?<select value={agentDraft.autonomy_level} onChange={(e) => setAgentDraft({ ...agentDraft, autonomy_level: e.target.value })}><option value="guarded">Guarded — ask before most actions</option><option value="balanced">Balanced — approval for sensitive actions</option><option value="high">High — broader autonomy within tool permissions</option></select></label><label>Instructions for this agent<textarea rows={5} value={agentDraft.system_prompt} onChange={(e) => setAgentDraft({ ...agentDraft, system_prompt: e.target.value })} required /></label><label>Welcome message<input value={agentDraft.welcome_message} onChange={(e) => setAgentDraft({ ...agentDraft, welcome_message: e.target.value })} /></label><div className="agent-controls-panel"><div><div className="eyebrow">CONVERSATION MEMORY</div><strong>Remember recent conversation context</strong><p className="muted">When enabled, the agent can refer to recent messages in this same conversation. It cannot use memory to bypass permissions.</p></div><label className="switch-row"><span>Use conversation memory</span><input type="checkbox" checked={memoryEnabled} onChange={(e) => setMemoryEnabled(e.target.checked)} /></label>{memoryEnabled && <label>Recent messages to remember<select value={memoryTurns} onChange={(e) => setMemoryTurns(e.target.value)}><option value="6">6 messages</option><option value="12">12 messages</option><option value="20">20 messages</option></select></label>}</div><div className="agent-controls-panel"><div><div className="eyebrow">INTERNET ACCESS</div><strong>When can this agent browse the web?</strong><p className="muted">Browsing is checked on the server and consumes the same organisation AI spending allowance and hard cap. Business actions and approvals remain separate.</p></div><label>Web browsing<select value={webBrowsingMode} onChange={(e) => setWebBrowsingMode(e.target.value as 'off' | 'when_requested' | 'automatic')}><option value="off">Never browse</option><option value="when_requested">Only when the user asks</option><option value="automatic">Automatically for current information</option></select><small className="field-help">Grounded web search currently requires Google AI (Gemini). Source links are returned with grounded answers.</small></label></div><div className="agent-controls-panel"><div><div className="eyebrow">AGENT TOOLS</div><strong>Choose what this agent is allowed to do</strong><p className="muted">Customer records and follow-up tasks always require a business owner or admin to approve each action.</p></div><label className="tool-toggle-row"><span><strong>Search customers</strong><small>Read-only lookup by name or email</small></span><input type="checkbox" checked={agentToolFlags.search_customers} onChange={(e) => setAgentToolFlags({ ...agentToolFlags, search_customers: e.target.checked })} /></label><label className="tool-toggle-row"><span><strong>Create customer records</strong><small>Approval required before a record is added</small></span><input type="checkbox" checked={agentToolFlags.create_customer} onChange={(e) => setAgentToolFlags({ ...agentToolFlags, create_customer: e.target.checked })} /></label><label className="tool-toggle-row"><span><strong>Create follow-up tasks</strong><small>Approval required before a task is created</small></span><input type="checkbox" checked={agentToolFlags.create_follow_up} onChange={(e) => setAgentToolFlags({ ...agentToolFlags, create_follow_up: e.target.checked })} /></label></div><Notice kind="info">Your agent can only use the tools you turn on. Sensitive actions remain protected by human approval.</Notice><div className="modal-actions"><button type="button" className="button ghost" onClick={() => setAgentModal(false)}>Cancel</button><button className="button primary" disabled={busy}>{busy ? 'Saving…' : editingAgent ? 'Save changes' : 'Create agent'}<ArrowUpRight size={15} /></button></div></form></section></div>}
 
-    {chatAgent && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setChatAgent(null); }}><section className="chat-modal"><div className="modal-heading"><div className="chat-title"><div className="agent-avatar"><Bot size={19} /></div><div><h2>{chatAgent.name}</h2><small>{pretty(chatAgent.model_provider)} · {chatAgent.model_name}</small></div></div><button className="icon-button" onClick={() => setChatAgent(null)}><X size={17} /></button></div><div className="chat-messages">{chatMessages.length ? chatMessages.map((item, index) => <div className={'chat-line ' + item.role} key={item.role + index}><small>{item.role === 'assistant' ? chatAgent.name : 'You'}</small><p>{item.content}</p></div>) : <div className="chat-welcome"><div className="agent-avatar"><Sparkles size={19} /></div><strong>{chatAgent.welcome_message}</strong><span>Send a message to see how your agent responds.</span></div>}{chatBusy && <div className="typing"><i /><i /><i /> Preparing a reply</div>}{chatError && <Notice kind="error">{chatError}</Notice>}</div><form className="chat-compose" onSubmit={sendTestMessage}><input value={chatDraft} onChange={(e) => setChatDraft(e.target.value)} placeholder="Write a test message…" disabled={chatBusy} /><button className="button primary" disabled={chatBusy || !chatDraft.trim()}><Send size={16} /></button></form><small className="chat-footnote"><ShieldCheck size={13} /> This preview does not execute external business actions.</small></section></div>}
+    {chatAgent && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setChatAgent(null); }}><section className="chat-modal"><div className="modal-heading"><div className="chat-title"><div className="agent-avatar"><Bot size={19} /></div><div><h2>{chatAgent.name}</h2><small>{pretty(chatAgent.model_provider)} · {chatAgent.model_name}</small></div></div><button className="icon-button" onClick={() => setChatAgent(null)}><X size={17} /></button></div><div className="chat-messages">{chatMessages.length ? chatMessages.map((item, index) => <div className={'chat-line ' + item.role} key={item.role + index}><small>{item.role === 'assistant' ? chatAgent.name : 'You'}</small><p>{item.content}</p></div>) : <div className="chat-welcome"><div className="agent-avatar"><Sparkles size={19} /></div><strong>{chatAgent.welcome_message}</strong><span>Send a message to see how your agent responds.</span></div>}{chatBusy && <div className="typing"><i /><i /><i /> Preparing a reply</div>}{chatError && <Notice kind="error">{chatError}</Notice>}{chatSources.length > 0 && <div className="grounding-sources"><strong>Sources</strong>{chatSources.map((source) => <a key={source.url} href={source.url} target="_blank" rel="noreferrer">{source.title}</a>)}</div>}</div><form className="chat-compose" onSubmit={sendTestMessage}><input value={chatDraft} onChange={(e) => setChatDraft(e.target.value)} placeholder="Write a test message…" disabled={chatBusy} /><button className="button primary" disabled={chatBusy || !chatDraft.trim()}><Send size={16} /></button></form><small className="chat-footnote"><ShieldCheck size={13} /> This preview does not execute external business actions.</small></section></div>}
   </div>;
 }
 
