@@ -218,6 +218,60 @@ async function graphApi(url: string, token: string, method = "GET", body?: Recor
   return data;
 }
 
+
+async function disconnectChannel(req: Request): Promise<Response> {
+  const user = await authenticate(req);
+  const origin = req.headers.get("origin") || "*";
+  if (!user) return json({ error: "Sign in to disconnect a channel." }, 401, origin);
+  let body: any;
+  try { body = await req.json(); } catch { return json({ error: "Invalid JSON body." }, 400, origin); }
+  const channelId = safeString(body.channelId, 64);
+  if (!/^[0-9a-f-]{36}$/i.test(channelId)) return json({ error: "A valid channel is required." }, 400, origin);
+  const channel = await getChannel(channelId);
+  if (!channel) return json({ error: "Channel not found." }, 404, origin);
+  const { data: membership } = await admin.from("organization_members").select("role,status")
+    .eq("organization_id", channel.organization_id).eq("user_id", user.id).maybeSingle();
+  if (!membership || membership.status !== "active" || !["owner", "admin"].includes(membership.role)) {
+    return json({ error: "Only an active business owner or admin can disconnect channels." }, 403, origin);
+  }
+
+  const credentials = await getCredentials(channel.id);
+  if (channel.channel_type === "telegram" && credentials?.bot_token) {
+    try { await telegramApi(String(credentials.bot_token), "deleteWebhook", { drop_pending_updates: false }); }
+    catch { /* Local disconnection still blocks message processing and delivery. */ }
+  }
+  if (channel.channel_type === "x" && credentials?.access_token) {
+    try {
+      const revoke = new URLSearchParams({
+        token: String(credentials.access_token),
+        token_type_hint: "access_token",
+        client_id: safeString(Deno.env.get("X_CLIENT_ID"), 300)
+      });
+      await fetch("https://api.x.com/2/oauth2/revoke", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: revoke.toString(),
+        signal: AbortSignal.timeout(10000)
+      });
+    } catch { /* Local credential cleanup still disables the integration. */ }
+  }
+
+  const { error: updateError } = await admin.from("channels").update({
+    status: "disconnected", connected_at: null, webhook_secret_hash: null,
+    updated_at: new Date().toISOString()
+  }).eq("id", channel.id).eq("organization_id", channel.organization_id);
+  if (updateError) return json({ error: "The channel could not be disabled. Try again." }, 503, origin);
+
+  const credentialsCleared = await storeCredentials(channel.id, {});
+  if (!credentialsCleared) {
+    return json({
+      ok: true, channelId: channel.id, status: "disconnected",
+      warning: "The channel is disabled, but its encrypted credential record could not be cleared. Contact an administrator to finish credential cleanup."
+    }, 200, origin);
+  }
+  return json({ ok: true, channelId: channel.id, status: "disconnected" }, 200, origin);
+}
+
 async function configureChannel(req: Request): Promise<Response> {
   const user = await authenticate(req);
   if (!user) return json({ error: "Sign in to configure a channel." }, 401, req.headers.get("origin") || "*");
@@ -1073,6 +1127,7 @@ async function main(req: Request): Promise<Response> {
     return new Response(null, { status: 204, headers: { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET, POST, OPTIONS", "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info" } });
   }
   if (route === "configure" && req.method === "POST") return await configureChannel(req);
+  if (route === "disconnect" && req.method === "POST") return await disconnectChannel(req);
   if (route === "x-connect" && req.method === "POST") return await xConnect(req);
   if (route === "x-callback" && req.method === "GET") return await xCallback(req, url);
   if (route === "x-sync" && req.method === "POST") return await xSync(req);
