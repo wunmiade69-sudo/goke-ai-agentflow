@@ -1221,7 +1221,7 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
 
   const costEstimate = estimateProviderCost(provider, effectiveModelName, result.inputTokens, result.outputTokens);
   const groundedQueryCount = result.searchQueries?.length ?? 0;
-  const groundedSearchCostUsd = webBrowsingRequested ? Math.max(groundedQueryCount, 1) * 0.000014 : 0;
+  const groundedSearchCostUsd = webBrowsingRequested ? Math.max(groundedQueryCount, 1) * 0.014 : 0;
   const finalEstimatedCostUsd = costEstimate.usd === null ? null : Number((costEstimate.usd + groundedSearchCostUsd).toFixed(10));
   const finalCostSource = webBrowsingRequested
     ? 'https://ai.google.dev/gemini-api/docs/pricing (Google Search queries billed separately)'
