@@ -1,40 +1,72 @@
 # Goke AI AgentFlow release QA checklist
 
-Run these checks after installing dependencies and deploying the frontend.
+The current release has passed its Vercel preview and production builds. The production domain now serves the new bundle. The checklist below covers authenticated workflows and payment/provider tests that still need real account access.
 
-## Authentication and workspace
-- [ ] Sign up with a new email and confirm the email if confirmation is enabled.
-- [ ] Sign in and create a workspace.
-- [ ] Confirm the creator is added as `owner` and a Starter trial subscription row exists.
-- [ ] Sign out and sign in again; confirm the workspace persists.
-- [ ] Use a second test account and confirm it cannot read the first account's workspace.
+## Release checks already passed
+- [x] Preview Vercel deployment reached `READY`.
+- [x] Production Vercel deployment reached `READY` and was assigned to `agentflow-paxibot.vercel.app`.
+- [x] `tsc -b && vite build` completed successfully on Vercel.
+- [x] Production HTML, JavaScript, stylesheet and logo returned HTTP 200.
+- [x] Customers, Tasks, Plan & billing, welcome offer and protected approval flow were present in the production bundle.
 
-## Agent configuration
-- [ ] Create an agent with a two-character minimum name.
-- [ ] Save its description, role, status, provider, model, autonomy level, system prompt and welcome message.
-- [ ] Edit the agent and verify changes persist after refresh.
-- [ ] Archive an agent and confirm it disappears from the regular list.
-- [ ] Set an agent to Active before testing it.
 
-## Knowledge and AI test chat
-- [ ] Save an FAQ as shared knowledge and another FAQ assigned to one agent.
-- [ ] Add one supported provider API key under Supabase Edge Function Secrets.
-- [ ] Send a test prompt to an active agent and verify the model reply appears.
-- [ ] Verify inbound/outbound messages, conversation record and usage event are written.
-- [ ] Confirm an unconfigured provider returns a clear configuration error, not a fabricated reply.
-- [ ] Confirm test chat cannot execute external actions or claim external tasks were completed.
+## AI provider connections and models
+- [ ] Add a valid Google AI key to Supabase Function Secrets using `GOOGLE_AI_API_KEY`, then reopen the app or switch back to its browser tab.
+- [ ] Confirm Google AI shows Connected only when the provider accepts the key.
+- [ ] Repeat with valid OpenAI and Anthropic keys.
+- [ ] Try a deliberately invalid test key and confirm the interface shows Invalid key rather than Connected; remove the test key immediately afterward.
+- [ ] Confirm an unavailable provider shows a temporary connection message, not a false Connected status.
+- [ ] Open the agent editor and confirm the selected provider's model list is populated from the provider catalogue when available.
+- [ ] Confirm users can still type a model ID manually if the model catalogue is unavailable.
+- [ ] Switch away from the app and back; verify the connection status refreshes without requiring a full sign-out/sign-in.
+- [ ] Confirm status checks do not create AI usage events or consume generation tokens.
 
-## Channels, approvals and inbox
-- [ ] Create Website, Telegram and WhatsApp channel drafts.
-- [ ] Confirm a draft is never shown as connected without a verified provider integration.
-- [ ] Confirm stored conversations/messages are visible only to an organization member.
-- [ ] Confirm a normal member cannot approve sensitive actions.
-- [ ] Confirm owner/admin can approve or reject a pending approval.
+## Account access and roles
+- [ ] Create an account, confirm email when requested, and create a business account.
+- [ ] Confirm the creator receives the owner role and a Starter trial subscription record.
+- [ ] Add a second account as a member and confirm it can view business records but cannot edit agents, knowledge, channels, tasks, billing or approvals.
+- [ ] Confirm only owner/admin users see the technical checks area.
+- [ ] Confirm organization data is not visible to another business account.
 
-## Mobile and production
-- [ ] Check 360px, 390px and 412px viewport widths.
-- [ ] Verify sidebar opens and closes on mobile.
-- [ ] Check keyboard navigation and visible focus states.
-- [ ] Configure Supabase Auth Site URL and production redirect URLs.
-- [ ] Configure provider secrets only in Supabase Edge Function Secrets.
-- [ ] Add rate limiting, plan quotas, provider cost accounting, webhook signature verification and external integration tests before charging customers.
+## AI agents and business knowledge
+- [ ] Owner/admin can create, edit and archive an agent.
+- [ ] Members can test an active agent but cannot change its setup.
+- [ ] Add shared knowledge and knowledge assigned to one agent.
+- [ ] Add at least one AI provider key to Supabase Function Secrets.
+- [ ] Test an active agent and verify the reply, conversation, messages and usage event are saved.
+- [ ] Confirm a missing provider key produces a helpful error and never a fabricated reply.
+- [ ] Confirm agent messages are blocked when a subscription is missing, overdue, canceled or past its valid period.
+- [ ] Confirm a valid trial or active paid plan follows the intended access policy.
+
+## Customers, follow-ups and approvals
+- [ ] Owner/admin can add a customer with a name and at least an email or phone number.
+- [ ] Member can search and view customer records but cannot create them.
+- [ ] Agent-proposed customer creation remains pending until an owner/admin approves it.
+- [ ] Agent-proposed follow-up remains pending until an owner/admin approves it.
+- [ ] Approve and reject requests through the protected review action; verify direct table updates are not used by the page.
+- [ ] Confirm approved follow-ups appear on the task list and owners/admins can update task status.
+- [ ] Confirm another business account cannot access those customers, tasks or approvals.
+
+## Payments and subscriptions
+- [ ] Confirm catalogue contains only USD monthly plans: Starter $8, Growth $18, Business $48.
+- [ ] For a new business, verify the first charge is $6.40, $14.40 or $38.40 as appropriate.
+- [ ] Verify the first-purchase offer cannot be redeemed twice for one business.
+- [ ] Verify a failed or expired checkout releases an unused offer reservation according to the billing rules.
+- [ ] Complete a Flutterwave Test Mode payment and verify transaction reference, amount, currency and status before plan activation.
+- [ ] Send a duplicate webhook and confirm payment activation is idempotent.
+- [ ] Confirm later recurring charges use the full base plan amount.
+- [ ] Confirm failed recurring payments update the subscription status appropriately.
+- [ ] Do not switch to Live Mode until all checks pass.
+
+## Channels and inbox
+- [ ] Confirm website, Telegram and WhatsApp drafts are shown as not connected until provider setup is complete.
+- [ ] Confirm that adding a channel record does not imply a live message connection.
+- [ ] Confirm inbox displays test chats and stored messages.
+
+## Responsive and production checks
+- [ ] Check 360px, 390px, 412px and desktop widths.
+- [ ] Verify the mobile navigation opens and closes.
+- [ ] Check keyboard navigation, focus states, form validation and loading/error states.
+- [ ] Confirm payment return handles both successful and canceled payment attempts.
+- [ ] Verify Supabase Auth Site URL and production redirect URLs.
+- [ ] Verify Vercel reports the new build as `READY` before assigning production aliases.

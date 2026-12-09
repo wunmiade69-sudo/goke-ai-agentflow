@@ -1,18 +1,61 @@
 # Goke AI AgentFlow
 
-Goke AI is the product brand; AgentFlow is its multi-tenant AI agent platform for businesses. The current foundation includes user authentication, organization workspaces, owner/admin/member roles, agent configuration, knowledge sources, channel drafts, conversation history, approval records, usage events and subscription/payment data structures.
+Goke AI AgentFlow helps businesses create AI agents, organize customer information, review follow-up actions, and manage recurring subscriptions.
 
-## Current hosted backend
+## Production project
 
-- Supabase project ref: `wfspgiuhyiopuduylrpf`
-- Region: `eu-west-2` (London)
-- Project URL: `https://wfspgiuhyiopuduylrpf.supabase.co`
-- Edge Function: `agentflow-agent-chat`
-- Function URL: `https://wfspgiuhyiopuduylrpf.supabase.co/functions/v1/agentflow-agent-chat`
+- Website: https://agentflow-paxibot.vercel.app
+- Supabase project: `wfspgiuhyiopuduylrpf`
+- Supabase project URL: `https://wfspgiuhyiopuduylrpf.supabase.co`
+- Vercel project: `agentflow-source-fixed`
 
-The database schema and RLS policies have already been applied to this project. The `supabase/migrations` directory contains the foundation migration for version control and repeatable setup on another project. Do not re-run this migration on the already provisioned project without first checking its migration history.
+## Subscription prices
 
-## Run the web app locally
+USD monthly plans:
+
+| Plan | Monthly price | First payment with launch offer |
+|---|---:|---:|
+| Starter | $8.00 | $6.40 |
+| Growth | $18.00 | $14.40 |
+| Business | $48.00 | $38.40 |
+
+The 20% `WELCOME20` offer is reserved once per business account. It applies to the first successful subscription checkout only. Future monthly renewals use the full plan price. USD monthly plans are enabled; NGN and yearly prices remain disabled until intentionally approved and enabled.
+
+Flutterwave supports dynamic first charges while keeping the payment plan's standard recurring amount for later cycles. See [Flutterwave Payment Plans](https://developer.flutterwave.com/docs/recurring-payments/payment-plans).
+
+## What this release includes
+
+- Email/password account access and business account setup.
+- Business roles: owner, admin and member.
+- AI agent creation, testing, editing and archiving for owners/admins.
+- Business knowledge management for owners/admins; read access for the team.
+- Customer directory, search and owner/admin customer entry.
+- Follow-up task list and owner/admin task progress controls.
+- Conversation inbox and message history.
+- Protected action approvals: owners/admins approve or reject through the `agentflow-agent-chat` service, rather than updating approval records directly from the page.
+- Server-side subscription checks before AI agent messages.
+- Flutterwave monthly USD plan catalogue, first-purchase discount reservation, checkout and transaction verification.
+- Flutterwave payment webhook with signature checks and independent transaction verification.
+- Server-side AI provider validation for Google AI, OpenAI and Anthropic, including invalid-key, denied-access, rate-limit and provider-outage states.
+- Provider-specific model catalogues returned by the live provider APIs; the agent editor can select returned models or accept a manually entered model ID.
+- Automatic connection re-check on app load and when the user returns to the active browser tab, with a 30-second cooldown.
+- Role-based navigation and customer-friendly wording. Technical checks are kept in the owner/admin area.
+
+## Hosted services
+
+The following Supabase Edge Functions are deployed separately from the Vite website:
+
+| Function | Active version | Purpose |
+|---|---:|---|
+| `agentflow-agent-chat` | 13 | AI replies, membership checks, plan checks, protected approvals, provider validation and model catalogues |
+| `flutterwave-billing` | 8 | Pricing, first-purchase discount reservation, checkout and transaction verification |
+| `flutterwave-webhook` | 8 | Flutterwave notifications, signature verification and payment activation |
+
+The website source package does not include a deployable snapshot of `agentflow-agent-chat`. The live Supabase function is the source of truth; export its active source before maintaining it from a separate repository. Do not deploy an older local copy over version 13.
+
+Supabase dashboard: https://supabase.com/dashboard/project/wfspgiuhyiopuduylrpf
+
+## Run the website locally
 
 Requirements: Node.js 20.19+ or 22.12+, npm.
 
@@ -21,87 +64,77 @@ npm install
 npm run dev
 ```
 
-For a production build:
+Production build:
 
 ```bash
 npm run build
 npm run preview
 ```
 
-The browser app uses only the Supabase publishable key. The key is intentionally public; all exposed data tables have RLS enabled.
+To publish this frontend update to the existing Vercel project, install the Vercel CLI, link the folder to the existing project `agentflow-source-fixed`, then deploy to production:
 
-## AI provider secrets
+```bash
+npm install --global vercel
+vercel link
+# Select the existing team project: agentflow-source-fixed
+vercel --prod
+```
 
-Add at least one of these in Supabase Dashboard → Edge Functions → Secrets:
+Keep the existing Vercel environment variables (`VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`) in place. Do not create a new Vercel project or change the production domain for this update.
+
+The front end uses the Supabase publishable key only. Never put Supabase secret/service-role keys, Flutterwave secret keys, webhook hashes or AI provider keys in browser code, `VITE_` variables, or public source control.
+
+## Vercel environment variables
+
+Set these in the Vercel project:
+
+- `VITE_SUPABASE_URL` = `https://wfspgiuhyiopuduylrpf.supabase.co`
+- `VITE_SUPABASE_PUBLISHABLE_KEY` = the project's Supabase publishable key
+
+The app also accepts `VITE_SUPABASE_ANON_KEY` for older project setups. Use only the publishable/anon key in the website.
+
+## Supabase Edge Function Secrets
+
+Manage server-side secrets here:
+
+https://supabase.com/dashboard/project/wfspgiuhyiopuduylrpf/functions/secrets
+
+Payment secrets:
+
+- `FLUTTERWAVE_SECRET_KEY`
+- `FLUTTERWAVE_WEBHOOK_SECRET_HASH`
+
+Webhook URL:
+
+`https://wfspgiuhyiopuduylrpf.supabase.co/functions/v1/flutterwave-webhook`
+
+AI provider secrets (at least one is required for real AI replies):
 
 - `OPENAI_API_KEY`
 - `ANTHROPIC_API_KEY`
 - `GOOGLE_AI_API_KEY`
 
-Use the Supabase function secrets page:
+Use Flutterwave Test Mode until a full test payment, webhook activation, duplicate notification, failed payment and first-renewal flow have all been verified. No successful end-to-end payment was confirmed during this release preparation.
 
-`https://supabase.com/dashboard/project/wfspgiuhyiopuduylrpf/functions/secrets`
+## Channel integrations
 
-Do not put provider keys in React code, Vite environment variables, GitHub, or this README. Do not paste secret keys into a public chat. The function uses Supabase's server-side admin client only after it verifies the user's authenticated session and active organization membership.
+Website chat, Telegram and WhatsApp can currently be prepared as channel records. A saved channel is not yet a live connection. Real message delivery requires the relevant provider credentials, webhook setup, message handling and connection checks. The user interface explicitly reflects that status.
 
-## Deploy the Edge Function
+## Database changes
 
-The `agentflow-agent-chat` function is already deployed and active on the hosted project. To deploy the source again using Supabase CLI:
+The `supabase/migrations` folder contains foundation and billing-preference migrations. The live Supabase project already has its database schema and access policies applied. Do not blindly re-run migrations against production; check migration history first.
 
-```bash
-npx supabase login
-npx supabase link --project-ref wfspgiuhyiopuduylrpf
-npx supabase functions deploy agentflow-agent-chat --no-verify-jwt
-```
+## Quality and release status
 
-The function uses `withSupabase({ auth: 'user' })` to validate a signed-in user. `verify_jwt=false` is required for the modern publishable/secret API-key setup; the function itself performs user authentication and organization membership checks.
+- Production deployment: `READY` on 8 December 2026; the existing production bundle remains in place until the updated frontend package is deployed.
+- Production deployment ID: `dpl_3r84FzyDP1u7HS6v3uMqXezXhVoY`.
+- Preview deployment ID: `dpl_EpYyh7WoLuzwziHE1y47z3Y3vt8h`, also `READY`.
+- Vercel ran `tsc -b && vite build` successfully; 1,610 modules were transformed.
+- Production website, JavaScript bundle, stylesheet and logo returned HTTP 200 during release verification.
+- The compiled JavaScript is 507.38 kB before gzip (142.31 kB gzip). Vite reports a non-blocking chunk-size warning above its 500 kB guideline; code splitting is a future performance improvement.
+- Flutterwave end-to-end payment: still pending a Test Mode transaction and webhook confirmation. The credentials were added by the project owner, but a successful test transaction has not yet been observed.
+- AI provider validation is implemented in Supabase; real successful validation and a live AI prompt still require an actual provider key to be present in Function Secrets.
+- Frontend connection-status and live model-selection updates are included in this source package; deploy this package to Vercel to publish those UI changes.
+- User-account workflows and role boundaries should be manually checked with real owner, admin and member accounts using `tests/manual-qa.md`.
 
-## Deploy the frontend
-
-AppDeploy returned `FREE_DEPLOYMENT_WINDOW_EXPIRED` for this account, so this source package has not been published through AppDeploy. You can deploy the Vite app on a supported static host such as Vercel or Netlify:
-
-1. Push this folder to a private GitHub repository.
-2. Import the repository into your chosen host.
-3. Set the build command to `npm run build` and output directory to `dist`.
-4. Deploy and add your production domain to Supabase Auth → URL Configuration (Site URL and Redirect URLs).
-
-The frontend has no secret environment variables: the Supabase URL and publishable key are in `src/lib/supabase.ts`. Keep provider credentials only in Supabase Edge Function Secrets.
-
-## Implemented in this foundation
-
-- Supabase Auth: email/password sign-up and sign-in.
-- Multi-tenant workspaces with automatic owner membership and Starter trial record.
-- Agent configuration for support, sales, operations and custom roles.
-- Model provider selection for OpenAI, Anthropic and Google AI.
-- Business knowledge/FAQ records.
-- Website, Telegram and WhatsApp channel draft records. They do not show as connected until a real provider handshake is implemented.
-- Conversation/message review for persisted agent test chats.
-- Approval records with owner/admin review controls.
-- Usage-event records and subscription/payment schema.
-- Authenticated AI agent test chat through the deployed Supabase Edge Function.
-- RLS isolation across all 15 public tables.
-
-## Not yet production-enabled
-
-The following are intentionally not represented as live features yet: website widget delivery, Telegram webhook and bot setup, WhatsApp Cloud API, external action tools, automated execution of approved tool requests, Flutterwave/Stripe subscription collection, document extraction/vector retrieval, team invitations, full admin console, rate limits/quotas and load/security testing. Channel draft creation is not channel connectivity. Payment rows/plans are database structures, not a live billing integration.
-
-AI test chat needs one provider API key added to Edge Function Secrets. Agent test chat only produces text; it does not execute external actions.
-
-## TypeScript build fixes (December 8, 2026)
-
-The source includes fixes for the strict TypeScript errors previously reported:
-
-- Replaced `String.prototype.replaceAll` with a global regular-expression replacement so the code remains compatible with the existing ES2020 TypeScript library target.
-- Explicitly typed the `String.replace` callback parameter as `string`.
-- Added a local `org`/`session` null guard inside `renderPage()`. The renderer is declared before the component's outer authentication/workspace checks, so it must narrow these values inside its own closure.
-
-The TS/TSX files pass TypeScript's syntax-transpilation check and `tests/tests.json` parses successfully. A full `npm run build` was not confirmed in this environment because `npm install` timed out before dependencies were installed. Run `npm install` and `npm run build` in the deployment environment to verify the complete dependency-aware build.
-
-## Vercel environment variables
-
-The frontend reads Supabase configuration from build-time environment variables. In Vercel, set:
-
-- `VITE_SUPABASE_URL` = `https://wfspgiuhyiopuduylrpf.supabase.co`
-- `VITE_SUPABASE_ANON_KEY` = your Supabase `sb_publishable_...` key, or use `VITE_SUPABASE_PUBLISHABLE_KEY` instead.
-
-The source accepts either key variable name. After adding or changing variables, trigger a new deployment so Vite can embed the values into the frontend build. Only use a Supabase publishable/anon key in the frontend; never put a service-role key or AI provider key in a `VITE_` variable.
+See `tests/manual-qa.md` for the release test checklist and `supabase/DEPLOYED-SERVICES.md` for hosted function notes.

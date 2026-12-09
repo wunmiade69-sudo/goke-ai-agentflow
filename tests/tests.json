@@ -1,31 +1,84 @@
 [
   {
-    "name": "Create an account and workspace",
-    "sanity": true,
+    "name": "Account roles and business isolation",
     "viewport": "desktop",
-    "covers": ["Supabase sign up and sign in", "organization creation", "owner membership provisioning", "workspace data isolation"],
-    "steps": ["Create an account and confirm email if requested", "Sign in", "Create a workspace named Tobi Tech"],
-    "expected": "The Tobi Tech workspace opens and the new account is its owner."
+    "covers": [
+      "Supabase sign in",
+      "owner/admin/member permissions",
+      "organization data isolation"
+    ],
+    "steps": [
+      "Create or sign in to an owner account",
+      "Create a business account",
+      "Add a member test account",
+      "Try the agent, billing, knowledge, channel, customer and approval controls as both roles"
+    ],
+    "expected": "The owner can manage the business while a member can view permitted records without seeing owner/admin controls."
   },
   {
-    "name": "Create and configure an agent",
-    "viewport": "desktop",
-    "covers": ["Agent CRUD", "provider/model selection", "agent status and autonomy persistence"],
-    "steps": ["Open Agent studio", "Create Support Desk", "Edit its welcome message", "Refresh the page"],
-    "expected": "Support Desk remains present with its saved configuration."
-  },
-  {
-    "name": "Save business knowledge and a channel draft",
-    "viewport": "desktop",
-    "covers": ["Knowledge source creation", "Agent assignment", "Channel draft state"],
-    "steps": ["Save an FAQ", "Create a Telegram channel draft", "Review the channel record"],
-    "expected": "The FAQ is listed and the Telegram channel remains Draft until its provider handshake is verified."
-  },
-  {
-    "name": "AI test chat requires provider configuration",
+    "name": "Customer directory",
     "viewport": "mobile",
-    "covers": ["Agent preview", "Missing provider key error", "Responsive layout"],
-    "steps": ["Create an active agent", "Open Test agent", "Send a message before adding its provider key"],
-    "expected": "The preview explains that the provider key is missing and does not fabricate a response."
+    "covers": [
+      "Customer list",
+      "Search",
+      "Owner/admin customer creation",
+      "Customer record access"
+    ],
+    "steps": [
+      "Add a customer with a name and email or phone",
+      "Search by name, email and phone",
+      "Sign in as a member and try the same page"
+    ],
+    "expected": "The customer appears in search results; member accounts can view but cannot add a record."
+  },
+  {
+    "name": "Agent action approval",
+    "viewport": "desktop",
+    "covers": [
+      "Protected approval review",
+      "Owner/admin role validation",
+      "Customer/task creation"
+    ],
+    "steps": [
+      "Ask an active agent to prepare a customer or follow-up",
+      "Confirm a pending approval appears",
+      "Approve and then reject another request"
+    ],
+    "expected": "Only an owner/admin can approve or reject; approved customer/task records are created through the protected review service."
+  },
+  {
+    "name": "Flutterwave monthly subscription",
+    "viewport": "mobile",
+    "covers": [
+      "USD catalogue",
+      "20% first payment offer",
+      "Test payment verification",
+      "Recurring plan price"
+    ],
+    "steps": [
+      "Open Plan & billing as owner",
+      "Check $8, $18 and $48 standard amounts",
+      "Verify the applicable first payment shows 20% off",
+      "Complete a Test Mode payment"
+    ],
+    "expected": "The first payment is verified before plan activation and the subsequent monthly price remains the standard amount."
+  },
+  {
+    "name": "AI provider health and model selection",
+    "viewport": "mobile",
+    "covers": [
+      "Live provider key validation",
+      "Provider-specific error states",
+      "Automatic rechecks",
+      "Provider model catalogue"
+    ],
+    "steps": [
+      "Add a valid provider API key to Supabase Function Secrets",
+      "Open Settings and confirm only a provider-accepted key shows Connected",
+      "Return to the app tab and confirm provider status refreshes",
+      "Open the agent editor and select a model returned by the selected provider",
+      "Temporarily test an invalid key in a safe test environment and confirm it is not shown as connected"
+    ],
+    "expected": "Provider status is based on a real API validation request; connection errors are specific and the model selector reflects the provider catalogue when it is available."
   }
 ]

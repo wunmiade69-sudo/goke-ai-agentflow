@@ -1,23 +1,13 @@
-# Goke AI AgentFlow — Branding update
+# Goke AI AgentFlow — product identity
 
-## Brand structure
 - Main brand: **Goke AI**
 - Product: **AgentFlow**
 - Combined product identity: **Goke AI AgentFlow**
-- Public abbreviation: GAAF (optional internal shorthand; not used as the primary name)
+- Logo concept: a coordinated network of specialist AI agents around a central orchestration hub
+- Brand palette: deep navy, electric blue, cyan and a restrained amber signal accent
+- Typography: Space Grotesk for headings; Inter for interface text
+- Product terminology: business account, agents, knowledge, channels, conversations, approvals, platform services and billing
+- Billing provider: Flutterwave
+- Billing availability: USD monthly plans only; other currencies and yearly plans remain disabled
 
-## Applied to source
-- Updated the shared wordmark used on the sign-in, onboarding and dashboard layouts.
-- Added a simple G monogram and matching SVG favicon.
-- Updated browser title, description and Open Graph metadata.
-- Updated the user-facing sign-in/loading and service labels.
-- Changed headings/display typography to Space Grotesk and body/interface typography to Inter.
-- Preserved the existing colour system, responsive layout, Supabase project, RLS, Edge Function, auth redirect, and Vercel environment-variable support.
-
-## Typography
-- Display/headings: Space Grotesk.
-- Body, controls and interface copy: Inter.
-- Google Fonts are loaded through CSS; system sans-serif fallbacks remain available.
-
-## Deployment
-This archive contains updated source. A new Vercel deployment is required before the live domain displays the new branding. Keep the existing Vercel environment variables and Supabase Auth URL configuration unchanged.
+The interface avoids exposing implementation terms such as “workspace”, “backend” and “server database” to customers. Internal database table names and API identifiers remain stable to avoid unnecessary migration risk.

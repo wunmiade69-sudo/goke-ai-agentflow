@@ -8,7 +8,7 @@ const supabasePublishableKey = (
 
 if (!supabaseUrl || !supabasePublishableKey) {
   throw new Error(
-    'Missing Supabase configuration. Set VITE_SUPABASE_URL and either VITE_SUPABASE_PUBLISHABLE_KEY or VITE_SUPABASE_ANON_KEY in your deployment environment.'
+    'Goke AI AgentFlow is not ready to connect. Please contact your business administrator.'
   );
 }
 
