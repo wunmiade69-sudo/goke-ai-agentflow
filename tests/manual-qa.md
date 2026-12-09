@@ -70,3 +70,13 @@ The current release has passed its Vercel preview and production builds. The pro
 - [ ] Confirm payment return handles both successful and canceled payment attempts.
 - [ ] Verify Supabase Auth Site URL and production redirect URLs.
 - [ ] Verify Vercel reports the new build as `READY` before assigning production aliases.
+
+## 9 December 2026 — Gemini model repair and usage overview
+
+- [ ] Reload the production app and confirm the Google agent shows `gemini-3.5-flash-lite` rather than `gemini-2.5-flash`.
+- [ ] Open agent settings and confirm Gemini 2.5 model IDs are not offered in the Google model selector.
+- [ ] Send `Reply with exactly OK.` in Test agent and confirm a successful reply is stored in conversation history.
+- [ ] Temporarily test with an invalid provider key in a safe non-production environment and confirm the preview displays the provider's actual error message.
+- [ ] As an owner/admin, open Plan & billing and confirm monthly request, total-token, input-token, output-token and provider totals load.
+- [ ] Sign in as a normal member and confirm detailed organization usage is not exposed.
+- [ ] Confirm the UI does not claim an API spend estimate or hard plan cap until provider pricing and plan allowances are configured.

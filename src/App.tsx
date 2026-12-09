@@ -19,6 +19,7 @@ type Knowledge = { id: string; title: string; source_type: string; content: stri
 type Conversation = { id: string; subject: string | null; status: string; last_message_at: string | null; created_at: string; agent_id: string };
 type Approval = { id: string; action_summary: string; tool_key: string; status: string; created_at: string; agent_id: string };
 type Usage = { id: string; event_type: string; quantity: number; unit: string; created_at: string };
+type UsageSummary = { monthStart: string; requestCount: number; totalTokens: number; inputTokens: number; outputTokens: number; byProvider: Record<string, { requests: number; tokens: number }> ; truncated?: boolean };
 type Customer = { id: string; full_name: string | null; email: string | null; phone: string | null; created_at: string };
 type AgentTask = { id: string; title: string; description: string; status: string; due_at: string | null; created_at: string; agent_id: string };
 type PlanPrice = { plan_code: 'starter' | 'growth' | 'business'; display_name: string; amount: number; firstPaymentAmount: number; discountPercent: number; currency: string; interval: string };
@@ -73,6 +74,18 @@ const friendlyError = (error: unknown, fallback: string) => {
   return fallback;
 };
 
+async function responseErrorMessage(error: unknown): Promise<string> {
+  const context = (error as { context?: unknown } | null)?.context;
+  if (context && typeof context === 'object' && 'clone' in context && typeof (context as Response).clone === 'function') {
+    try {
+      const payload = await (context as Response).clone().json() as { error?: unknown; message?: unknown };
+      if (typeof payload.error === 'string' && payload.error.trim()) return payload.error;
+      if (typeof payload.message === 'string' && payload.message.trim()) return payload.message;
+    } catch { /* The response may not contain JSON. */ }
+  }
+  return '';
+}
+
 export default function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
@@ -100,6 +113,8 @@ export default function App() {
   const [customerSaving, setCustomerSaving] = useState(false);
   const [taskFilter, setTaskFilter] = useState('all');
   const [usage, setUsage] = useState<Usage[]>([]);
+  const [monthlyUsage, setMonthlyUsage] = useState<UsageSummary | null>(null);
+  const [monthlyUsageLoading, setMonthlyUsageLoading] = useState(false);
   const [subscription, setSubscription] = useState<{ plan_code: string; status: string; currency: string; current_period_end?: string | null } | null>(null);
   const [billingSaving, setBillingSaving] = useState(false);
   const [billingNotice, setBillingNotice] = useState('');
@@ -183,6 +198,20 @@ export default function App() {
     } finally {
       setHealthLoading(false);
     }
+  }
+
+  async function loadUsageSummary(organizationId: string) {
+    if (role !== 'owner' && role !== 'admin') { setMonthlyUsage(null); return; }
+    setMonthlyUsageLoading(true);
+    const { data, error: invokeError } = await supabase.functions.invoke('agentflow-agent-chat', {
+      body: { action: 'usage_summary', organizationId }
+    });
+    if (invokeError || data?.error) {
+      setMonthlyUsage(null);
+    } else {
+      setMonthlyUsage(data as UsageSummary);
+    }
+    setMonthlyUsageLoading(false);
   }
 
   async function loadBillingCatalog(organizationId: string) {
@@ -298,6 +327,12 @@ export default function App() {
     };
   }, [org?.id]);
 
+  useEffect(() => {
+    if (page === 'usage' && org?.id && (role === 'owner' || role === 'admin')) {
+      void loadUsageSummary(org.id);
+    }
+  }, [page, org?.id, role]);
+
   const activeAgents = useMemo(() => agents.filter((agent) => agent.status === 'active').length, [agents]);
   const openConversations = useMemo(() => conversations.filter((item) => ['open', 'waiting'].includes(item.status)).length, [conversations]);
   const pendingApprovals = useMemo(() => approvals.filter((item) => item.status === 'pending').length, [approvals]);
@@ -334,7 +369,8 @@ export default function App() {
     setAgentDraft(agent ? {
       name: agent.name, description: agent.description ?? '', agent_type: agent.agent_type,
       status: agent.status, autonomy_level: agent.autonomy_level,
-      model_provider: agent.model_provider, model_name: agent.model_name,
+      model_provider: agent.model_provider,
+      model_name: agent.model_provider === 'google' && /^gemini-2\.5-/i.test(agent.model_name) ? 'gemini-3.5-flash-lite' : agent.model_name,
       system_prompt: agent.system_prompt, welcome_message: agent.welcome_message
     } : { ...blankAgent });
     setAgentModal(true);
@@ -460,7 +496,8 @@ export default function App() {
       body: { organizationId: org.id, agentId: chatAgent.id, conversationId: chatConversationId || undefined, message }
     });
     if (invokeError || !data?.reply) {
-      setChatError(data?.error ?? friendlyError(invokeError, 'Your agent could not reply. Please try again.'));
+      const providerMessage = data?.error ?? (invokeError ? await responseErrorMessage(invokeError) : '');
+      setChatError(providerMessage || friendlyError(invokeError, 'Your agent could not reply. Please try again.'));
     } else {
       setChatMessages((items) => [...items, { role: 'assistant', content: data.reply as string }]);
       setChatConversationId(data.conversationId as string);
@@ -552,6 +589,7 @@ export default function App() {
         {(role !== 'owner' && role !== 'admin') && <small className="field-help">Your business owner or admin can change the plan.</small>}
         <p className="billing-security-note"><ShieldCheck size={14} /> Payments are handled securely by Flutterwave. Your card details are not stored in AgentFlow.</p>
       </section>
+      {(role === 'owner' || role === 'admin') && <section className="panel"><PanelTitle eyebrow="THIS MONTH" title="AI usage overview" action={<button className="button ghost small" onClick={() => org && void loadUsageSummary(org.id)} disabled={monthlyUsageLoading}><RefreshCw size={13} className={monthlyUsageLoading ? 'spin' : ''} /> Refresh</button>} />{monthlyUsageLoading ? <div className="quiet-state">Calculating this month’s usage…</div> : monthlyUsage ? <><div className="metrics usage-summary-metrics">{metric('AI replies', String(monthlyUsage.requestCount), 'Successful agent messages', MessageCircle)}{metric('Total tokens', Number(monthlyUsage.totalTokens).toLocaleString(), 'Input + output', Activity)}{metric('Input tokens', Number(monthlyUsage.inputTokens).toLocaleString(), 'Sent to AI providers', ArrowUpRight)}{metric('Output tokens', Number(monthlyUsage.outputTokens).toLocaleString(), 'Returned by AI providers', Sparkles)}</div><div className="usage-provider-list">{Object.entries(monthlyUsage.byProvider ?? {}).map(([provider, item]) => <div className="usage-row" key={provider}><div className="grow"><strong>{pretty(provider)}</strong><small>{item.requests} requests</small></div><strong>{Number(item.tokens).toLocaleString()} tokens</strong></div>)}</div>{monthlyUsage.truncated && <Notice kind="info">This is a partial monthly total. Contact support for a complete export.</Notice>}<p className="connection-note">Usage totals cover the current calendar month. API cost estimates and plan limits are not enabled yet, so no unverified costs or limits are shown.</p></> : <Notice kind="info">Monthly usage is not available at the moment. Refresh to try again.</Notice>}</section>}
       <section className="panel"><PanelTitle eyebrow="RECENT ACTIVITY" title="AI usage" action={<span className="count-pill">{usage.length}</span>} />{usage.length ? usage.map((item) => <div className="usage-row" key={item.id}><div className="usage-symbol"><Activity size={16} /></div><div className="grow"><strong>{pretty(item.event_type)}</strong><small>{Number(item.quantity).toLocaleString()} {item.unit} · {dateLabel(item.created_at)}</small></div><small className="muted">Saved</small></div>) : <Empty icon={Activity} title="No activity yet" text="Your agent activity will appear here as your team starts using it." />}</section>
     </>;
 
@@ -563,7 +601,7 @@ export default function App() {
     {mobileMenu && <button className="mobile-scrim" aria-label="Close menu" onClick={() => setMobileMenu(false)} />}
     <main className="main-area"><header className="topbar"><div className="topbar-left"><button className="mobile-menu" onClick={() => setMobileMenu(true)}><Command size={18} /></button><div className="breadcrumb">Business <span>/</span> {pageTitle[page]}</div></div><div className="topbar-right"><span className="live-indicator"><i className={'status-dot ' + (health?.status === 'ok' ? 'online' : '')} />{health?.status === 'ok' ? 'AgentFlow ready' : 'AgentFlow checking'}</span><button className="icon-button" onClick={() => void loadBusinessAccount()} title="Refresh business account"><RefreshCw size={16} /></button><div className="topbar-avatar">{initials(session.user.email ?? 'User')}</div></div></header><div className="page-content">{error && <div className="notice error global-error"><AlertCircle size={16} /><span>{error}</span><button className="notice-close" onClick={() => setError('')}><X size={14} /></button></div>}{renderPage()}</div></main>
 
-    {agentModal && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setAgentModal(false); }}><section className="modal-card"><div className="modal-heading"><div><div className="eyebrow">{editingAgent ? 'AGENT SETTINGS' : 'NEW AGENT'}</div><h2>{editingAgent ? 'Edit your agent' : 'Create an agent'}</h2></div><button className="icon-button" onClick={() => setAgentModal(false)}><X size={17} /></button></div><form className="form-stack" onSubmit={saveAgent}><label>Agent name<input value={agentDraft.name} onChange={(e) => setAgentDraft({ ...agentDraft, name: e.target.value })} placeholder="e.g. Customer Support" minLength={2} required /></label><label>Description<input value={agentDraft.description} onChange={(e) => setAgentDraft({ ...agentDraft, description: e.target.value })} placeholder="What should this agent own?" /></label><div className="form-grid"><label>What should this agent help with?<select value={agentDraft.agent_type} onChange={(e) => setAgentDraft({ ...agentDraft, agent_type: e.target.value })}><option value="customer_support">Customer support</option><option value="sales">Sales</option><option value="operations">Operations</option><option value="custom">Custom</option></select></label><label>Launch status<select value={agentDraft.status} onChange={(e) => setAgentDraft({ ...agentDraft, status: e.target.value })}><option value="draft">Draft</option><option value="active">Active</option><option value="paused">Paused</option></select></label></div><div className="form-grid"><label>AI service<select value={agentDraft.model_provider} onChange={(e) => { const provider = e.target.value as ProviderKey; const available = health?.providerStatus?.[provider]?.models ?? []; const preferred = provider === 'openai' ? available.find((model) => /mini/i.test(model)) : provider === 'anthropic' ? available.find((model) => /haiku/i.test(model)) : available.find((model) => /flash/i.test(model)); const suggested = preferred ?? available[0] ?? (provider === 'openai' ? 'gpt-4.1-mini' : provider === 'anthropic' ? 'claude-3-5-haiku-latest' : 'gemini-2.5-flash'); setAgentDraft({ ...agentDraft, model_provider: provider, model_name: available.includes(agentDraft.model_name) ? agentDraft.model_name : suggested }); }}><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option><option value="google">Google AI</option></select></label><label>AI model{(() => { const available = health?.providerStatus?.[agentDraft.model_provider as ProviderKey]?.models ?? []; const options = agentDraft.model_name && !available.includes(agentDraft.model_name) ? [agentDraft.model_name, ...available] : available; return options.length ? <select value={agentDraft.model_name} onChange={(e) => setAgentDraft({ ...agentDraft, model_name: e.target.value })} required>{options.map((model) => <option key={model} value={model}>{model}{model === agentDraft.model_name && !available.includes(model) ? ' · Current model' : ''}</option>)}</select> : <input value={agentDraft.model_name} onChange={(e) => setAgentDraft({ ...agentDraft, model_name: e.target.value })} required />; })()}<small className="field-help">{health?.providerStatus?.[agentDraft.model_provider as ProviderKey]?.state === 'connected' ? 'Choose from models returned by this provider. If none are listed, enter a model ID manually.' : 'Connect this provider to load its available models. You can still enter a model ID manually.'}</small></label></div><label>How much can this agent do?<select value={agentDraft.autonomy_level} onChange={(e) => setAgentDraft({ ...agentDraft, autonomy_level: e.target.value })}><option value="guarded">Guarded — ask before most actions</option><option value="balanced">Balanced — approval for sensitive actions</option><option value="high">High — broader autonomy within tool permissions</option></select></label><label>Instructions for this agent<textarea rows={5} value={agentDraft.system_prompt} onChange={(e) => setAgentDraft({ ...agentDraft, system_prompt: e.target.value })} required /></label><label>Welcome message<input value={agentDraft.welcome_message} onChange={(e) => setAgentDraft({ ...agentDraft, welcome_message: e.target.value })} /></label><Notice kind="info">Your agent can only use the tools you turn on. Important changes still need an owner or admin to approve them.</Notice><div className="modal-actions"><button type="button" className="button ghost" onClick={() => setAgentModal(false)}>Cancel</button><button className="button primary" disabled={busy}>{busy ? 'Saving…' : editingAgent ? 'Save changes' : 'Create agent'}<ArrowUpRight size={15} /></button></div></form></section></div>}
+    {agentModal && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setAgentModal(false); }}><section className="modal-card"><div className="modal-heading"><div><div className="eyebrow">{editingAgent ? 'AGENT SETTINGS' : 'NEW AGENT'}</div><h2>{editingAgent ? 'Edit your agent' : 'Create an agent'}</h2></div><button className="icon-button" onClick={() => setAgentModal(false)}><X size={17} /></button></div><form className="form-stack" onSubmit={saveAgent}><label>Agent name<input value={agentDraft.name} onChange={(e) => setAgentDraft({ ...agentDraft, name: e.target.value })} placeholder="e.g. Customer Support" minLength={2} required /></label><label>Description<input value={agentDraft.description} onChange={(e) => setAgentDraft({ ...agentDraft, description: e.target.value })} placeholder="What should this agent own?" /></label><div className="form-grid"><label>What should this agent help with?<select value={agentDraft.agent_type} onChange={(e) => setAgentDraft({ ...agentDraft, agent_type: e.target.value })}><option value="customer_support">Customer support</option><option value="sales">Sales</option><option value="operations">Operations</option><option value="custom">Custom</option></select></label><label>Launch status<select value={agentDraft.status} onChange={(e) => setAgentDraft({ ...agentDraft, status: e.target.value })}><option value="draft">Draft</option><option value="active">Active</option><option value="paused">Paused</option></select></label></div><div className="form-grid"><label>AI service<select value={agentDraft.model_provider} onChange={(e) => { const provider = e.target.value as ProviderKey; const available = (health?.providerStatus?.[provider]?.models ?? []).filter((model) => provider !== 'google' || !/^gemini-2\.5-/i.test(model)); const preferred = provider === 'openai' ? available.find((model) => /mini/i.test(model)) : provider === 'anthropic' ? available.find((model) => /haiku/i.test(model)) : available.find((model) => model === 'gemini-3.5-flash-lite') ?? available.find((model) => /flash/i.test(model)); const suggested = preferred ?? available[0] ?? (provider === 'openai' ? 'gpt-4.1-mini' : provider === 'anthropic' ? 'claude-3-5-haiku-latest' : 'gemini-3.5-flash-lite'); setAgentDraft({ ...agentDraft, model_provider: provider, model_name: available.includes(agentDraft.model_name) ? agentDraft.model_name : suggested }); }}><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option><option value="google">Google AI</option></select></label><label>AI model{(() => { const available = (health?.providerStatus?.[agentDraft.model_provider as ProviderKey]?.models ?? []).filter((model) => agentDraft.model_provider !== 'google' || !/^gemini-2\.5-/i.test(model)); const options = agentDraft.model_name && !available.includes(agentDraft.model_name) ? [agentDraft.model_name, ...available] : available; return options.length ? <select value={agentDraft.model_name} onChange={(e) => setAgentDraft({ ...agentDraft, model_name: e.target.value })} required>{options.map((model) => <option key={model} value={model}>{model}{model === agentDraft.model_name && !available.includes(model) ? ' · Current model' : ''}</option>)}</select> : <input value={agentDraft.model_name} onChange={(e) => setAgentDraft({ ...agentDraft, model_name: e.target.value })} required />; })()}<small className="field-help">{health?.providerStatus?.[agentDraft.model_provider as ProviderKey]?.state === 'connected' ? 'Choose from models returned by this provider. If none are listed, enter a model ID manually.' : 'Connect this provider to load its available models. You can still enter a model ID manually.'}</small></label></div><label>How much can this agent do?<select value={agentDraft.autonomy_level} onChange={(e) => setAgentDraft({ ...agentDraft, autonomy_level: e.target.value })}><option value="guarded">Guarded — ask before most actions</option><option value="balanced">Balanced — approval for sensitive actions</option><option value="high">High — broader autonomy within tool permissions</option></select></label><label>Instructions for this agent<textarea rows={5} value={agentDraft.system_prompt} onChange={(e) => setAgentDraft({ ...agentDraft, system_prompt: e.target.value })} required /></label><label>Welcome message<input value={agentDraft.welcome_message} onChange={(e) => setAgentDraft({ ...agentDraft, welcome_message: e.target.value })} /></label><Notice kind="info">Your agent can only use the tools you turn on. Important changes still need an owner or admin to approve them.</Notice><div className="modal-actions"><button type="button" className="button ghost" onClick={() => setAgentModal(false)}>Cancel</button><button className="button primary" disabled={busy}>{busy ? 'Saving…' : editingAgent ? 'Save changes' : 'Create agent'}<ArrowUpRight size={15} /></button></div></form></section></div>}
 
     {chatAgent && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setChatAgent(null); }}><section className="chat-modal"><div className="modal-heading"><div className="chat-title"><div className="agent-avatar"><Bot size={19} /></div><div><h2>{chatAgent.name}</h2><small>{pretty(chatAgent.model_provider)} · {chatAgent.model_name}</small></div></div><button className="icon-button" onClick={() => setChatAgent(null)}><X size={17} /></button></div><div className="chat-messages">{chatMessages.length ? chatMessages.map((item, index) => <div className={'chat-line ' + item.role} key={item.role + index}><small>{item.role === 'assistant' ? chatAgent.name : 'You'}</small><p>{item.content}</p></div>) : <div className="chat-welcome"><div className="agent-avatar"><Sparkles size={19} /></div><strong>{chatAgent.welcome_message}</strong><span>Send a message to see how your agent responds.</span></div>}{chatBusy && <div className="typing"><i /><i /><i /> Preparing a reply</div>}{chatError && <Notice kind="error">{chatError}</Notice>}</div><form className="chat-compose" onSubmit={sendTestMessage}><input value={chatDraft} onChange={(e) => setChatDraft(e.target.value)} placeholder="Write a test message…" disabled={chatBusy} /><button className="button primary" disabled={chatBusy || !chatDraft.trim()}><Send size={16} /></button></form><small className="chat-footnote"><ShieldCheck size={13} /> This preview does not execute external business actions.</small></section></div>}
   </div>;
