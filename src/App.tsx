@@ -171,6 +171,18 @@ async function responseErrorDetails(error: unknown, data?: Record<string, unknow
   return { message, code, retryable };
 }
 
+async function responseErrorMessage(error: unknown): Promise<string> {
+  const context = (error as { context?: unknown } | null)?.context;
+  if (context && typeof context === 'object' && 'clone' in context && typeof (context as Response).clone === 'function') {
+    try {
+      const payload = await (context as Response).clone().json() as { error?: unknown; message?: unknown };
+      if (typeof payload.error === 'string' && payload.error.trim()) return payload.error;
+      if (typeof payload.message === 'string' && payload.message.trim()) return payload.message;
+    } catch { /* The response may not contain JSON. */ }
+  }
+  return '';
+}
+
 const localDateTimeValue = (date: Date) => {
   const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
   return local.toISOString().slice(0, 16);
