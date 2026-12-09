@@ -1,0 +1,44 @@
+/* Goke AI AgentFlow — Plan & billing contrast correction.
+   Append to the end of src/index.css. */
+
+.pricing-card h3,
+.pricing-card .price-line strong {
+  color: #0b1b35 !important;
+}
+
+.pricing-card p,
+.pricing-card .price-line span {
+  color: #53627a !important;
+}
+
+.pricing-card .current-plan-tag {
+  color: #075d7d !important;
+  background: #e3f7fd !important;
+}
+
+.pricing-card .first-charge {
+  background: #f2f9fc !important;
+  border: 1px solid #dceef5;
+}
+
+.pricing-card .first-charge .old-price {
+  color: #68758a !important;
+}
+
+.pricing-card .first-charge strong {
+  color: #078caf !important;
+}
+
+.pricing-card .first-charge small {
+  color: #617087 !important;
+}
+
+.pricing-card {
+  background: #ffffff !important;
+  border-color: #dce4ef !important;
+}
+
+.pricing-card.current {
+  background: #f8fcff !important;
+  border-color: #8bd7eb !important;
+}
