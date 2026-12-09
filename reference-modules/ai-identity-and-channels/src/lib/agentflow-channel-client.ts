@@ -131,6 +131,12 @@ export class AgentflowGatewayClient {
     }>("x-sync", { channelId });
   }
 
+  disconnectChannel(channelId: string) {
+    return this.authorizedPost<{ ok: boolean; channelId: string; status: string; warning?: string }>(
+      "disconnect", { channelId }
+    );
+  }
+
   getWebsiteWidgetScriptUrl(publicIdentifier: string): string {
     if (!/^[A-Za-z0-9_-]{8,100}$/.test(publicIdentifier)) {
       throw new Error("The website channel identifier is invalid.");
