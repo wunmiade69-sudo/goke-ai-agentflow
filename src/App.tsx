@@ -751,7 +751,6 @@ export default function App() {
     else await loadBusinessAccount();
   }
 
-  async function saveChannel(event: FormEvent<HTMLFormElement>) {
   function gatewayClient() {
     return new AgentflowGatewayClient({
       supabaseUrl: import.meta.env.VITE_SUPABASE_URL,
@@ -763,10 +762,16 @@ export default function App() {
     const kind = (channel?.channel_type ?? type ?? 'website') as AgentflowChannel;
     const settings = channel?.settings ?? {};
     setChannelDraft({
-      channelId: channel?.id ?? '', channelType: kind, displayName: channel?.display_name ?? (pretty(kind) + ' channel'),
+      channelId: channel?.id ?? '',
+      channelType: kind,
+      displayName: channel?.display_name ?? (pretty(kind) + ' channel'),
       agentId: channel?.agent_id ?? agents.find((item) => item.status === 'active')?.id ?? '',
       allowedOrigins: Array.isArray(settings.allowed_origins) ? (settings.allowed_origins as string[]).join(', ') : '',
-      botToken: '', accessToken: '', appSecret: '', phoneNumberId: '', wabaId: ''
+      botToken: '',
+      accessToken: '',
+      appSecret: '',
+      phoneNumberId: '',
+      wabaId: ''
     });
     setChannelNotice('');
   }
@@ -774,40 +779,61 @@ export default function App() {
   async function saveChannel(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!org || (role !== 'owner' && role !== 'admin')) return;
-    if (channelDraft.channelType === 'x') { setChannelNotice('Use Continue with X OAuth to connect this provider.'); return; }
-    if (channelDraft.displayName.trim().length < 2 || !channelDraft.agentId) {
-      setChannelNotice('Enter a channel name and select an active agent.'); return;
+    if (channelDraft.channelType === 'x') {
+      setChannelNotice('Use Continue with X OAuth to connect this provider.');
+      return;
     }
-    setChannelSaving(true); setChannelNotice('');
+    if (channelDraft.displayName.trim().length < 2 || !channelDraft.agentId) {
+      setChannelNotice('Enter a channel name and select an active agent.');
+      return;
+    }
+
+    setChannelSaving(true);
+    setChannelNotice('');
     try {
       const result = await gatewayClient().configureChannel({
-        organizationId: org.id, agentId: channelDraft.agentId,
+        organizationId: org.id,
+        agentId: channelDraft.agentId,
         ...(channelDraft.channelId ? { channelId: channelDraft.channelId } : {}),
-        channelType: channelDraft.channelType === 'x' ? 'website' : channelDraft.channelType,
+        channelType: channelDraft.channelType,
         displayName: channelDraft.displayName.trim(),
-        ...(channelDraft.channelType === 'website' ? { allowedOrigins: channelDraft.allowedOrigins.split(',').map((x) => x.trim()).filter(Boolean) } : {}),
+        ...(channelDraft.channelType === 'website'
+          ? { allowedOrigins: channelDraft.allowedOrigins.split(',').map((value) => value.trim()).filter(Boolean) }
+          : {}),
         ...(channelDraft.channelType === 'telegram' ? { botToken: channelDraft.botToken.trim() } : {}),
-        ...(channelDraft.channelType === 'whatsapp' ? {
-          accessToken: channelDraft.accessToken.trim(), appSecret: channelDraft.appSecret.trim(),
-          phoneNumberId: channelDraft.phoneNumberId.trim(), wabaId: channelDraft.wabaId.trim()
-        } : {})
+        ...(channelDraft.channelType === 'whatsapp'
+          ? {
+              accessToken: channelDraft.accessToken.trim(),
+              appSecret: channelDraft.appSecret.trim(),
+              phoneNumberId: channelDraft.phoneNumberId.trim(),
+              wabaId: channelDraft.wabaId.trim()
+            }
+          : {})
       });
       setChannelNotice('Provider response: ' + JSON.stringify(result.setup ?? { status: result.channel.status }, null, 2));
       await loadBusinessAccount();
     } catch (err) {
       setChannelNotice(err instanceof Error ? err.message : 'The channel could not be configured.');
-    } finally { setChannelSaving(false); }
+    } finally {
+      setChannelSaving(false);
+    }
   }
 
   async function connectXChannel(channel?: Channel) {
     if (!org || (role !== 'owner' && role !== 'admin')) return;
-    const agent = agents.find((item) => item.id === (channel?.agent_id ?? channelDraft.agentId) && item.status === 'active') ?? agents.find((item) => item.status === 'active');
-    if (!agent) { setChannelNotice('Select an active agent before connecting X.'); return; }
-    setChannelSaving(true); setChannelNotice('');
+    const agent = agents.find((item) => item.id === (channel?.agent_id ?? channelDraft.agentId) && item.status === 'active')
+      ?? agents.find((item) => item.status === 'active');
+    if (!agent) {
+      setChannelNotice('Select an active agent before connecting X.');
+      return;
+    }
+    setChannelSaving(true);
+    setChannelNotice('');
     try {
       const existingChannel = channel ?? channels.find((item) => item.id === channelDraft.channelId);
       const result = await gatewayClient().startXAuthorization({
-        organizationId: org.id, agentId: agent.id,
+        organizationId: org.id,
+        agentId: agent.id,
         ...(existingChannel ? { channelId: existingChannel.id } : {}),
         displayName: existingChannel?.display_name ?? channelDraft.displayName ?? 'X account'
       });
@@ -821,36 +847,31 @@ export default function App() {
   async function disconnectChannel(channel: Channel) {
     if (!org || (role !== 'owner' && role !== 'admin')) return;
     if (!window.confirm('Disconnect ' + channel.display_name + '? Incoming messages will stop being processed.')) return;
-    setChannelSaving(true); setChannelNotice('');
+    setChannelSaving(true);
+    setChannelNotice('');
     try {
       const result = await gatewayClient().disconnectChannel(channel.id);
       setChannelNotice(result.warning ?? 'Channel disconnected. Existing conversations remain in your inbox.');
       await loadBusinessAccount();
     } catch (err) {
       setChannelNotice(err instanceof Error ? err.message : 'The channel could not be disconnected.');
-    } finally { setChannelSaving(false); }
+    } finally {
+      setChannelSaving(false);
+    }
   }
 
   async function syncXChannel(channel: Channel) {
+    if (!org || (role !== 'owner' && role !== 'admin')) return;
+    setChannelSaving(true);
     try {
       const result = await gatewayClient().syncXMentions(channel.id);
       setChannelNotice('X sync: ' + result.processed + ' processed, ' + result.skipped + ' skipped, ' + result.failed + ' failed.');
       await loadBusinessAccount();
-    } catch (err) { setChannelNotice(err instanceof Error ? err.message : 'X mentions could not be synced.'); }
-  }
-
-
-    event.preventDefault();
-    if (!org || !agents.length) return;
-    if (channelName.trim().length < 2) { setError('Enter a channel name.'); return; }
-    setBusy(true);
-    const { error: insertError } = await supabase.from('channels').insert({
-      organization_id: org.id, agent_id: agents[0].id, channel_type: channelType,
-      display_name: channelName.trim(), status: 'draft'
-    });
-    if (insertError) setError(friendlyError(insertError, 'We could not save that information. Please try again.'));
-    else { setChannelName(''); await loadBusinessAccount(); }
-    setBusy(false);
+    } catch (err) {
+      setChannelNotice(err instanceof Error ? err.message : 'X mentions could not be synced.');
+    } finally {
+      setChannelSaving(false);
+    }
   }
 
   async function decideApproval(item: Approval, decision: 'approve' | 'reject') {
