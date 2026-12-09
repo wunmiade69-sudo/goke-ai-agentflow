@@ -22,7 +22,7 @@ type AutomationRule = { id: string; organization_id: string; agent_id: string; n
 type AutomationRun = { id: string; rule_id: string | null; scheduled_for: string; status: string; approval_id: string | null; error_message: string | null; created_at: string };
 type AgentToolFlags = { search_customers: boolean; create_customer: boolean; create_follow_up: boolean };
 
-type Conversation = { id: string; subject: string | null; status: string; last_message_at: string | null; created_at: string; agent_id: string };
+type Conversation = { id: string; subject: string | null; status: string; last_message_at: string | null; created_at: string; agent_id: string; channel_id?: string | null };
 type Approval = { id: string; action_summary: string; tool_key: string; status: string; created_at: string; agent_id: string };
 type Usage = { id: string; event_type: string; quantity: number; unit: string; created_at: string };
 type UsageSummary = {
@@ -446,7 +446,7 @@ export default function App() {
       supabase.from('agents').select('*').eq('organization_id', current.id).neq('status', 'archived').order('created_at', { ascending: false }),
       supabase.from('channels').select('id,display_name,channel_type,status,created_at,agent_id,public_identifier,connected_at,settings').eq('organization_id', current.id).order('created_at', { ascending: false }),
       supabase.from('knowledge_sources').select('id,title,source_type,content,status,created_at,agent_id,storage_path,file_size_bytes,mime_type,metadata').eq('organization_id', current.id).order('created_at', { ascending: false }),
-      supabase.from('conversations').select('id,subject,status,last_message_at,created_at,agent_id').eq('organization_id', current.id).order('updated_at', { ascending: false }).limit(50),
+      supabase.from('conversations').select('id,subject,status,last_message_at,created_at,agent_id,channel_id').eq('organization_id', current.id).order('updated_at', { ascending: false }).limit(50),
       supabase.from('tool_approvals').select('id,action_summary,tool_key,status,created_at,agent_id').eq('organization_id', current.id).order('created_at', { ascending: false }).limit(50),
       supabase.from('customers').select('id,full_name,email,phone,created_at').eq('organization_id', current.id).order('created_at', { ascending: false }).limit(300),
       supabase.from('agent_tasks').select('id,title,description,status,due_at,created_at,agent_id').eq('organization_id', current.id).order('created_at', { ascending: false }).limit(300),
@@ -762,7 +762,7 @@ export default function App() {
     const kind = (channel?.channel_type ?? type ?? 'website') as AgentflowChannel;
     const settings = channel?.settings ?? {};
     setChannelDraft({
-      channelId: channel?.id ?? '', channelType: kind, displayName: channel?.display_name ?? '',
+      channelId: channel?.id ?? '', channelType: kind, displayName: channel?.display_name ?? (pretty(kind) + ' channel'),
       agentId: channel?.agent_id ?? agents.find((item) => item.status === 'active')?.id ?? '',
       allowedOrigins: Array.isArray(settings.allowed_origins) ? (settings.allowed_origins as string[]).join(', ') : '',
       botToken: '', accessToken: '', appSecret: '', phoneNumberId: '', wabaId: ''
@@ -799,7 +799,7 @@ export default function App() {
 
   async function connectXChannel(channel?: Channel) {
     if (!org || (role !== 'owner' && role !== 'admin')) return;
-    const agent = agents.find((item) => item.id === (channel?.agent_id ?? channelDraft.agentId) && item.status === 'active');
+    const agent = agents.find((item) => item.id === (channel?.agent_id ?? channelDraft.agentId) && item.status === 'active') ?? agents.find((item) => item.status === 'active');
     if (!agent) { setChannelNotice('Select an active agent before connecting X.'); return; }
     setChannelSaving(true); setChannelNotice('');
     try {
@@ -899,7 +899,7 @@ export default function App() {
   }
 
   function itemChannelId(item: Conversation): string | null {
-    return (item as Conversation & { channel_id?: string | null }).channel_id ?? null;
+    return item.channel_id ?? null;
   }
 
   async function openConversation(item: Conversation) {
