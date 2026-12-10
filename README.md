@@ -6,7 +6,9 @@ This archive contains the tracked project source at the \`fix/web-browsing-inten
 
 - React 19 + TypeScript + Vite frontend (\`src/\`, \`public/\`, \`index.html\`).
 - Global AgentFlow UI system and responsive visual refresh (\`src/index.css\`).
-- Agent chat browsing indicators, clear access errors, message retention and retry controls (\`src/App.tsx\`).
+- Agent chat browsing indicators, clear access errors, message retention, retry controls and resumable test conversations (\`src/App.tsx\`).
+- Scrollable mobile hamburger navigation and subscription-based model access: Starter Gemini, Growth Gemini + OpenAI, Business Gemini + OpenAI + Claude.
+- Optional OpenRouter free-model fallback for eligible text-only requests; configure \`OPENROUTER_API_KEY\` as a Supabase Function Secret.
 - Supabase Edge Functions:
   - \`agentflow-agent-chat\`
   - \`agentflow-channel-gateway\`
@@ -19,9 +21,9 @@ This archive contains the tracked project source at the \`fix/web-browsing-inten
 ## Latest source and build
 
 - Source branch: \`fix/web-browsing-intent-detection\`
-- Source revision at export: \`fad6c50753aa13caca40eee5037b555613a1b2bf\`
+- Latest source revision is recorded in \`SOURCE-REVISION.txt\` in the generated source archive.
 - GitHub pull request: https://github.com/wunmiade69-sudo/goke-ai-agentflow/pull/4
-- Vercel preview: https://agentflow-source-fixed-jtzsc3727-paxibot.vercel.app
+- Vercel preview: Latest preview URL is linked from PR #4 and the deployment guide.
 - The Vercel preview build for this revision reached \`READY\` and its GitHub Vercel status is \`success\`.
 - This verifies the TypeScript/Vite build. It does not verify external provider, channel webhook or live browsing behaviour.
 
@@ -48,6 +50,10 @@ To produce the static production build:
 npm run build
 npm run preview
 \`\`\`
+
+## Trial allowance
+
+The source includes \`supabase/migrations/202612100001_reduce_trial_credit_to_two_usd.sql\` to reduce the introductory AI trial from $3 to $2. It has not been applied to production. Reconcile the production migration history and obtain separate approval before applying it.
 
 ## Existing Supabase project
 
