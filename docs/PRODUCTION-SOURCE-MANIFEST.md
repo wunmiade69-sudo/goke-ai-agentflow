@@ -30,7 +30,7 @@ The production `Àdmin support` agent is saved with web browsing mode `off`. Aft
 
 - Production migration registry: 22 applied entries.
 - Exact SQL source files present for registry entries: 7.
-- Other 8 SQL files in the archive are historical/older or unregistered sources, not exact substitutes for the remaining 15 applied registry entries.
+- The other 3 SQL files in the archive are historical/older or unregistered sources, not exact substitutes for the remaining 15 applied registry entries.
 - See `../supabase/migrations/PRODUCTION-APPLIED-MIGRATIONS.md` for each production version and whether its exact SQL source is present.
 
 Do not use this incomplete migration directory to recreate or reset production. Do not replay applied SQL. Recover the missing exact migration sources and reconcile schema history before any full project reconstruction.
