@@ -27,6 +27,7 @@ type Approval = { id: string; action_summary: string; tool_key: string; status: 
 type Usage = { id: string; event_type: string; quantity: number; unit: string; created_at: string };
 type UsageSummary = {
   monthStart: string; monthEnd?: string; billingPeriodStart?: string; billingPeriodEnd?: string; planCode?: string;
+  subscriptionStatus?: string; trialCreditUsd?: number | null; trialStartedAt?: string | null; trialExpiresAt?: string | null;
   requestCount: number; failedRequests?: number; totalRequests?: number; totalTokens: number; inputTokens: number; outputTokens: number;
   estimatedCostUsd?: number; knownCostEvents?: number; costDisclaimer?: string;
   byProvider: Record<string, { requests: number; failedRequests?: number; tokens: number; estimatedCostUsd?: number; knownCostEvents?: number }>;
@@ -1265,6 +1266,7 @@ export default function App() {
       </div>
       <section className="panel pricing-panel">
         <PanelTitle eyebrow="MONTHLY PLANS · USD" title="Choose your plan" action={<span className="provider-pill"><span className="provider-dot" /> Secure payment by Flutterwave</span>} />
+        <div className="trial-offer-banner"><Sparkles size={17} /><div><strong>Start with a 7-day free trial and $1.50 in AI credits.</strong><small>Try your agent before choosing a paid subscription. The trial is limited to seven days and $1.50 in AI usage.</small></div></div>
         {promoAvailable && <div className="promo-banner"><Sparkles size={16} /><span><strong>Welcome offer: 20% off your first payment.</strong> Your normal monthly price starts from the next renewal.</span></div>}
         {billingPlans.length ? <div className="pricing-grid">{billingPlans.map((plan) => <article className={'pricing-card ' + (subscription?.status === 'active' && subscription?.plan_code === plan.plan_code ? 'current' : '')} key={plan.plan_code}>
           <div className="pricing-card-top"><h3>{plan.display_name}</h3>{subscription?.status === 'active' && subscription?.plan_code === plan.plan_code && <span className="current-plan-tag">Your plan</span>}</div>
@@ -1286,6 +1288,11 @@ export default function App() {
           <PanelTitle eyebrow="USAGE THIS BILLING PERIOD" title="AI usage overview" action={<button className="button ghost small" onClick={() => org && void loadUsageSummary(org.id)} disabled={monthlyUsageLoading}><RefreshCw size={13} className={monthlyUsageLoading ? 'spin' : ''} /> Refresh</button>} />
           {monthlyUsageLoading ? <div className="quiet-state">Calculating this billing period’s usage…</div> : monthlyUsage ? <>
             <p className="connection-note">{monthlyUsage.billingPeriodStart ? `Billing period ${dateLabel(monthlyUsage.billingPeriodStart)} – ${dateLabel(monthlyUsage.billingPeriodEnd)}` : 'Current billing period'} · {pretty(monthlyUsage.planCode ?? subscription?.plan_code ?? 'starter')} plan</p>
+            {monthlyUsage.subscriptionStatus === 'trial' && <div className="trial-credit-panel">
+              <div className="trial-credit-head"><div><div className="eyebrow">7-DAY FREE TRIAL</div><strong>${Number(monthlyUsage.trialCreditUsd ?? 1.5).toFixed(2)} AI credits included</strong><small>Use AgentFlow during your trial. AI requests stop when the credit limit or trial period ends.</small></div><div className="trial-credit-used"><strong>${Number(monthlyUsage.estimatedCostUsd ?? 0).toFixed(4)}</strong><small>estimated used</small></div></div>
+              <div className="usage-progress"><span style={{ width: `${Math.min(100, Number(monthlyUsage.estimatedCostUsd ?? 0) / Math.max(0.01, Number(monthlyUsage.trialCreditUsd ?? 1.5)) * 100)}%` }} /></div>
+              <small className="field-help">{monthlyUsage.trialExpiresAt ? `Trial ends ${dateLabel(monthlyUsage.trialExpiresAt)}.` : 'Your trial is limited to seven days.'} Unused trial credit does not convert to cash.</small>
+            </div>}
             <div className="metrics usage-summary-metrics">
               {metric('AI requests', String(monthlyUsage.totalRequests ?? (monthlyUsage.requestCount + Number(monthlyUsage.failedRequests ?? 0))), 'Successful + failed attempts', MessageCircle)}
               {metric('Total tokens', Number(monthlyUsage.totalTokens).toLocaleString(), 'Input + output', Activity)}
