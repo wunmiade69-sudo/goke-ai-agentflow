@@ -1137,6 +1137,7 @@ async function xCallback(_req: Request, url: URL): Promise<Response> {
       x_connection_state: "connected",
       reply_mode: "explicit_mentions_only"
     };
+    delete (nextSettings as Record<string, unknown>).connection_state;
     const { error } = await admin.from("channels").update({
       status: "connected", settings: nextSettings,
       connected_at: new Date().toISOString(), updated_at: new Date().toISOString()
