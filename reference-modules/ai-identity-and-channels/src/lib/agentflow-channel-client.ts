@@ -131,6 +131,15 @@ export class AgentflowGatewayClient {
     }>("x-sync", { channelId });
   }
 
+  checkChannel(channelId: string, repairWebhook = false) {
+    return this.authorizedPost<{
+      ok: boolean;
+      status: string;
+      message: string;
+      details?: Record<string, unknown>;
+    }>("status", { channelId, repairWebhook });
+  }
+
   disconnectChannel(channelId: string) {
     return this.authorizedPost<{ ok: boolean; channelId: string; status: string; warning?: string }>(
       "disconnect", { channelId }
