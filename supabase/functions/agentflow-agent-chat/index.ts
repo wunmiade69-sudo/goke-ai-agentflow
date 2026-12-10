@@ -384,56 +384,7 @@ async function callGoogle(key: string, model: string, system: string, message: s
 }
 
 
-async function callGoogleSearch(
-  key: string, model: string, system: string, message: string,
-  history: ConversationTurn[], maxOutputTokens: number
-): Promise<ProviderResult> {
-  const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent';
-  const response = await fetch(url, {
-    method: 'POST', signal: AbortSignal.timeout(25000),
-    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: system }] },
-      contents: [
-        ...history.map((turn) => ({ role: turn.role === 'assistant' ? 'model' : 'user', parts: [{ text: turn.content }] })),
-        { role: 'user', parts: [{ text: message }] }
-      ],
-      generationConfig: { temperature: 1.0, maxOutputTokens },
-      tools: [{ googleSearch: {} }]
-    })
-  });
-  const data = await response.json() as any;
-  if (!response.ok) throw new ProviderHttpError('google', response.status, data.error?.message ?? 'Google Search grounding request failed');
-  const candidate = data.candidates?.[0] ?? {};
-  const grounding = candidate.groundingMetadata ?? {};
-  const sources: GroundingSource[] = (Array.isArray(grounding.groundingChunks) ? grounding.groundingChunks : [])
-    .map((chunk: any) => chunk.web ?? null)
-    .filter((item: any) => item && typeof item.uri === 'string')
-    .map((item: any) => ({
-      title: String(item.title ?? item.domain ?? item.uri).slice(0, 240),
-      url: String(item.uri).slice(0, 2000),
-      ...(item.domain ? { domain: String(item.domain).slice(0, 200) } : {})
-    }))
-    .filter((item: GroundingSource, index: number, all: GroundingSource[]) =>
-      all.findIndex((other) => other.url === item.url) === index
-    ).slice(0, 12);
-  const parts = candidate.content?.parts ?? [];
-  return {
-    reply: parts.filter((part: any) => typeof part.text === 'string').map((part: any) => part.text).join('\\n').trim(),
-    inputTokens: data.usageMetadata?.promptTokenCount ?? 0,
-    outputTokens: data.usageMetadata?.candidatesTokenCount ?? 0,
-    finishReason: String(candidate.finishReason ?? ''),
-    toolCalls: [],
-    sources,
-    searchQueries: Array.isArray(grounding.webSearchQueries)
-      ? grounding.webSearchQueries.map((query: unknown) => String(query).slice(0, 500)).slice(0, 20) : [],
-    searchSuggestionHtml: typeof grounding.searchEntryPoint?.renderedContent === 'string'
-      ? grounding.searchEntryPoint.renderedContent.slice(0, 20000) : undefined
-  };
-}
-
-
-type ZERO_COST_RESULT = { provider: string; sources: GroundingSource[]; context: string };
+type ExternalSearchResult = { provider: string; sources: GroundingSource[]; context: string };
 
 function decodeSearchHtml(value: string): string {
   return value.replace(/<[^>]*>/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"')
@@ -1146,7 +1097,7 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
   const projectedTokens = projectedInputTokenTotal + maxOutputTokensPerResponse;
   const projectedCost = estimateProviderCost(provider, effectiveModelName, projectedInputTokenTotal, maxOutputTokensPerResponse);
   if (webBrowsingRequested && projectedCost.usd === null) {
-    return json({ ok: false, error: 'Web browsing is paused for this model because its AI cost cannot be estimated safely against your business spending cap. Select a supported Google model or contact your administrator.', code: 'web_browsing_cost_unknown' }, 409);
+    return json({ ok: false, error: 'Web browsing is paused for this model because its AI cost cannot be estimated safely against your business spending cap. Select a supported model with a verified token price or contact your administrator.', code: 'web_browsing_cost_unknown' }, 409);
   }
   // Public search adapters used here require no API key and have no per-query API fee.
   // Reserve only the model cost; retain the normal hard AI-spend ceiling.
