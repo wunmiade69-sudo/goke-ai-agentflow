@@ -1097,7 +1097,8 @@ export default function App() {
       });
 
       if (typeof data?.conversationId === 'string') setChatConversationId(data.conversationId);
-      if (invokeError && await recoverSavedChatReply(cleanMessage, requestStartedAt)) return;
+      if ((invokeError || !data?.reply || data?.ok === false)
+        && await recoverSavedChatReply(cleanMessage, requestStartedAt)) return;
       if (invokeError || !data?.reply || data?.ok === false) {
         const failure = await responseErrorDetails(invokeError, data as Record<string, unknown> | null);
         setChatError(failure.message);
@@ -1186,65 +1187,67 @@ export default function App() {
 
   async function recoverSavedChatReply(message: string, requestStartedAt: number): Promise<boolean> {
     if (!org?.id || !chatAgent) return false;
-    const since = new Date(requestStartedAt - 10_000).toISOString();
-    let candidatesQuery = supabase.from('conversations')
-      .select('id,subject,last_message_at,created_at,channel_id')
-      .eq('organization_id', org.id).eq('agent_id', chatAgent.id)
-      .contains('metadata', { is_test: true })
-      .order('last_message_at', { ascending: false, nullsFirst: false }).limit(5);
-    candidatesQuery = chatConversationId
-      ? candidatesQuery.eq('id', chatConversationId)
-      : candidatesQuery.gte('created_at', since);
-    candidatesQuery = testChannelId
-      ? candidatesQuery.eq('channel_id', testChannelId)
-      : candidatesQuery.is('channel_id', null);
-    const { data: candidates, error: candidateError } = await candidatesQuery;
-    if (candidateError || !candidates?.length) return false;
+    // A browser timeout can arrive just before the server finishes persisting the reply.
+    // Poll briefly so a completed answer is restored instead of showing a false interruption.
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 600));
+      const since = new Date(requestStartedAt - 15_000).toISOString();
+      let candidatesQuery = supabase.from('conversations')
+        .select('id,subject,last_message_at,created_at,channel_id')
+        .eq('organization_id', org.id).eq('agent_id', chatAgent.id)
+        .contains('metadata', { is_test: true })
+        .order('last_message_at', { ascending: false, nullsFirst: false }).limit(8);
+      candidatesQuery = chatConversationId
+        ? candidatesQuery.eq('id', chatConversationId)
+        : candidatesQuery.gte('created_at', since);
+      candidatesQuery = testChannelId
+        ? candidatesQuery.eq('channel_id', testChannelId)
+        : candidatesQuery.is('channel_id', null);
+      const { data: candidates, error: candidateError } = await candidatesQuery;
+      if (candidateError || !candidates?.length) continue;
 
-    for (const candidate of candidates) {
-      const { data: rows, error: rowError } = await supabase.from('messages')
-        .select('role,content,created_at,metadata')
-        .eq('organization_id', org.id).eq('conversation_id', candidate.id)
-        .in('role', ['user', 'assistant'])
-        .order('created_at', { ascending: true }).limit(100);
-      if (rowError || !rows?.length) continue;
-      let matchingUserIndex = -1;
-      for (let index = rows.length - 1; index >= 0; index -= 1) {
-        const row = rows[index];
-        if (row.role === 'user' && String(row.content ?? '').trim() === message
-          && (candidate.id === chatConversationId || new Date(row.created_at).getTime() >= requestStartedAt - 10_000)) {
-          matchingUserIndex = index;
-          break;
+      for (const candidate of candidates) {
+        const { data: rows, error: rowError } = await supabase.from('messages')
+          .select('role,content,created_at,metadata')
+          .eq('organization_id', org.id).eq('conversation_id', candidate.id)
+          .in('role', ['user', 'assistant'])
+          .order('created_at', { ascending: true }).limit(150);
+        if (rowError || !rows?.length) continue;
+        let matchingUserIndex = -1;
+        for (let index = rows.length - 1; index >= 0; index -= 1) {
+          const row = rows[index];
+          if (row.role === 'user' && String(row.content ?? '').trim() === message
+            && new Date(row.created_at).getTime() >= requestStartedAt - 15_000) {
+            matchingUserIndex = index;
+            break;
+          }
         }
-      }
-      if (matchingUserIndex < 0) continue;
-      const savedReply = rows[matchingUserIndex + 1];
-      setChatConversationId(candidate.id);
-      setChatMessages(rows.map((row: any) => ({
-        role: row.role as 'user' | 'assistant',
-        content: String(row.content ?? '')
-      })));
-      // Keep a pending user turn attached to this conversation even when the provider
-      // failed before an assistant reply was saved. The retry will reuse this ID.
-      if (!savedReply || savedReply.role !== 'assistant') {
+        const savedReply = matchingUserIndex >= 0
+          ? rows.slice(matchingUserIndex + 1).find((row: any) => row.role === 'assistant')
+          : null;
+        if (!savedReply) continue;
+
+        setChatConversationId(candidate.id);
+        setChatMessages(rows.map((row: any) => ({
+          role: row.role as 'user' | 'assistant',
+          content: String(row.content ?? '')
+        })));
+        const metadata = savedReply.metadata && typeof savedReply.metadata === 'object' ? savedReply.metadata as Record<string, unknown> : {};
+        setChatSources(Array.isArray(metadata.sources) ? metadata.sources as GroundingSource[] : []);
+        setChatSearchQueries(Array.isArray(metadata.grounded_search_queries) ? metadata.grounded_search_queries.map(String) : []);
+        setChatProviderNotice(typeof metadata.search_provider === 'string'
+          ? 'Live web results retrieved using ' + pretty(metadata.search_provider) + '.'
+          : 'Your completed reply was recovered from saved conversation history.');
+        setChatSearchSuggestionHtml('');
+        setChatError('');
+        setChatFailureCode('');
+        setChatRetryable(false);
+        setChatRetryMessage('');
+        setChatDraft('');
         void loadChatHistory(chatAgent, testChannelId);
-        return false;
+        void loadUsageSummary(org.id);
+        return true;
       }
-      const metadata = savedReply.metadata && typeof savedReply.metadata === 'object' ? savedReply.metadata as Record<string, unknown> : {};
-      setChatSources(Array.isArray(metadata.sources) ? metadata.sources as GroundingSource[] : []);
-      setChatSearchQueries(Array.isArray(metadata.grounded_search_queries) ? metadata.grounded_search_queries.map(String) : []);
-      setChatProviderNotice(typeof metadata.search_provider === 'string'
-        ? 'Live web results retrieved using ' + pretty(metadata.search_provider) + '.'
-        : 'Your completed reply was recovered from saved conversation history.');
-      setChatSearchSuggestionHtml('');
-      setChatError('');
-      setChatFailureCode('');
-      setChatRetryable(false);
-      setChatRetryMessage('');
-      setChatDraft('');
-      void loadChatHistory(chatAgent, testChannelId);
-      void loadUsageSummary(org.id);
-      return true;
     }
     return false;
   }
