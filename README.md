@@ -1,76 +1,96 @@
-# Goke AI AgentFlow — Consolidated Source Package
+# Goke AI AgentFlow — complete project source
 
-This package combines the saved React/Vite frontend source, reusable AgentFlow modules, four current Supabase Edge Function exports, and the database migration SQL files that were available in the saved project archives.
+This archive contains the tracked project source at the \`fix/web-browsing-intent-detection\` branch, including the latest AgentFlow visual refresh, chat browsing controls, Supabase Edge Function source, reusable modules, migration files present in the repository, and deployment documentation.
 
-## What's included
+## Included
 
-- **Frontend:** `src/App.tsx`, `src/index.css`, `src/main.tsx`, Supabase browser client, Vite/TypeScript configuration, `package.json`, app HTML and brand asset.
-- **Production Edge Functions:**
-  - `agentflow-agent-chat` — ACTIVE v32
-  - `agentflow-channel-gateway` — ACTIVE v8
-  - `flutterwave-billing` — ACTIVE v11
-  - `flutterwave-webhook` — ACTIVE v8
-- **Migration SQL:** the preserved SQL files are in `supabase/migrations/`.
-- **Migration inventory:** `supabase/migrations/PRODUCTION-APPLIED-MIGRATIONS.md` records all 22 migrations currently listed as applied in the production database and identifies which exact migration source files were available in the archive.
-- **Supporting modules:** `reference-modules/` contains the AI identity/conversation-style and channel-client helper modules from the earlier development work. They are supporting source/reference files and are not all wired into the saved frontend snapshot.
-- **Release notes and QA documents:** included from the saved Phase 5 project archive.
+- React 19 + TypeScript + Vite frontend (\`src/\`, \`public/\`, \`index.html\`).
+- Global AgentFlow UI system and responsive visual refresh (\`src/index.css\`).
+- Agent chat browsing indicators, clear access errors, message retention and retry controls (\`src/App.tsx\`).
+- Supabase Edge Functions:
+  - \`agentflow-agent-chat\`
+  - \`agentflow-channel-gateway\`
+  - \`flutterwave-billing\`
+  - \`flutterwave-webhook\`
+- Supporting channel and conversation-style modules in \`reference-modules/\`.
+- Supabase configuration and the migration SQL files present in this repository.
+- Source manifest, release notes, QA notes and this deployment guide.
 
-## Important source-accuracy note
+## Latest source and build
 
-The frontend source under `src/` comes from the saved `Goke-AI-AgentFlow-Phase5-Usage-Allowances-and-Spending-Controls.zip` archive. It is a real project frontend snapshot, not a newly invented replacement. However, it could not be compared byte-for-byte with the latest Vercel Git deployment (`60e9ac6f4e18800b9fbc5a3566480a27732d3cbb`, commit message `Billing contrast patch`) because the private GitHub repository is not currently accessible to the connected GitHub account. Therefore this package does **not** claim that the frontend snapshot contains every later production UI change.
+- Source branch: \`fix/web-browsing-intent-detection\`
+- Source revision at export: \`fad6c50753aa13caca40eee5037b555613a1b2bf\`
+- GitHub pull request: https://github.com/wunmiade69-sudo/goke-ai-agentflow/pull/4
+- Vercel preview: https://agentflow-source-fixed-2apm06cv3-paxibot.vercel.app
+- The Vercel preview build for this revision reached \`READY\` and its GitHub Vercel status is \`success\`.
+- This verifies the TypeScript/Vite build. It does not verify external provider, channel webhook or live browsing behaviour.
 
-The four Edge Function source files were retrieved from the active Supabase project on 9 December 2026. Their current versions are listed in `docs/PRODUCTION-SOURCE-MANIFEST.md`.
+## Run locally
 
-The production database reports 22 applied migrations. The archive contained exact SQL sources for only some of those entries; the rest are listed as missing in the migration inventory. An earlier foundation and billing migration source is also retained, but its archived filename/version does not exactly match the production migration registry entry. Do not treat a similarly named migration as proof that it is the exact applied SQL.
+Requirements: Node.js 20.19+ or 22.12+, and npm.
 
-## Run the saved frontend locally
-
-Requirements: Node.js 20.19+ or 22.12+, npm.
-
-```bash
+\`\`\`bash
 npm install
+cp .env.example .env.local
 npm run dev
-```
+\`\`\`
 
-Build command (not run as part of this source export):
+Set the public Supabase values in \`.env.local\`:
 
-```bash
+- \`VITE_SUPABASE_URL\`
+- \`VITE_SUPABASE_PUBLISHABLE_KEY\`
+
+The app also accepts the legacy \`VITE_SUPABASE_ANON_KEY\` alias. Only the public browser key belongs in Vite variables. Never expose service-role or provider secrets in frontend source, \`VITE_\` variables, local storage or browser bundles.
+
+To produce the static production build:
+
+\`\`\`bash
 npm run build
-```
+npm run preview
+\`\`\`
 
-## Frontend environment
+## Existing Supabase project
 
-Copy `.env.example` to `.env.local` and fill in the public Supabase project values:
+- Project ref: \`wfspgiuhyiopuduylrpf\`
+- Project URL: \`https://wfspgiuhyiopuduylrpf.supabase.co\`
+- Vercel project: \`agentflow-source-fixed\`
+- Production app domain: \`https://agentflow-paxibot.vercel.app\`
 
-- `VITE_SUPABASE_URL`
-- `VITE_SUPABASE_PUBLISHABLE_KEY`
+### Important backend rollout boundary
 
-The app also supports `VITE_SUPABASE_ANON_KEY` for older configurations. Only the public publishable/anon key belongs in browser code.
+The active production Supabase \`agentflow-agent-chat\` function was last observed at version 32. That deployed version does **not** contain the web-search implementation in this source branch. The source branch includes the updated Google Search grounding path, correct search-intent detection, and a clear \`web_browsing_disabled\` response. These changes only become active after the Edge Function is separately deployed.
 
-## Supabase Edge Function secrets
+The production \`Àdmin support\` agent was last observed with web browsing set to \`off\`. After the updated function has been deployed, an owner/admin must edit the agent and set Internet Access to **When asked**. Do not enable browsing before the updated backend is live.
 
-Configure secrets in Supabase Function Secrets, not in this repository:
+### Deploy the changed Edge Functions
 
-- `GOOGLE_AI_API_KEY`
-- `OPENAI_API_KEY`
-- `ANTHROPIC_API_KEY`
-- `FLUTTERWAVE_SECRET_KEY`
-- `FLUTTERWAVE_WEBHOOK_SECRET_HASH`
-- `X_CLIENT_ID`
-- `X_CLIENT_SECRET` (only where required by the registered X client type)
-- `X_REDIRECT_URI`
-- `AGENTFLOW_APP_URL`
+Use the Supabase CLI and the intended Supabase project. First configure the required function secrets through Supabase Function Secrets. The source uses these names where applicable:
 
-Never put service-role keys, provider API keys, bot tokens, Flutterwave secrets, Meta credentials, or X client secrets in a `VITE_` variable or frontend source file.
+- AI providers: \`GOOGLE_AI_API_KEY\` (the function also recognises \`GOOGLE_API_KEY\` and \`GEMINI_API_KEY\`), \`OPENAI_API_KEY\`, \`ANTHROPIC_API_KEY\`.
+- Supabase server access: \`SUPABASE_URL\`, \`SUPABASE_SERVICE_ROLE_KEY\`, and \`SUPABASE_SECRET_KEYS\` where configured by the existing project.
+- Channel/X OAuth: \`X_CLIENT_ID\`, \`X_CLIENT_SECRET\`, \`X_REDIRECT_URI\`, \`AGENTFLOW_APP_URL\`.
 
-## Production project references
+Then deploy the changed functions:
 
-- Supabase project ref: `wfspgiuhyiopuduylrpf`
-- Supabase URL: `https://wfspgiuhyiopuduylrpf.supabase.co`
-- Vercel project: `agentflow-source-fixed`
-- Production app domain: `https://agentflow-paxibot.vercel.app`
-- Current production Vercel deployment recorded: `dpl_4fxncy7Qj4NsRCfG8X5w841VpYek`
+\`\`\`bash
+supabase login
+supabase link --project-ref wfspgiuhyiopuduylrpf
+supabase functions deploy agentflow-agent-chat --project-ref wfspgiuhyiopuduylrpf --no-verify-jwt
+supabase functions deploy agentflow-channel-gateway --project-ref wfspgiuhyiopuduylrpf --no-verify-jwt
+\`\`\`
 
-## Source-only export
+The hosted functions currently use \`verify_jwt=false\` and enforce their own application authentication/authorization. Preserve that configuration only after verifying the function-level checks in this source. Do not deploy billing/webhook functions just because they are in the bundle; they are unchanged by this visual/chat task.
 
-This package is an export of source files and metadata. It does not deploy code, change production settings, rotate secrets, or run the application build/tests. Before deployment, reconcile the frontend against the latest private GitHub commit and recover the missing migration SQL sources using the repository history.
+### Database migration warning
+
+The production migration registry lists 22 applied migrations, but this repository does not contain the exact SQL source for all 22. The inventory is in \`supabase/migrations/PRODUCTION-APPLIED-MIGRATIONS.md\`. Some similarly named earlier SQL files are not confirmed byte-for-byte matches for the production registry entries.
+
+**Do not run \`supabase db push\` or replay the included migrations blindly against production.** Recover and reconcile the missing migration SQL first. For the existing production project, this visual update does not require a new database migration; the current schema already contains the agent settings, channels and conversation fields used by the UI.
+
+## Frontend release
+
+The current work is in PR #4 and has not been merged to \`main\`. Once separately approved, merging the PR into \`main\` will trigger the Vercel Git integration. Alternatively, build the frontend locally and deploy the generated \`dist/\` directory to the linked Vercel project after configuring its environment variables.
+
+## Production safety
+
+This source export does not itself deploy anything, change production settings, migrate the database, or enable browsing. Production deployment requires a separate approval. The source ZIP intentionally excludes \`.git\`, \`node_modules\`, local \`.env\` files and untracked secrets.
