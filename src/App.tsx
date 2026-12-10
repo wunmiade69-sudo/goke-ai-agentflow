@@ -1266,7 +1266,7 @@ export default function App() {
       </div>
       <section className="panel pricing-panel">
         <PanelTitle eyebrow="MONTHLY PLANS · USD" title="Choose your plan" action={<span className="provider-pill"><span className="provider-dot" /> Secure payment by Flutterwave</span>} />
-        <div className="trial-offer-banner"><Sparkles size={17} /><div><strong>Start with a 7-day free trial and $1.50 in AI credits.</strong><small>Try your agent before choosing a paid subscription. No paid search API fees are added.</small></div></div>
+        <div className="trial-offer-banner"><Sparkles size={17} /><div><strong>Start with a 7-day free trial and $1.50 in AI credits.</strong><small>Try your agent before choosing a paid subscription. The trial is limited to seven days and $1.50 in AI usage.</small></div></div>
         {promoAvailable && <div className="promo-banner"><Sparkles size={16} /><span><strong>Welcome offer: 20% off your first payment.</strong> Your normal monthly price starts from the next renewal.</span></div>}
         {billingPlans.length ? <div className="pricing-grid">{billingPlans.map((plan) => <article className={'pricing-card ' + (subscription?.status === 'active' && subscription?.plan_code === plan.plan_code ? 'current' : '')} key={plan.plan_code}>
           <div className="pricing-card-top"><h3>{plan.display_name}</h3>{subscription?.status === 'active' && subscription?.plan_code === plan.plan_code && <span className="current-plan-tag">Your plan</span>}</div>
