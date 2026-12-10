@@ -1,300 +1,67 @@
 {
   "project": "Goke AI AgentFlow",
-  "exported_at": "2026-12-09",
-  "supabase_project_ref": "wfspgiuhyiopuduylrpf",
-  "vercel_project": "agentflow-source-fixed",
-  "latest_recorded_production_deployment": {
-    "id": "dpl_4fxncy7Qj4NsRCfG8X5w841VpYek",
-    "git_commit": "60e9ac6f4e18800b9fbc5a3566480a27732d3cbb",
-    "git_commit_message": "Billing contrast patch"
+  "exported_at": "2026-12-10",
+  "source_branch": "fix/web-browsing-intent-detection",
+  "source_bundle_workflow": ".github/workflows/build-source-bundle.yml",
+  "github_pull_request": "https://github.com/wunmiade69-sudo/goke-ai-agentflow/pull/4",
+  "frontend_preview": {
+    "deployment_url": "https://agentflow-source-fixed-2apm06cv3-paxibot.vercel.app",
+    "deployment_id": "dpl_4MtNiMjKVbfxJCJ8bsNgMv24ZgWK",
+    "source_commit": "fad6c50753aa13caca40eee5037b555613a1b2bf",
+    "state": "READY",
+    "verification_scope": "TypeScript and Vite production build only; no end-to-end provider/channel tests"
   },
+  "current_production_frontend": {
+    "vercel_project": "agentflow-source-fixed",
+    "deployment_id": "dpl_61rTSd3WNwWM9g97g7g3qwiZBGyW",
+    "commit": "a87b3db1862d7cbe15316e6eebae70e8db4f5a21",
+    "state": "READY",
+    "note": "PR #4 visual refresh is not merged to main"
+  },
+  "supabase_project_ref": "wfspgiuhyiopuduylrpf",
   "active_edge_functions": {
     "agentflow-agent-chat": {
       "version": 32,
+      "status": "ACTIVE",
+      "verify_jwt": false,
       "source_fingerprint": "e54706fdd5f0c62cbce8ffee52fd46819524acefb03ddf6780086df5f297141f"
     },
     "agentflow-channel-gateway": {
       "version": 8,
+      "status": "ACTIVE",
+      "verify_jwt": false,
       "source_fingerprint": "acb3015b54602486389274378c9aa8057bebb5d9057e06b0b2415ce6b1574e2f"
     },
     "flutterwave-billing": {
       "version": 11,
+      "status": "ACTIVE",
+      "verify_jwt": false,
       "source_fingerprint": "75d8fc407540803ff3ca54bd0792a1006499649df8c65bca41b9caf632e45201"
     },
     "flutterwave-webhook": {
       "version": 8,
+      "status": "ACTIVE",
+      "verify_jwt": false,
       "source_fingerprint": "3f5fd114e5444647b87c73a655f8af5f245f2757153d0f7c15e47e4d408d80cf"
     }
   },
-  "frontend_provenance": "Saved Phase 5 source archive; exact match with latest recorded Vercel Git commit is not confirmed.",
-  "database_migration_registry_count": 22,
-  "database_migration_sql_source_coverage": "Partial; see supabase/migrations/PRODUCTION-APPLIED-MIGRATIONS.md.",
-  "file_count_before_manifest": 53,
-  "files": [
-    {
-      "path": ".env.example",
-      "size_bytes": 328,
-      "sha256": "844ada0361605330bb85f79a184c36818623f7094793e8f38632ec7830a1f8ac"
-    },
-    {
-      "path": ".gitignore",
-      "size_bytes": 56,
-      "sha256": "7f75203f594dac506a72e9b8e92ae66d321963519420c2826cb13af073a5529e"
-    },
-    {
-      "path": "BRANDING-UPDATE-GOKE-AI-AGENTFLOW.md",
-      "size_bytes": 881,
-      "sha256": "1e92623bf23e82d945276c80cddca2234253f37e193f742b26a50c0b43b3c459"
-    },
-    {
-      "path": "DEPLOY-PHASES-3-4.md",
-      "size_bytes": 1900,
-      "sha256": "1fcea711be59785d2271a64c6f825f6a4522e80dd398b7f0e885a218c7200762"
-    },
-    {
-      "path": "README.md",
-      "size_bytes": 4282,
-      "sha256": "25d64a1edf2302c82482dbfbf474ab55e42d0a68452224dc1cd4497f6e038e30"
-    },
-    {
-      "path": "RELEASE-2026-12-08.md",
-      "size_bytes": 2153,
-      "sha256": "e6f0d51d59f35bb744afe8777e2f5108a41a5778708d30fdb56c97467abf4bdf"
-    },
-    {
-      "path": "RELEASE-2026-12-09-Gemini-usage-upgrade.md",
-      "size_bytes": 6657,
-      "sha256": "93fb449f097cae262c41a920341071668d586fd8852a979bd68f48f82590fede"
-    },
-    {
-      "path": "RELEASE-2026-12-09-PHASE5-USAGE-CONTROLS.md",
-      "size_bytes": 4539,
-      "sha256": "4668bbaeb2b1ea0cbe9edb726dbbf8dc63a02f49636adce1adeb2e6dca25c9b5"
-    },
-    {
-      "path": "RELEASE-2026-12-09-PHASES-3-4.md",
-      "size_bytes": 4078,
-      "sha256": "efb5bdee5c86a74498838a27e347f02146bff8b87e4e16255b411095724c6a7c"
-    },
-    {
-      "path": "RELEASE-2026-12-09.md",
-      "size_bytes": 2757,
-      "sha256": "5848b825b2486ad18b370ac2db2ff771bba74c2bb7714813c83e6370900abbf0"
-    },
-    {
-      "path": "index.html",
-      "size_bytes": 936,
-      "sha256": "a8b8d7690969370dcbbc1f6eda0898847f4e79da784b6bfa1d3b8e230459c644"
-    },
-    {
-      "path": "package.json",
-      "size_bytes": 614,
-      "sha256": "73ebe043c2f868c05f91a3c4aa616ed1440f7eed631c4269f3165bab4c00ccd0"
-    },
-    {
-      "path": "tsconfig.json",
-      "size_bytes": 470,
-      "sha256": "1a72a40116b0f1bb49ce699693eca3e2f7a6053651df1cc74375c30bb776374a"
-    },
-    {
-      "path": "tsconfig.node.json",
-      "size_bytes": 211,
-      "sha256": "f487ad3f4097fd76885b7bae40c72663afdab9bb955cc918266f6ccdbb13abb0"
-    },
-    {
-      "path": "vite.config.ts",
-      "size_bytes": 233,
-      "sha256": "b367d5c4c544688979c1b00c9dee369e7e06d67e2bcb31c168f41d904b70e33e"
-    },
-    {
-      "path": "public/goke-ai-agentflow-mark.webp",
-      "size_bytes": 61826,
-      "sha256": "af9beb2e4b13bc4957b7a1828f1259048ba71630bf7ed5d80db65f92966d8628"
-    },
-    {
-      "path": "src/App.tsx",
-      "size_bytes": 114010,
-      "sha256": "160f8e64ac30a4b4b61df6dfd2f84c078fdd8e5fd702dd354945578a6096ac3e"
-    },
-    {
-      "path": "src/index.css",
-      "size_bytes": 37416,
-      "sha256": "c6e65fef8c006e7f3f5b2159d2802886aa86231c0ab911c7ee9a4fef3e08c650"
-    },
-    {
-      "path": "src/main.tsx",
-      "size_bytes": 233,
-      "sha256": "809658892d594585a46d21a4d79050339c5d513be2a63e2207890943bf30caed"
-    },
-    {
-      "path": "src/vite-env.d.ts",
-      "size_bytes": 38,
-      "sha256": "65996936fbb042915f7b74a200fcdde7e410f32a669b1ab9597cfaa4b0faddb5"
-    },
-    {
-      "path": "src/lib/supabase.ts",
-      "size_bytes": 599,
-      "sha256": "7a76ea377f5b0d1c6f3aaedb4781c2efee005930a683c273f135a09a1f031c00"
-    },
-    {
-      "path": "reference-modules/ai-identity-and-channels/README.md",
-      "size_bytes": 3631,
-      "sha256": "61963e936f4387ce8002a889ba4b78eab10679c2e248bbe559783a430af9fcd2"
-    },
-    {
-      "path": "reference-modules/ai-identity-and-channels/src/lib/agentflow-channel-client.ts",
-      "size_bytes": 3938,
-      "sha256": "1762074954bae9f33972f0648c99a454276ead3a0426c393c6999d53b133e0ba"
-    },
-    {
-      "path": "reference-modules/ai-identity-and-channels/supabase/functions/_shared/agentflow-ai-identity-and-style.ts",
-      "size_bytes": 6947,
-      "sha256": "3d3c71fcab80a29e44ca5bd108ff34c55551951c725694f6c07a3c8b9376798d"
-    },
-    {
-      "path": "reference-modules/ai-identity-and-channels/supabase/functions/_shared/agentflow-conversation-style-legacy.ts",
-      "size_bytes": 5234,
-      "sha256": "9c93fe722f8b199c4eba2defb553843e98eac3e1438906178313efa71d554d22"
-    },
-    {
-      "path": "reference-modules/ai-identity-and-channels/docs/EDGE-FUNCTION-INTEGRATION.ts",
-      "size_bytes": 704,
-      "sha256": "9b95cbc5dc0c9806aa1c2b8a3f6d62834a41b3bce1cd6d59d8f2b202563509e8"
-    },
-    {
-      "path": "reference-modules/conversation-style/EXAMPLE-INTEGRATION.ts",
-      "size_bytes": 535,
-      "sha256": "5dc6f2c129ecbcff2c2793d7e9e09ccbb775ed96e7a9b30d2c46437809e539ab"
-    },
-    {
-      "path": "reference-modules/conversation-style/README.md",
-      "size_bytes": 2170,
-      "sha256": "8c869443950d5b4473cafeb78c27ce900d949000d576effd6f469c974e4dce00"
-    },
-    {
-      "path": "reference-modules/conversation-style/supabase/functions/_shared/agentflow-conversation-style.ts",
-      "size_bytes": 5234,
-      "sha256": "9c93fe722f8b199c4eba2defb553843e98eac3e1438906178313efa71d554d22"
-    },
-    {
-      "path": "supabase/DEPLOYED-SERVICES.md",
-      "size_bytes": 6757,
-      "sha256": "ff9b37ce609b28d5d82e6844f7877e3d0c75785bcc2dabca79d9fa74e833b00e"
-    },
-    {
-      "path": "supabase/config.toml",
-      "size_bytes": 89,
-      "sha256": "928ad642e186cd3f4109f89b7ce0f8c7a460645aaaaca1a9535c31c151e83ba4"
-    },
-    {
-      "path": "supabase/functions/agentflow-agent-chat/index.ts",
-      "size_bytes": 71606,
-      "sha256": "b8eb3b74fb99fe6365cdce63c79cc152f2a8a83fd3c228c4b43066752ed41d19"
-    },
-    {
-      "path": "supabase/functions/flutterwave-webhook/index.ts",
-      "size_bytes": 6588,
-      "sha256": "c81cd1cac3c76f5d3bca874e8211533ca3f013efbbbcb483b4c1db698c1c985c"
-    },
-    {
-      "path": "supabase/functions/flutterwave-billing/index.ts",
-      "size_bytes": 19138,
-      "sha256": "d18905a2f93b6028edc019ba8245b224d0635a08a4305eacfbe2bd71794ddced"
-    },
-    {
-      "path": "supabase/functions/agentflow-channel-gateway/index.ts",
-      "size_bytes": 73572,
-      "sha256": "a81167325dcb61ff139c6dde592ef0f7664a7286852314041fc4f7821528590a"
-    },
-    {
-      "path": "supabase/migrations/202612080001_agentflow_foundation.sql",
-      "size_bytes": 20976,
-      "sha256": "0376be11ec75e2db7df617ac17ebd7c6e5904675881bcc53d2408e462fa53389"
-    },
-    {
-      "path": "supabase/migrations/202612080002_flutterwave_billing_preferences.sql",
-      "size_bytes": 4659,
-      "sha256": "3d23479266e6165ffccfccaef5ae09417eae4f6be5b9bcc5f6e1a152777ebc6e"
-    },
-    {
-      "path": "supabase/migrations/202612090001_gemini_flash_model_replacement.sql",
-      "size_bytes": 309,
-      "sha256": "3532c94a969b4b55f787d02df0096b267c2596f94ed845e224ced620e4f44907"
-    },
-    {
-      "path": "supabase/migrations/20261209030627_agentflow_smarter_agents_and_automation.sql",
-      "size_bytes": 11663,
-      "sha256": "ec0a328cc1431ce9d3c0fd2adb95a2e9f36eb829e4e6bf7baf952ff441cb5e29"
-    },
-    {
-      "path": "supabase/migrations/20261209030827_agentflow_automation_timezone_safe_recurrence.sql",
-      "size_bytes": 3777,
-      "sha256": "4af8398fa9409843a810c9d16e4964877205e6c6b05c719025a4de084b58d709"
-    },
-    {
-      "path": "supabase/migrations/20261209031349_agentflow_sync_automation_run_approval_status.sql",
-      "size_bytes": 1192,
-      "sha256": "9c5cc2043727624523ad770f767f647598de10d0e978fff2676c3ddc1f364e99"
-    },
-    {
-      "path": "supabase/migrations/20261209034726_agentflow_configurable_usage_allowances_and_safe_enforcement.sql",
-      "size_bytes": 25051,
-      "sha256": "6304d7c6b8b24feb72af5a6dbe544c1c249f09e06aef88a81c51da6c30c04931"
-    },
-    {
-      "path": "supabase/migrations/20261209034750_agentflow_finalize_usage_plan_lookup_fix.sql",
-      "size_bytes": 234,
-      "sha256": "a6da61849f4b1cb7f540763a8d84ce71dc0d1fdbc917e9bcd0a92ceab37ecd45"
-    },
-    {
-      "path": "supabase/migrations/20261209035302_agentflow_post_finalize_alerts_respect_business_overrides.sql",
-      "size_bytes": 163,
-      "sha256": "b7ee3e3602450db5e45afb9b41f76d627c458c97fa1217b952e17463771628cd"
-    },
-    {
-      "path": "supabase/migrations/20261209035627_agentflow_service_role_only_usage_accounting_policies.sql",
-      "size_bytes": 603,
-      "sha256": "36af60441931c4c44b5c649030e80c8bf2d6250559e613e4a9b3dc717a09279d"
-    },
-    {
-      "path": "supabase/migrations/PRODUCTION-APPLIED-MIGRATIONS.md",
-      "size_bytes": 3273,
-      "sha256": "b06a0a94207c14cb6b90ef25e29cb7098f9700eb97675742615e57d9fc1f40d3"
-    },
-    {
-      "path": "docs/DEPLOYED-SERVICES-PHASE5-ARCHIVE.md",
-      "size_bytes": 6757,
-      "sha256": "ff9b37ce609b28d5d82e6844f7877e3d0c75785bcc2dabca79d9fa74e833b00e"
-    },
-    {
-      "path": "docs/PRODUCTION-SOURCE-MANIFEST.md",
-      "size_bytes": 2207,
-      "sha256": "68edee13c621976023dfba80976bdd24663660bd59b4e0d01c6b23208059c417"
-    },
-    {
-      "path": "docs/RECOVERY-STATUS.md",
-      "size_bytes": 1782,
-      "sha256": "488fc669f7fd67526388b1721982339f17dd3b1bde7d1aefe05424b942802c40"
-    },
-    {
-      "path": "tests/manual-qa.md",
-      "size_bytes": 7286,
-      "sha256": "02199ab4dd5605537502a70b5895c23f75498a5651a88f0a82004d7af82b1c32"
-    },
-    {
-      "path": "tests/phase-3-4-qa.md",
-      "size_bytes": 3489,
-      "sha256": "9c8ab81b7c5e66d3defed01923769e81e24e97df4dc9727301da166779aba2ed"
-    },
-    {
-      "path": "tests/phase-5-usage-controls-qa.md",
-      "size_bytes": 2855,
-      "sha256": "283b371e469799e42916e3a820d9793f57674fcd605519e9df9d785f20b6f53a"
-    },
-    {
-      "path": "tests/tests.json",
-      "size_bytes": 5686,
-      "sha256": "f398e80018537fbcc1065e74e25ea1f2b50c897378a3023c5fa8edf4f24b3567"
-    }
+  "backend_rollout": {
+    "agentflow_agent_chat_branch_source": "Contains Google Search grounding and explicit browsing permission checks",
+    "live_agentflow_agent_chat": "Version 32 does not yet contain the branch's web-browsing implementation",
+    "target_agent": "Àdmin support",
+    "saved_browsing_mode": "off"
+  },
+  "database": {
+    "production_applied_migration_count": 22,
+    "exact_migration_sql_files_present_for_registry_entries": 7,
+    "missing_exact_sql_files": 15,
+    "note": "Earlier foundation/billing SQL files and one archived Gemini SQL are present but are not exact matches for missing registry entries. See supabase/migrations/PRODUCTION-APPLIED-MIGRATIONS.md. Do not replay this migration folder against production."
+  },
+  "exclusions": [
+    ".git",
+    "node_modules",
+    "local .env files",
+    "untracked secrets",
+    "production user data"
   ]
 }
