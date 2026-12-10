@@ -492,7 +492,7 @@ function channelSearchRequested(settings: Record<string, unknown> | null, messag
   return mode === "automatic" && /\b(?:economy|economic|financial|finance|markets?|business|policy|inflation|interest\s+rates?|oil|energy|technology|news|latest|recent|current|price|pricing|exchange\s+rate)\b/i.test(message);
 }
 
-type { provider: string; sources: ChannelGroundingSource[]; context: string } = { provider: string; sources: ChannelGroundingSource[]; context: string };
+
 
 function decodeSearchHtml(value: string): string {
   return value.replace(/<[^>]*>/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"')
