@@ -1096,6 +1096,7 @@ export default function App() {
         timeout: 140_000
       });
 
+      if (typeof data?.conversationId === 'string') setChatConversationId(data.conversationId);
       if (invokeError && await recoverSavedChatReply(cleanMessage, requestStartedAt)) return;
       if (invokeError || !data?.reply || data?.ok === false) {
         const failure = await responseErrorDetails(invokeError, data as Record<string, unknown> | null);
@@ -1211,19 +1212,24 @@ export default function App() {
       for (let index = rows.length - 1; index >= 0; index -= 1) {
         const row = rows[index];
         if (row.role === 'user' && String(row.content ?? '').trim() === message
-          && new Date(row.created_at).getTime() >= requestStartedAt - 10_000) {
+          && (candidate.id === chatConversationId || new Date(row.created_at).getTime() >= requestStartedAt - 10_000)) {
           matchingUserIndex = index;
           break;
         }
       }
-      const savedReply = matchingUserIndex >= 0 ? rows[matchingUserIndex + 1] : null;
-      if (!savedReply || savedReply.role !== 'assistant') continue;
-
+      if (matchingUserIndex < 0) continue;
+      const savedReply = rows[matchingUserIndex + 1];
       setChatConversationId(candidate.id);
       setChatMessages(rows.map((row: any) => ({
         role: row.role as 'user' | 'assistant',
         content: String(row.content ?? '')
       })));
+      // Keep a pending user turn attached to this conversation even when the provider
+      // failed before an assistant reply was saved. The retry will reuse this ID.
+      if (!savedReply || savedReply.role !== 'assistant') {
+        void loadChatHistory(chatAgent, testChannelId);
+        return false;
+      }
       const metadata = savedReply.metadata && typeof savedReply.metadata === 'object' ? savedReply.metadata as Record<string, unknown> : {};
       setChatSources(Array.isArray(metadata.sources) ? metadata.sources as GroundingSource[] : []);
       setChatSearchQueries(Array.isArray(metadata.grounded_search_queries) ? metadata.grounded_search_queries.map(String) : []);
