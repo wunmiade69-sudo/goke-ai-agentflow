@@ -1095,7 +1095,9 @@ export default function App() {
       }
 
       setChatMessages((items) => [...items, { role: 'assistant', content: data.reply as string }]);
-      setChatProviderNotice(data.provider === 'openrouter' ? 'Your primary provider was temporarily unavailable. AgentFlow replied using its free backup model.' : '');
+      setChatProviderNotice(data.provider === 'openrouter'
+        ? 'Your primary provider was temporarily unavailable. AgentFlow replied using its free backup model.'
+        : typeof data.searchProvider === 'string' ? 'Live web results retrieved using ' + pretty(data.searchProvider) + '.' : '');
       setChatSources((data.sources ?? []) as GroundingSource[]);
       setChatSearchQueries((data.searchQueries ?? []) as string[]);
       setChatSearchSuggestionHtml(typeof data.searchSuggestionHtml === 'string' ? data.searchSuggestionHtml : '');
