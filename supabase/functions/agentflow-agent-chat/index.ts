@@ -296,7 +296,7 @@ function parseToolArguments(value: unknown): Record<string, unknown> {
 
 async function callOpenAI(key: string, model: string, system: string, message: string, tools: ToolDefinition[], history: ConversationTurn[], maxOutputTokens: number): Promise<ProviderResult> {
   const response = await fetch('https://api.openai.com/v1/chat/completions', {
-    method: 'POST', signal: AbortSignal.timeout(18000),
+    method: 'POST', signal: AbortSignal.timeout(24000),
     headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
     body: JSON.stringify({
       model, messages: [{ role: 'system', content: system }, ...history, { role: 'user', content: message }],
@@ -319,7 +319,7 @@ async function callOpenAI(key: string, model: string, system: string, message: s
 
 async function callAnthropic(key: string, model: string, system: string, message: string, tools: ToolDefinition[], history: ConversationTurn[], maxOutputTokens: number): Promise<ProviderResult> {
   const response = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST', signal: AbortSignal.timeout(18000),
+    method: 'POST', signal: AbortSignal.timeout(24000),
     headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'Content-Type': 'application/json' },
     body: JSON.stringify({
       model, max_tokens: maxOutputTokens, system, messages: [...history, { role: 'user', content: message }],
@@ -340,7 +340,7 @@ async function callAnthropic(key: string, model: string, system: string, message
 
 async function callOpenRouterFree(key: string, system: string, message: string, history: ConversationTurn[], maxOutputTokens: number): Promise<ProviderResult> {
   const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-    method: 'POST', signal: AbortSignal.timeout(18000),
+    method: 'POST', signal: AbortSignal.timeout(24000),
     headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', 'HTTP-Referer': 'https://goke-ai-agentflow.vercel.app', 'X-Title': 'Goke AI AgentFlow' },
     body: JSON.stringify({ model: 'openrouter/free', messages: [{ role: 'system', content: system }, ...history, { role: 'user', content: message }], temperature: 0.35, max_tokens: maxOutputTokens })
   });
@@ -358,7 +358,7 @@ async function callOpenRouterFree(key: string, system: string, message: string, 
 async function callGoogle(key: string, model: string, system: string, message: string, tools: ToolDefinition[], history: ConversationTurn[], maxOutputTokens: number): Promise<ProviderResult> {
   const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent';
   const response = await fetch(url, {
-    method: 'POST', signal: AbortSignal.timeout(18000), headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+    method: 'POST', signal: AbortSignal.timeout(24000), headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: system }] },
       contents: [...history.map((turn) => ({ role: turn.role === 'assistant' ? 'model' : 'user', parts: [{ text: turn.content }] })), { role: 'user', parts: [{ text: message }] }],
@@ -1475,10 +1475,10 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
       const eventMetadata = finalizedUsageEvent.metadata && typeof finalizedUsageEvent.metadata === 'object'
         ? finalizedUsageEvent.metadata as Record<string, unknown> : {};
       const { error: metricWriteError } = await admin.from('usage_events').update({
-        provider: activeProvider,
-        model_name: activeModel,
         metadata: {
           ...eventMetadata,
+          provider: activeProvider,
+          model: activeModel,
           provider_call_count: providerCallCount,
           continuation_call_count: Math.max(0, providerCallCount - 1),
           used_free_fallback: activeProvider === 'openrouter'
