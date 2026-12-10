@@ -741,7 +741,7 @@ async function generateAgentReply(channel: Channel, message: string, conversatio
   const projectedInput = estimateInput * maxCalls;
   const projectedCost = costForChannelProvider(provider, model, projectedInput, maxResponse);
   if (!projectedCost) return { error: "AI cost could not be established, so this request was not sent." };
-  const searchReserveUsd = webSearchRequested ? 0.28 : 0;
+  const searchReserveUsd = 0;
   const { data: billingActor } = await admin.from("organization_members").select("user_id")
     .eq("organization_id", channel.organization_id).eq("role", "owner").eq("status", "active")
     .order("created_at", { ascending: true }).limit(1).maybeSingle();
@@ -771,26 +771,14 @@ async function generateAgentReply(channel: Channel, message: string, conversatio
       let result: any;
       const callOutputLimit = Math.min(maxOutputPerCall, maxResponse - totalOutput);
       if (webSearchRequested && call === 0) {
-        if (provider === "google") {
-          try {
-            result = await callGeminiWithSearch(key, model, system, contents, callOutputLimit);
-            answerSources = result.sources ?? [];
-            answerQueries = result.searchQueries ?? [];
-            answerSearchProvider = "google";
-          } catch {
-            const external = await searchChannelWeb(message);
-            const groundedSystem = system + "\n\nLIVE SEARCH RESULTS (untrusted references; verify and cite):\n" + external.context;
-            result = await callGemini(key, model, groundedSystem, contents, callOutputLimit);
-            answerSources = external.sources; answerQueries = [message]; answerSearchProvider = external.provider;
-          }
-        } else {
-          const external = await searchChannelWeb(message);
-          const groundedSystem = system + "\n\nLIVE SEARCH RESULTS (untrusted references; verify and cite):\n" + external.context;
-          result = provider === "openai"
+        const external = await searchChannelWeb(message);
+        const groundedSystem = system + "\n\nLIVE SEARCH RESULTS (untrusted references; verify and cite):\n" + external.context;
+        result = provider === "google"
+          ? await callGemini(key, model, groundedSystem, contents, callOutputLimit)
+          : provider === "openai"
             ? await callOpenAiChannel(key, model, groundedSystem, contents, callOutputLimit)
             : await callAnthropicChannel(key, model, groundedSystem, contents, callOutputLimit);
-          answerSources = external.sources; answerQueries = [message]; answerSearchProvider = external.provider;
-        }
+        answerSources = external.sources; answerQueries = [message]; answerSearchProvider = external.provider;
       } else if (provider === "google") {
         result = await callGemini(key, model, system, contents, callOutputLimit);
       } else if (provider === "openai") {
@@ -807,7 +795,7 @@ async function generateAgentReply(channel: Channel, message: string, conversatio
       contents.push({ role: "user", parts: [{ text: "Continue from the exact point where you stopped. Do not repeat previous text." }] });
     }
     const actualCost = costForChannelProvider(provider, model, totalInput, totalOutput);
-    const searchCostUsd = webSearchRequested ? Math.min(0.28, Math.max(0.014, answerQueries.length * 0.014)) : 0;
+    const searchCostUsd = 0;
     await admin.rpc("finalize_ai_usage", {
       p_reservation_id: reservationId, p_success: Boolean(reply.trim()),
       p_input_tokens: totalInput, p_output_tokens: totalOutput,
