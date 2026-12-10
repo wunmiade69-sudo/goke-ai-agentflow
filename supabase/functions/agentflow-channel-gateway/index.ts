@@ -893,7 +893,13 @@ async function handleIncoming(input: {
   const delivery = await deliverReply(channel, creds, input.target, generated.reply);
   await admin.from("messages").update({
     delivery_status: delivery.status,
-    metadata: { source_channel_id: channel.id, provider_message_id: delivery.providerMessageId ?? null }
+    metadata: {
+      source_channel_id: channel.id,
+      provider_message_id: delivery.providerMessageId ?? null,
+      ...(generated.sources?.length ? { sources: generated.sources } : {}),
+      ...(generated.searchQueries?.length ? { grounded_search_queries: generated.searchQueries } : {}),
+      ...(generated.searchProvider ? { search_provider: generated.searchProvider } : {})
+    }
   }).eq("id", outbound.id);
   await admin.from("conversations").update({ last_message_at: new Date().toISOString() }).eq("id", conversationId);
   return { ok: delivery.status === "sent", error: delivery.status === "failed" ? "Reply was generated but delivery failed." : undefined };
