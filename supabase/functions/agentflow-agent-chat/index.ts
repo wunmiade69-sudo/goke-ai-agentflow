@@ -1216,6 +1216,9 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
   let activeProvider = provider;
   let activeModel = effectiveModelName;
   let activeProviderKey = providerKey;
+  // Do not send business-changing or record-lookup requests to a text-only fallback.
+  // For ordinary conversation, a transient primary-provider failure may safely fall back.
+  const businessActionRequested = /\\b(search|find|look up|lookup|create|add|update|change|delete|remove|book|cancel|send|email|message|schedule|approve|reject|customer record|crm|database|follow.?up task)\\b/i.test(message);
   try {
     while (providerCallCount < maxProviderCallsPerResponse && result.outputTokens < maxOutputTokensPerResponse) {
       const currentInputEstimate = new TextEncoder().encode([
@@ -1260,9 +1263,13 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
       } catch (continuationError) {
         const fallbackKey = Deno.env.get('OPENROUTER_API_KEY');
         const primaryAuthFailure = continuationError instanceof ProviderHttpError && [401, 403].includes(continuationError.httpStatus);
-        if (providerCallCount === 0 && activeProvider !== 'openrouter' && fallbackKey && !webBrowsingRequested && availableTools.length === 0 && !primaryAuthFailure) {
+        const transientProviderFailure = continuationError instanceof TypeError
+          || (continuationError instanceof Error && (continuationError.name === 'TimeoutError' || continuationError.name === 'AbortError'))
+          || (continuationError instanceof ProviderHttpError && (continuationError.httpStatus === 429 || continuationError.httpStatus >= 500));
+        if (providerCallCount === 0 && activeProvider !== 'openrouter' && fallbackKey && !webBrowsingRequested && !businessActionRequested && transientProviderFailure && !primaryAuthFailure) {
           try {
-            callResult = await callOpenRouterFree(fallbackKey, systemPrompt, message, conversationHistory, callOutputLimit);
+            const fallbackSystem = systemPrompt + '\\n\\nTEMPORARY TEXT-ONLY FALLBACK: Answer general informational and conversational questions normally. Business record lookup, customer changes, follow-up creation, messaging, bookings and other external actions are unavailable in this fallback. Never claim to have performed them; explain that the primary agent service is temporarily recovering and invite the user to retry those actions.';
+            callResult = await callOpenRouterFree(fallbackKey, fallbackSystem, message, conversationHistory, callOutputLimit);
             activeProvider = 'openrouter';
             activeModel = callResult.model ?? 'openrouter/free';
             activeProviderKey = fallbackKey;
