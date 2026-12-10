@@ -65,7 +65,7 @@ const getAgentBrowsingMode = (agent: Agent): WebBrowsingMode => {
   return mode === 'when_requested' || mode === 'automatic' ? mode : 'off';
 };
 const isExplicitWebSearchRequest = (message: string): boolean =>
-  /\b(?:search\s+(?:(?:the\s+)?(?:web|internet|online|google)|on\s+google)|browse\s+(?:(?:the\s+)?(?:web|internet|online))|look\s+(?:it\s+up\s+)?online|find\s+online|research\s+online|check\s+online|on\s+the\s+internet|on\s+the\s+web|find\s+sources|with\s+sources|cite\s+sources|latest|newest|up[- ]to[- ]date|current|right\s+now|today|this\s+week|this\s+month|recent\s+news|news\s+today|breaking\s+news|2026\s+updates)\b/i.test(message);
+  /\\b(?:search\\s+(?:(?:the\\s+)?(?:web|internet|online|google)|on\\s+google)|browse\\s+(?:(?:the\\s+)?(?:web|internet|online))|look\\s+(?:it\\s+up\\s+)?online|find\\s+online|research\\s+online|check\\s+online|on\\s+the\\s+internet|on\\s+the\\s+web|find\\s+sources|with\\s+sources|cite\\s+sources|latest|newest|up[- ]to[- ]date|current|right\\s+now|today|this\\s+week|this\\s+month|recent\\s+news|news\\s+today|breaking\\s+news|economic\\s+update|economic\\s+news|market\\s+update|financial\\s+update|business\\s+update|world\\s+update|political\\s+update)\\b|\\b(?:economic|economy|financial|finance|market|business|political|policy|technology|tech|crypto|stock|exchange\\s+rate|inflation|interest\\s+rate|oil|energy)\\s+(?:updates?|news|developments?|reports?|outlook|prices?|rates?)\\b|\\b(?:updates?|news|developments?)\\s+(?:on|about|in)\\s+(?:the\\s+)?(?:economy|markets?|business|finance|technology|politics|world|oil|energy|inflation|stocks?|crypto)\\b/i.test(message);
 type ProviderKey = 'openai' | 'anthropic' | 'google';
 type ProviderStatusState = 'connected' | 'not_configured' | 'invalid_key' | 'access_denied' | 'rate_limited' | 'unavailable' | 'needs_attention';
 type ProviderStatus = { state: ProviderStatusState; message: string; checkedAt: string; httpStatus?: number; models?: string[] };
@@ -298,6 +298,9 @@ export default function App() {
   const [channelDraft, setChannelDraft] = useState({ channelId: '', channelType: 'website' as AgentflowChannel, displayName: '', agentId: '', allowedOrigins: '', botToken: '', accessToken: '', appSecret: '', phoneNumberId: '', wabaId: '' });
   const [channelSaving, setChannelSaving] = useState(false);
   const [channelNotice, setChannelNotice] = useState('');
+  const [channelSetupResult, setChannelSetupResult] = useState<{ channelType: AgentflowChannel; setup: Record<string, unknown> } | null>(null);
+  const [channelHealth, setChannelHealth] = useState<Record<string, { status: string; message: string; checkedAt: string; details?: Record<string, unknown> }>>({});
+
   const [inboxChannelFilter, setInboxChannelFilter] = useState('all');
   const [inboxAgentFilter, setInboxAgentFilter] = useState('all');
   const [testChannelId, setTestChannelId] = useState('');
@@ -892,7 +895,13 @@ export default function App() {
             }
           : {})
       });
-      setChannelNotice('Provider response: ' + JSON.stringify(result.setup ?? { status: result.channel.status }, null, 2));
+      setChannelSetupResult({ channelType: channelDraft.channelType, setup: result.setup ?? {} });
+      setChannelNotice(channelDraft.channelType === 'telegram'
+        ? 'Telegram bot token verified and webhook registered. Use Check connection to confirm provider health.'
+        : channelDraft.channelType === 'website'
+          ? 'Website chat widget is ready. Copy the embed code and add it to your website.'
+          : 'WhatsApp credentials accepted. Complete Meta webhook verification using the callback URL and verify token below.');
+
       await loadBusinessAccount();
     } catch (err) {
       setChannelNotice(err instanceof Error ? err.message : 'The channel could not be configured.');
@@ -937,6 +946,29 @@ export default function App() {
       await loadBusinessAccount();
     } catch (err) {
       setChannelNotice(err instanceof Error ? err.message : 'The channel could not be disconnected.');
+    } finally {
+      setChannelSaving(false);
+    }
+  }
+
+  async function checkChannelStatus(channel: Channel, repairWebhook = false) {
+    if (!org || (role !== 'owner' && role !== 'admin')) return;
+    setChannelSaving(true);
+    setChannelNotice('');
+    try {
+      const result = await gatewayClient().checkChannel(channel.id, repairWebhook);
+      setChannelHealth((current) => ({ ...current, [channel.id]: {
+        status: result.status, message: result.message, checkedAt: new Date().toISOString(),
+        details: result.details ?? {}
+      }}));
+      setChannelNotice(result.message);
+      await loadBusinessAccount();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'The provider connection could not be checked.';
+      setChannelHealth((current) => ({ ...current, [channel.id]: {
+        status: 'needs_attention', message, checkedAt: new Date().toISOString()
+      }}));
+      setChannelNotice(message);
     } finally {
       setChannelSaving(false);
     }
@@ -1041,13 +1073,6 @@ export default function App() {
         setChatDraft(cleanMessage);
         return;
       }
-      if (searchRequested && chatAgent.model_provider !== 'google') {
-        setChatFailureCode('web_browsing_requires_google');
-        setChatError('This agent needs the Google AI (Gemini) provider to search the web. Change its AI provider or turn web search off.');
-        setChatDraft(cleanMessage);
-        return;
-      }
-
       const { data, error: invokeError } = await supabase.functions.invoke('agentflow-agent-chat', {
         body: {
           organizationId: org.id,
