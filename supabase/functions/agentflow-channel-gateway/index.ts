@@ -504,9 +504,9 @@ function decodeSearchHtml(value: string): string {
 
 function validSearchUrl(raw: string): string | null {
   try {
-    const url = new URL(raw);
+    const url = new URL(raw, "https://html.duckduckgo.com");
     if (url.protocol !== "https:" && url.protocol !== "http:") return null;
-    if (url.hostname.includes("duckduckgo.com") && url.pathname.includes("redirect")) {
+    if (url.hostname.endsWith("duckduckgo.com")) {
       const target = url.searchParams.get("uddg");
       if (target) return validSearchUrl(target);
     }
