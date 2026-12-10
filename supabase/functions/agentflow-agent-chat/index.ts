@@ -1212,6 +1212,7 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
           .filter((item, index, all) => all.findIndex((other) => other.url === item.url) === index).slice(0, 12);
       }
       if (callResult.searchQueries?.length) result.searchQueries = callResult.searchQueries;
+      if (callResult.searchProvider) result.searchProvider = callResult.searchProvider;
       if (callResult.searchSuggestionHtml) result.searchSuggestionHtml = callResult.searchSuggestionHtml;
       if (callResult.reply) accumulatedReply += (accumulatedReply ? '\\n\\n' : '') + callResult.reply;
       result.toolCalls = providerCallCount === 1 ? (callResult.toolCalls ?? []) : [];
@@ -1444,6 +1445,7 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
     inputTokens: result.inputTokens, outputTokens: result.outputTokens, providerCalls: providerCallCount,
     pendingApprovals: pendingActionSummaries.length, sources: result.sources ?? [],
     searchQueries: result.searchQueries ?? [], searchSuggestionHtml: result.searchSuggestionHtml ?? null,
+    searchProvider: result.searchProvider ?? null,
     groundedSearchCostUsd
   });
 });
