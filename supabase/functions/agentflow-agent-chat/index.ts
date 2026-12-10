@@ -513,14 +513,14 @@ function resolveWebBrowsingMode(settings: Record<string, unknown>): 'off' | 'whe
 }
 
 function isExplicitWebBrowsingRequest(message: string): boolean {
-  return /\\b(?:search\\s+(?:(?:the\\s+)?(?:web|internet|online|google)|on\\s+google)|browse\\s+(?:(?:the\\s+)?(?:web|internet|online))|look\\s+(?:it\\s+up\\s+)?online|find\\s+online|research\\s+online|check\\s+online|on\\s+the\\s+internet|on\\s+the\\s+web|find\\s+sources|with\\s+sources|cite\\s+sources|latest|newest|up[- ]to[- ]date|current|right\\s+now|today|this\\s+week|this\\s+month|recent\\s+news|news\\s+today|breaking\\s+news|economic\\s+update|economic\\s+news|market\\s+update|financial\\s+update|business\\s+update|world\\s+update|political\\s+update)\\b|\\b(?:economic|economy|financial|finance|market|business|political|policy|technology|tech|crypto|stock|exchange\\s+rate|inflation|interest\\s+rate|oil|energy)\\s+(?:updates?|news|developments?|reports?|outlook|prices?|rates?)\\b|\\b(?:updates?|news|developments?)\\s+(?:on|about|in)\\s+(?:the\\s+)?(?:economy|markets?|business|finance|technology|politics|world|oil|energy|inflation|stocks?|crypto)\\b/i.test(message);
+  return /\b(?:search\s+(?:(?:the\s+)?(?:web|internet|online|google)|on\s+google)|browse\s+(?:(?:the\s+)?(?:web|internet|online))|look\s+(?:it\s+up\s+)?online|find\s+online|research\s+online|check\s+online|on\s+the\s+internet|on\s+the\s+web|find\s+sources|with\s+sources|cite\s+sources|latest|newest|up[- ]to[- ]date|current|right\s+now|today|this\s+week|this\s+month|recent\s+news|news\s+today|breaking\s+news|economic\s+update|economic\s+news|market\s+update|financial\s+update|business\s+update|world\s+update|political\s+update)\b|\b(?:economic|economy|financial|finance|market|business|political|policy|technology|tech|crypto|stock|exchange\s+rate|inflation|interest\s+rate|oil|energy)\s+(?:updates?|news|developments?|reports?|outlook|prices?|rates?)\b|\b(?:updates?|news|developments?)\s+(?:on|about|in)\s+(?:the\s+)?(?:economy|markets?|business|finance|technology|politics|world|oil|energy|inflation|stocks?|crypto)\b/i.test(message);
 }
 
 function shouldUseWebBrowsing(mode: 'off' | 'when_requested' | 'automatic', message: string): boolean {
   if (mode === 'off') return false;
   if (isExplicitWebBrowsingRequest(message)) return true;
   if (mode !== 'automatic') return false;
-  return /\\b(?:current\\s+(?:price|rate|president|ceo|law|regulation|version|status)|price|pricing|exchange\\s+rate|weather|opening\\s+hours|availability|schedule|election|news|release\\s+notes|software\\s+version|recent\\s+developments|latest\\s+update|economic|economy|financial|finance|market|business|policy|inflation|interest\\s+rate|oil|energy|technology)\\b/i.test(message);
+  return /\b(?:current\s+(?:price|rate|president|ceo|law|regulation|version|status)|price|pricing|exchange\s+rate|weather|opening\s+hours|availability|schedule|election|news|release\s+notes|software\s+version|recent\s+developments|latest\s+update|economic|economy|financial|finance|market|business|policy|inflation|interest\s+rate|oil|energy|technology)\b/i.test(message);
 }
 
 function providerOutputWasTruncated(provider: string, finishReason: string): boolean {
