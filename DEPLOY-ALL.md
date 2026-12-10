@@ -46,7 +46,7 @@ The production registry shows 22 applied migrations, but the repository contains
 - Growth: Google Gemini and OpenAI GPT.
 - Business: Google Gemini, OpenAI GPT and Anthropic Claude.
 - The Edge Function enforces provider access from the active subscription; hiding a provider in the UI alone is not the security boundary.
-- Optional OpenRouter free fallback requires \`OPENROUTER_API_KEY\`. OpenRouter's free models are rate-limited and availability changes. The free fallback is deliberately disabled for web-search requests and agents with enabled business tools so it cannot bypass search permissions, action approvals or tool behaviour.
+- Optional OpenRouter free fallback requires \`OPENROUTER_API_KEY\`. When used, the request text and retained conversation context are sent to OpenRouter and the selected upstream model; enable this only if that data-sharing path is acceptable under your privacy terms. OpenRouter's free models are rate-limited and availability changes. The free fallback is deliberately disabled for web-search requests and agents with enabled business tools so it cannot bypass search permissions, action approvals or tool behaviour.
 
 ## 5. Provider/channel setup
 
