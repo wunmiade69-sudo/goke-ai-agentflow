@@ -653,7 +653,7 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
       billingPeriodEnd: nextMonth.toISOString(),
       planCode: activeSubscription.plan_code,
       subscriptionStatus: activeSubscription.status,
-      trialCreditUsd: activeSubscription.status === 'trial' ? Number(activeSubscription.trial_credit_usd ?? 3) : null,
+      trialCreditUsd: activeSubscription.status === 'trial' ? Number(activeSubscription.trial_credit_usd ?? 2) : null,
       trialStartedAt: activeSubscription.trial_started_at ?? null,
       trialExpiresAt: activeSubscription.trial_expires_at ?? activeSubscription.current_period_end ?? null,
       requestCount,
@@ -815,7 +815,7 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
     : subscriptionStatus === 'active' && periodIsFuture;
   if (!planIsActive) return json({
     error: subscriptionStatus === 'trial'
-      ? 'Your $3 free trial has ended. Choose a paid plan in Plan & billing to continue.'
+      ? 'Your $2 free trial has ended. Choose a paid plan in Plan & billing to continue.'
       : 'Your plan needs attention before your AI agents can continue. Open Plan & billing to renew or update your payment.'
   }, 402);
   const { data: tierLimits, error: tierLimitsError } = await ctx.supabaseAdmin
@@ -842,6 +842,15 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
     .eq('organization_id', organizationId).eq('id', agentId).maybeSingle();
   if (agentError || !agent) return json({ error: 'Agent not found in this business account.' }, 404);
   if (agent.status !== 'active') return json({ error: 'Activate this agent before testing it.' }, 409);
+  const planProviderAccess: Record<string, string[]> = {
+    starter: ['google'],
+    growth: ['google', 'openai'],
+    business: ['google', 'openai', 'anthropic']
+  };
+  const allowedProviders = planProviderAccess[String(subscription.plan_code ?? 'starter')] ?? planProviderAccess.starter;
+  if (!allowedProviders.includes(String(agent.model_provider))) {
+    return json({ error: 'This AI provider is not included in your current plan. Upgrade your subscription to unlock it.', code: 'plan_provider_locked', requiredPlan: agent.model_provider === 'anthropic' ? 'business' : 'growth' }, 403);
+  }
   let requestChannelType = 'app';
   if (channelId) {
     if (!validUuid(channelId)) return json({ error: 'Invalid channel reference.' }, 400);
