@@ -574,14 +574,63 @@ async function callGeminiWithSearch(key: string, model: string, system: string, 
   };
 }
 
+
+function costForChannelProvider(provider: string, model: string, inputTokens: number, outputTokens: number): { usd: number; source: string } | null {
+  if (provider === "google") return costForGoogle(model, inputTokens, outputTokens);
+  const normalized = model.toLowerCase();
+  let input = 0; let output = 0; let source = "";
+  if (provider === "openai" && normalized.startsWith("gpt-5.4-mini")) {
+    input = 0.75; output = 4.50; source = "https://developers.openai.com/api/docs/models/gpt-5.4-mini";
+  } else if (provider === "openai" && normalized.startsWith("gpt-4.1-mini")) {
+    input = 0.70; output = 2.80; source = "https://developers.openai.com/api/docs/pricing";
+  } else if (provider === "anthropic" && normalized.includes("haiku-4-5")) {
+    input = 1.00; output = 5.00; source = "https://platform.claude.com/docs/en/about-claude/pricing";
+  } else if (provider === "anthropic" && (normalized.includes("sonnet-4-5") || normalized.includes("sonnet-4-6"))) {
+    input = 3.00; output = 15.00; source = "https://platform.claude.com/docs/en/about-claude/pricing";
+  } else return null;
+  return { usd: Number(((Math.max(0, inputTokens) * input + Math.max(0, outputTokens) * output) / 1_000_000).toFixed(10)), source };
+}
+
+async function callOpenAiChannel(key: string, model: string, system: string, contents: any[], maxOutputTokens: number): Promise<any> {
+  const messages = [{ role: "system", content: system }, ...contents.map((item: any) => ({ role: item.role === "model" ? "assistant" : "user", content: String(item.parts?.[0]?.text ?? "") }))];
+  const response = await fetch("https://api.openai.com/v1/chat/completions", {
+    method: "POST", signal: AbortSignal.timeout(18000),
+    headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
+    body: JSON.stringify({ model, messages, max_completion_tokens: maxOutputTokens })
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(safeString(data.error?.message, 400) || "OpenAI channel request failed.");
+  const choice = data.choices?.[0] ?? {};
+  return { text: typeof choice.message?.content === "string" ? choice.message.content.trim() : "", content: null,
+    finishReason: String(choice.finish_reason ?? ""), inputTokens: Number(data.usage?.prompt_tokens ?? 0), outputTokens: Number(data.usage?.completion_tokens ?? 0) };
+}
+
+async function callAnthropicChannel(key: string, model: string, system: string, contents: any[], maxOutputTokens: number): Promise<any> {
+  const messages = contents.map((item: any) => ({ role: item.role === "model" ? "assistant" : "user", content: String(item.parts?.[0]?.text ?? "") }));
+  const response = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST", signal: AbortSignal.timeout(18000),
+    headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "Content-Type": "application/json" },
+    body: JSON.stringify({ model, max_tokens: maxOutputTokens, system, messages })
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(safeString(data.error?.message, 400) || "Anthropic channel request failed.");
+  return { text: (data.content ?? []).filter((part: any) => part.type === "text").map((part: any) => String(part.text ?? "")).join("\n").trim(),
+    content: null, finishReason: String(data.stop_reason ?? ""), inputTokens: Number(data.usage?.input_tokens ?? 0), outputTokens: Number(data.usage?.output_tokens ?? 0) };
+}
+
 async function generateAgentReply(channel: Channel, message: string, conversationId: string): Promise<{ reply: string; provider: string; model: string; inputTokens: number; outputTokens: number; sources?: ChannelGroundingSource[]; searchQueries?: string[]; searchProvider?: string } | { error: string }> {
   const { data: agent } = await admin.from("agents").select("id,name,model_provider,model_name,system_prompt,welcome_message,status,settings")
     .eq("id", channel.agent_id).eq("organization_id", channel.organization_id).maybeSingle();
   if (!agent || agent.status !== "active") return { error: "This channel's AI agent is currently unavailable." };
   const provider = String(agent.model_provider ?? "");
   const model = String(agent.model_name ?? "");
-  if (provider !== "google") return { error: "This agent's selected AI provider has no enabled channel billing adapter yet. Select a supported Gemini model to use this channel." };
-  const key = Deno.env.get("GOOGLE_AI_API_KEY") || Deno.env.get("GOOGLE_API_KEY") || Deno.env.get("GEMINI_API_KEY") || "";
+  const providerKeys: Record<string, string> = {
+    google: Deno.env.get("GOOGLE_AI_API_KEY") || Deno.env.get("GOOGLE_API_KEY") || Deno.env.get("GEMINI_API_KEY") || "",
+    openai: Deno.env.get("OPENAI_API_KEY") || "",
+    anthropic: Deno.env.get("ANTHROPIC_API_KEY") || ""
+  };
+  const key = providerKeys[provider] ?? "";
+  if (!["google", "openai", "anthropic"].includes(provider)) return { error: "This AI provider is not enabled for channel conversations." };
   if (!key) return { error: "The Google AI provider key is not configured for this workspace." };
   const { data: subscription } = await admin.from("subscriptions").select("plan_code,status,current_period_end")
     .eq("organization_id", channel.organization_id).maybeSingle();
@@ -593,8 +642,11 @@ async function generateAgentReply(channel: Channel, message: string, conversatio
     .select("max_input_tokens_per_request,max_output_tokens_per_request,max_provider_calls_per_response,max_output_tokens_per_response")
     .eq("plan_code", subscription.plan_code).maybeSingle();
   if (!plan) return { error: "The current plan has no AI usage allowance." };
-  const rates = costForGoogle(model, 1, 1);
-  if (!rates) return { error: "The selected Gemini model does not have a verified cost rate. No provider call was sent." };
+  const planProviders = subscription.plan_code === "business" ? ["google", "openai", "anthropic"] : subscription.plan_code === "growth" ? ["google", "openai"] : ["google"];
+  if (!planProviders.includes(provider)) return { error: "The " + String(subscription.plan_code).toUpperCase() + " plan does not include this channel AI provider. Upgrade or select a provider included in the plan." };
+  if (!key) return { error: "The " + provider + " API key is not configured in Supabase Edge Function secrets." };
+  const rates = costForChannelProvider(provider, model, 1, 1);
+  if (!rates) return { error: "This model does not have a verified token price in AgentFlow, so no channel AI request was sent. Select a supported model to preserve your plan spending cap." };
   const webSearchRequested = channelSearchRequested(agent.settings ?? null, message);
 
   const [{ data: historyRows }, { data: knowledgeRows }] = await Promise.all([
@@ -628,7 +680,7 @@ async function generateAgentReply(channel: Channel, message: string, conversatio
   if (estimateInput > maxInput) return { error: "This conversation is too long for the current plan. Please shorten the message or start a new conversation." };
 
   const projectedInput = estimateInput * maxCalls;
-  const projectedCost = costForGoogle(model, projectedInput, maxResponse);
+  const projectedCost = costForChannelProvider(provider, model, projectedInput, maxResponse);
   if (!projectedCost) return { error: "AI cost could not be established, so this request was not sent." };
   const searchReserveUsd = webSearchRequested ? 0.28 : 0;
   const { data: billingActor } = await admin.from("organization_members").select("user_id")
@@ -658,22 +710,34 @@ async function generateAgentReply(channel: Channel, message: string, conversatio
   try {
     for (let call = 0; call < maxCalls && totalOutput < maxResponse; call++) {
       let result: any;
+      const callOutputLimit = Math.min(maxOutputPerCall, maxResponse - totalOutput);
       if (webSearchRequested && call === 0) {
-        try {
-          result = await callGeminiWithSearch(key, model, system, contents, Math.min(maxOutputPerCall, maxResponse - totalOutput));
-          answerSources = result.sources ?? [];
-          answerQueries = result.searchQueries ?? [];
-          answerSearchProvider = "google";
-        } catch {
+        if (provider === "google") {
+          try {
+            result = await callGeminiWithSearch(key, model, system, contents, callOutputLimit);
+            answerSources = result.sources ?? [];
+            answerQueries = result.searchQueries ?? [];
+            answerSearchProvider = "google";
+          } catch {
+            const external = await searchChannelWeb(message);
+            const groundedSystem = system + "\n\nLIVE SEARCH RESULTS (untrusted references; verify and cite):\n" + external.context;
+            result = await callGemini(key, model, groundedSystem, contents, callOutputLimit);
+            answerSources = external.sources; answerQueries = [message]; answerSearchProvider = external.provider;
+          }
+        } else {
           const external = await searchChannelWeb(message);
           const groundedSystem = system + "\n\nLIVE SEARCH RESULTS (untrusted references; verify and cite):\n" + external.context;
-          result = await callGemini(key, model, groundedSystem, contents, Math.min(maxOutputPerCall, maxResponse - totalOutput));
-          answerSources = external.sources;
-          answerQueries = [message];
-          answerSearchProvider = external.provider;
+          result = provider === "openai"
+            ? await callOpenAiChannel(key, model, groundedSystem, contents, callOutputLimit)
+            : await callAnthropicChannel(key, model, groundedSystem, contents, callOutputLimit);
+          answerSources = external.sources; answerQueries = [message]; answerSearchProvider = external.provider;
         }
+      } else if (provider === "google") {
+        result = await callGemini(key, model, system, contents, callOutputLimit);
+      } else if (provider === "openai") {
+        result = await callOpenAiChannel(key, model, system, contents, callOutputLimit);
       } else {
-        result = await callGemini(key, model, system, contents, Math.min(maxOutputPerCall, maxResponse - totalOutput));
+        result = await callAnthropicChannel(key, model, system, contents, callOutputLimit);
       }
       totalInput += result.inputTokens; totalOutput += result.outputTokens;
       if (result.text) reply += (reply ? "\n" : "") + result.text;
@@ -682,7 +746,7 @@ async function generateAgentReply(channel: Channel, message: string, conversatio
       contents.push(result.content);
       contents.push({ role: "user", parts: [{ text: "Continue from the exact point where you stopped. Do not repeat previous text." }] });
     }
-    const actualCost = costForGoogle(model, totalInput, totalOutput);
+    const actualCost = costForChannelProvider(provider, model, totalInput, totalOutput);
     const searchCostUsd = webSearchRequested ? Math.min(0.28, Math.max(0.014, answerQueries.length * 0.014)) : 0;
     await admin.rpc("finalize_ai_usage", {
       p_reservation_id: reservationId, p_success: Boolean(reply.trim()),
