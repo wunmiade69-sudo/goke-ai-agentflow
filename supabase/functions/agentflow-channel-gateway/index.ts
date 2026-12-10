@@ -583,26 +583,29 @@ async function searchWikipediaFree(query: string): Promise<{ sources: ChannelGro
 async function searchChannelWeb(query: string): Promise<{ provider: string; sources: ChannelGroundingSource[]; context: string }> {
   const clean = query.trim().slice(0, 500);
   const failures: string[] = [];
-  try {
-    const result = await searchDuckDuckGoFree(clean);
-    return { provider: "DuckDuckGo", ...result };
-  } catch (error) { failures.push("DuckDuckGo: " + (error instanceof Error ? error.message : "unavailable")); }
+  let duck: { sources: ChannelGroundingSource[]; context: string } | null = null;
+  let gdelt: { sources: ChannelGroundingSource[]; context: string } | null = null;
+  try { duck = await searchDuckDuckGoFree(clean); }
+  catch (error) { failures.push("DuckDuckGo: " + (error instanceof Error ? error.message : "unavailable")); }
 
-  // GDELT is a no-key public news index. Use it for current events and economic/news queries.
-  try {
-    const result = await searchGdeltFree(clean);
-    return { provider: "GDELT (free news index)", ...result };
-  } catch (error) { failures.push("GDELT: " + (error instanceof Error ? error.message : "unavailable")); }
-
-  // Wikipedia is a free encyclopedic fallback, not a substitute for live reporting.
+  const newsQuery = /\b(economic|economy|market|business|financial|finance|inflation|politic|policy|world|oil|energy|crypto|stock|exchange rate|breaking|latest news|news update|current events)\b/i.test(clean);
+  if (newsQuery) {
+    try { gdelt = await searchGdeltFree(clean); }
+    catch (error) { failures.push("GDELT: " + (error instanceof Error ? error.message : "unavailable")); }
+  }
+  if (duck && gdelt) {
+    const merged = [...duck.sources, ...gdelt.sources].filter((item, i, all) => all.findIndex((x) => x.url === item.url) === i).slice(0, 12);
+    return { provider: "DuckDuckGo + GDELT (free)", sources: merged, context: duck.context + "\n\nCURRENT NEWS INDEX (GDELT):\n" + gdelt.context };
+  }
+  if (duck) return { provider: "DuckDuckGo (free)", ...duck };
+  if (gdelt) return { provider: "GDELT (free news index)", ...gdelt };
   try {
     const result = await searchWikipediaFree(clean);
     return { provider: "Wikipedia (free reference)", ...result };
   } catch (error) { failures.push("Wikipedia: " + (error instanceof Error ? error.message : "unavailable")); }
-
-  throw new Error("Free search sources are temporarily unavailable. " + failures.join("; ")
-    + ". No paid search provider is configured or used.");
+  throw new Error("Free search sources are temporarily unavailable. " + failures.join("; ") + ". No paid search provider is configured or used.");
 }
+
 async function callGeminiWithSearch(key: string, model: string, system: string, contents: any[], maxOutputTokens: number): Promise<any> {
   const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent", {
     method: "POST", signal: AbortSignal.timeout(25000),
