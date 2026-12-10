@@ -94,7 +94,7 @@ class ProviderHttpError extends Error {
 
 function estimateProviderCost(provider: string, model: string, inputTokens: number, outputTokens: number): { usd: number | null; source: string | null } {
   const normalized = model.toLowerCase();
-  if (provider === 'openrouter' && normalized.startsWith('openrouter/free')) return { usd: 0, source: 'https://openrouter.ai/collections/free-models/' };
+  if (provider === 'openrouter') return { usd: 0, source: 'https://openrouter.ai/collections/free-models/' };
   let inputUsdPerMillion: number | null = null;
   let outputUsdPerMillion: number | null = null;
   let sourceUrl: string | null = null;
@@ -1122,7 +1122,7 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
       if (callResult.reply) accumulatedReply += (accumulatedReply ? '\\n\\n' : '') + callResult.reply;
       result.toolCalls = providerCallCount === 1 ? (callResult.toolCalls ?? []) : [];
 
-      if (result.toolCalls.length || !providerOutputWasTruncated(provider, result.finishReason)) break;
+      if (result.toolCalls.length || !providerOutputWasTruncated(activeProvider, result.finishReason)) break;
       if (providerCallCount >= maxProviderCallsPerResponse || result.outputTokens >= maxOutputTokensPerResponse) {
         responseTruncatedByPlan = true;
         break;
