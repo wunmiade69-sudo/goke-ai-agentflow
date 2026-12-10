@@ -452,7 +452,7 @@ async function callExternalWebSearch(query: string): Promise<ExternalSearchResul
         .filter((item: any) => typeof item.url === 'string' && /^https?:\/\//i.test(item.url))
         .map((item: any) => ({ title: String(item.title ?? item.url).slice(0, 240), url: String(item.url).slice(0, 2000), domain: (() => { try { return new URL(item.url).hostname; } catch { return undefined; } })() }))
         .slice(0, 8);
-      if (sources.length) return { provider: 'tavily', sources, context: (data.results ?? []).slice(0, 6).map((item: any, index: number) => '[' + (index + 1) + '] ' + String(item.title ?? '') + '\\nURL: ' + String(item.url ?? '') + '\\n' + String(item.content ?? '').slice(0, 1800)).join('\\n\\n').slice(0, 10000) };
+      if (sources.length) return { provider: 'tavily', sources, context: (data.results ?? []).slice(0, 6).map((item: any, index: number) => '[' + (index + 1) + '] ' + String(item.title ?? '') + '\nURL: ' + String(item.url ?? '') + '\n' + String(item.content ?? '').slice(0, 1800)).join('\n\n').slice(0, 10000) };
       throw new Error('Tavily returned no usable web pages');
     } catch (error) { failures.push('Tavily: ' + (error instanceof Error ? error.message : 'unavailable')); }
   }
@@ -470,7 +470,7 @@ async function callExternalWebSearch(query: string): Promise<ExternalSearchResul
       const results = Array.isArray(data.results) ? data.results : [];
       const sources: GroundingSource[] = results.filter((item: any) => typeof item.url === 'string' && /^https?:\/\//i.test(item.url))
         .map((item: any) => ({ title: String(item.title ?? item.url).slice(0, 240), url: String(item.url).slice(0, 2000), domain: (() => { try { return new URL(item.url).hostname; } catch { return undefined; } })() })).slice(0, 8);
-      if (sources.length) return { provider: 'exa', sources, context: results.slice(0, 6).map((item: any, index: number) => '[' + (index + 1) + '] ' + String(item.title ?? '') + '\\nURL: ' + String(item.url ?? '') + '\\n' + (Array.isArray(item.highlights) ? item.highlights.join(' ') : String(item.text ?? '')).slice(0, 1800)).join('\\n\\n').slice(0, 10000) };
+      if (sources.length) return { provider: 'exa', sources, context: results.slice(0, 6).map((item: any, index: number) => '[' + (index + 1) + '] ' + String(item.title ?? '') + '\nURL: ' + String(item.url ?? '') + '\n' + (Array.isArray(item.highlights) ? item.highlights.join(' ') : String(item.text ?? '')).slice(0, 1800)).join('\n\n').slice(0, 10000) };
       throw new Error('Exa returned no usable web pages');
     } catch (error) { failures.push('Exa: ' + (error instanceof Error ? error.message : 'unavailable')); }
   }
@@ -485,7 +485,7 @@ async function callExternalWebSearch(query: string): Promise<ExternalSearchResul
       const results = Array.isArray(data.web?.results) ? data.web.results : [];
       const sources: GroundingSource[] = results.filter((item: any) => typeof item.url === 'string' && /^https?:\/\//i.test(item.url))
         .map((item: any) => ({ title: String(item.title ?? item.url).slice(0, 240), url: String(item.url).slice(0, 2000), domain: String(item.meta_url?.hostname ?? '') || undefined })).slice(0, 8);
-      if (sources.length) return { provider: 'brave', sources, context: results.slice(0, 6).map((item: any, index: number) => '[' + (index + 1) + '] ' + String(item.title ?? '') + '\\nURL: ' + String(item.url ?? '') + '\\n' + String(item.description ?? '').slice(0, 1800)).join('\\n\\n').slice(0, 10000) };
+      if (sources.length) return { provider: 'brave', sources, context: results.slice(0, 6).map((item: any, index: number) => '[' + (index + 1) + '] ' + String(item.title ?? '') + '\nURL: ' + String(item.url ?? '') + '\n' + String(item.description ?? '').slice(0, 1800)).join('\n\n').slice(0, 10000) };
       throw new Error('Brave returned no usable web pages');
     } catch (error) { failures.push('Brave: ' + (error instanceof Error ? error.message : 'unavailable')); }
   }
