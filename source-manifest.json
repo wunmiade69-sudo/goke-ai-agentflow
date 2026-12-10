@@ -5,9 +5,9 @@
   "source_bundle_workflow": ".github/workflows/build-source-bundle.yml",
   "github_pull_request": "https://github.com/wunmiade69-sudo/goke-ai-agentflow/pull/4",
   "frontend_preview": {
-    "deployment_url": "https://agentflow-source-fixed-jtzsc3727-paxibot.vercel.app",
-    "deployment_id": "dpl_7L6qnYv9JoPSpuz9nzhbdEmDgkDs",
-    "last_verified_commit": "4c2bdd0b72accae9084adf67f5d45124b601a18c",
+    "deployment_url": "https://agentflow-source-fixed-982kwx7w8-paxibot.vercel.app",
+    "deployment_id": "dpl_4a5zz3i4ovdHLrzjao36P1Bs3PEH",
+    "last_verified_commit": "2ded7924dcafd680743c605d69d818d24636a92f",
     "state": "READY",
     "verification_scope": "TypeScript and Vite production build only; no end-to-end provider/channel tests"
   },
@@ -64,7 +64,6 @@
     "untracked secrets",
     "production user data"
   ],
-  "source_bundle_workflow_run_id": 48462368933,
   "source_bundle_workflow_status": "success",
   "source_bundle_artifact_name": "goke-ai-agentflow-complete-source",
   "source_bundle_retention_days": 14
