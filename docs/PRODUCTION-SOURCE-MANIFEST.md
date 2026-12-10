@@ -1,27 +1,44 @@
-# Production source manifest — 9 December 2026
+# Production source and deployment manifest — 10 December 2026
 
-The following source files were retrieved from the active Supabase project. Versions and deployment fingerprints are metadata reported by Supabase at export time.
+## Frontend source
 
-| Edge Function | Active version | Supabase source fingerprint (`ezbr_sha256`) | Local file |
+- Source branch: `fix/web-browsing-intent-detection`
+- Pull request: [#4 — Improve agent chat browsing controls and error recovery](https://github.com/wunmiade69-sudo/goke-ai-agentflow/pull/4)
+- Latest checked preview deployment for the visual refresh: `dpl_4MtNiMjKVbfxJCJ8bsNgMv24ZgWK`
+- Preview status: `READY`; TypeScript/Vite build passed.
+- Production Vercel deployment remains on `main`, commit `a87b3db1862d7cbe15316e6eebae70e8db4f5a21`, deployment `dpl_61rTSd3WNwWM9g97g7g3qwiZBGyW`.
+- PR #4 is not merged; the refreshed dashboard and chat styles are preview-only.
+
+## Active Supabase Edge Functions
+
+The live Supabase function list was checked on 10 December 2026:
+
+| Function | Active version | Status | verify_jwt |
 |---|---:|---|---|
-| `agentflow-agent-chat` | 32 | `e54706fdd5f0c62cbce8ffee52fd46819524acefb03ddf6780086df5f297141f` | `supabase/functions/agentflow-agent-chat/index.ts` |
-| `agentflow-channel-gateway` | 8 | `acb3015b54602486389274378c9aa8057bebb5d9057e06b0b2415ce6b1574e2f` | `supabase/functions/agentflow-channel-gateway/index.ts` |
-| `flutterwave-billing` | 11 | `75d8fc407540803ff3ca54bd0792a1006499649df8c65bca41b9caf632e45201` | `supabase/functions/flutterwave-billing/index.ts` |
-| `flutterwave-webhook` | 8 | `3f5fd114e5444647b87c73a655f8af5f245f2757153d0f7c15e47e4d408d80cf` | `supabase/functions/flutterwave-webhook/index.ts` |
+| `agentflow-agent-chat` | 32 | ACTIVE | false |
+| `agentflow-channel-gateway` | 8 | ACTIVE | false |
+| `flutterwave-billing` | 11 | ACTIVE | false |
+| `flutterwave-webhook` | 8 | ACTIVE | false |
 
-All four functions were `ACTIVE` and had `verify_jwt=false` in the Supabase function list at export time. Do not change those settings without reviewing each function's own authentication and webhook requirements.
+The branch's `agentflow-agent-chat` file includes Google Search grounding, request-intent detection and explicit browsing permission errors. The live version 32 does not yet include that branch implementation. The branch gateway file includes the current integration/disconnection code, but the live gateway is still version 8.
 
-## Frontend provenance
+## Browsing configuration
 
-- Saved source snapshot: `Goke-AI-AgentFlow-Phase5-Usage-Allowances-and-Spending-Controls.zip`.
-- Frontend files: `src/`, `public/`, `index.html`, `package.json`, `vite.config.ts`, `tsconfig*.json`.
-- Latest Vercel deployment recorded: `dpl_4fxncy7Qj4NsRCfG8X5w841VpYek`.
-- Latest deployment Git commit: `60e9ac6f4e18800b9fbc5a3566480a27732d3cbb` (`Billing contrast patch`).
-- Exact latest frontend source could not be fetched because the private repository was not available through the connected GitHub account and the Git-based Vercel deployment did not expose a file tree through the available source-file endpoint.
+The production `Àdmin support` agent is saved with web browsing mode `off`. After the updated chat function is deliberately deployed, an owner/admin must set the mode to **When asked**. Provider keys must remain in Supabase Function Secrets, not in frontend source or `VITE_` values.
 
-## Export boundaries
+## Database migration source coverage
 
-- Supabase function source files are current active production exports.
-- Frontend source is the saved Phase 5 archive snapshot; it is not confirmed byte-for-byte current with the later production Git commit.
-- Database migration SQL source coverage is partial; see `../supabase/migrations/PRODUCTION-APPLIED-MIGRATIONS.md`.
-- No environment secrets or user data are included.
+- Production migration registry: 22 applied entries.
+- Exact SQL source files present for registry entries: 7.
+- Other 8 SQL files in the archive are historical/older or unregistered sources, not exact substitutes for the remaining 15 applied registry entries.
+- See `../supabase/migrations/PRODUCTION-APPLIED-MIGRATIONS.md` for each production version and whether its exact SQL source is present.
+
+Do not use this incomplete migration directory to recreate or reset production. Do not replay applied SQL. Recover the missing exact migration sources and reconcile schema history before any full project reconstruction.
+
+## Source bundle
+
+The repository contains `.github/workflows/build-source-bundle.yml`, which packages all tracked files at the branch head. It excludes Git internals, local dependencies, untracked files and local environment secrets. The artifact is retained for 14 days by GitHub Actions.
+
+## Deployment boundary
+
+No Supabase production functions, production agent settings or production database migrations were changed for this visual refresh. Production remains on the `main` deployment until separately approved.
