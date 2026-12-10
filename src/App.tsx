@@ -927,7 +927,7 @@ export default function App() {
         organizationId: org.id,
         agentId: agent.id,
         ...(existingChannel ? { channelId: existingChannel.id } : {}),
-        displayName: existingChannel?.display_name ?? channelDraft.displayName ?? 'X account'
+        displayName: existingChannel?.display_name ?? (channelDraft.displayName.trim() || 'X account')
       });
       window.location.assign(result.authorizationUrl);
     } catch (err) {
