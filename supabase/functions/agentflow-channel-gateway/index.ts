@@ -257,7 +257,8 @@ async function disconnectChannel(req: Request): Promise<Response> {
   }
 
   const { error: updateError } = await admin.from("channels").update({
-    status: "disconnected", connected_at: null, webhook_secret_hash: null,
+    status: "paused", connected_at: null, webhook_secret_hash: null,
+    settings: { ...(channel.settings ?? {}), connection_state: "disconnected" },
     updated_at: new Date().toISOString()
   }).eq("id", channel.id).eq("organization_id", channel.organization_id);
   if (updateError) return json({ error: "The channel could not be disabled. Try again." }, 503, origin);
@@ -1269,6 +1270,10 @@ async function channelStatus(req: Request): Promise<Response> {
     .eq("organization_id", channel.organization_id).eq("user_id", user.id).maybeSingle();
   if (!membership || membership.status !== "active" || !["owner", "admin"].includes(membership.role)) {
     return json({ error: "Only an active business owner or admin can check channel health." }, 403);
+  }
+
+  if (channel.status === "paused" && channel.settings?.connection_state === "disconnected") {
+    return json({ ok: true, status: "disconnected", message: "This channel was disconnected. Reconfigure it and save fresh provider credentials to reconnect." });
   }
 
   try {
