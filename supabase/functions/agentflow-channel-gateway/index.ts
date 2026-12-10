@@ -606,51 +606,6 @@ async function searchChannelWeb(query: string): Promise<{ provider: string; sour
   throw new Error("Free search sources are temporarily unavailable. " + failures.join("; ") + ". No paid search provider is configured or used.");
 }
 
-async function callGeminiWithSearch(key: string, model: string, system: string, contents: any[], maxOutputTokens: number): Promise<any> {
-  const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent", {
-    method: "POST", signal: AbortSignal.timeout(25000),
-    headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: system }] }, contents,
-      generationConfig: { temperature: 1.0, maxOutputTokens },
-      tools: [{ googleSearch: {} }]
-    })
-  });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(safeString(data.error?.message, 400) || "Google Search grounding failed.");
-  const candidate = data.candidates?.[0] ?? {};
-  const grounding = candidate.groundingMetadata ?? {};
-  const sources: ChannelGroundingSource[] = (Array.isArray(grounding.groundingChunks) ? grounding.groundingChunks : [])
-    .map((chunk: any) => chunk.web ?? null).filter((item: any) => item && typeof item.uri === "string")
-    .map((item: any) => ({ title: safeString(item.title ?? item.domain ?? item.uri, 240), url: safeString(item.uri, 2000), domain: safeString(item.domain, 160) || undefined }))
-    .filter((item: ChannelGroundingSource, index: number, all: ChannelGroundingSource[]) => all.findIndex((other) => other.url === item.url) === index).slice(0, 10);
-  return {
-    text: (candidate.content?.parts ?? []).filter((part: any) => typeof part.text === "string").map((part: any) => part.text).join("\n").trim(),
-    content: candidate.content ?? null, finishReason: String(candidate.finishReason ?? ""),
-    inputTokens: Number(data.usageMetadata?.promptTokenCount ?? 0),
-    outputTokens: Number(data.usageMetadata?.candidatesTokenCount ?? 0),
-    sources,
-    searchQueries: Array.isArray(grounding.webSearchQueries) ? grounding.webSearchQueries.map((item: unknown) => safeString(item, 500)).slice(0, 20) : []
-  };
-}
-
-
-function costForChannelProvider(provider: string, model: string, inputTokens: number, outputTokens: number): { usd: number; source: string } | null {
-  if (provider === "google") return costForGoogle(model, inputTokens, outputTokens);
-  const normalized = model.toLowerCase();
-  let input = 0; let output = 0; let source = "";
-  if (provider === "openai" && normalized.startsWith("gpt-5.4-mini")) {
-    input = 0.75; output = 4.50; source = "https://developers.openai.com/api/docs/models/gpt-5.4-mini";
-  } else if (provider === "openai" && normalized.startsWith("gpt-4.1-mini")) {
-    input = 0.70; output = 2.80; source = "https://developers.openai.com/api/docs/pricing";
-  } else if (provider === "anthropic" && normalized.includes("haiku-4-5")) {
-    input = 1.00; output = 5.00; source = "https://platform.claude.com/docs/en/about-claude/pricing";
-  } else if (provider === "anthropic" && (normalized.includes("sonnet-4-5") || normalized.includes("sonnet-4-6"))) {
-    input = 3.00; output = 15.00; source = "https://platform.claude.com/docs/en/about-claude/pricing";
-  } else return null;
-  return { usd: Number(((Math.max(0, inputTokens) * input + Math.max(0, outputTokens) * output) / 1_000_000).toFixed(10)), source };
-}
-
 async function callOpenAiChannel(key: string, model: string, system: string, contents: any[], maxOutputTokens: number): Promise<any> {
   const messages = [{ role: "system", content: system }, ...contents.map((item: any) => ({ role: item.role === "model" ? "assistant" : "user", content: String(item.parts?.[0]?.text ?? "") }))];
   const response = await fetch("https://api.openai.com/v1/chat/completions", {
