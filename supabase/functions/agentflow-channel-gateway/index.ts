@@ -382,7 +382,7 @@ async function configureChannel(req: Request): Promise<Response> {
     responseDetails = {
       displayPhoneNumber: phone.display_phone_number ?? null,
       verifiedName: phone.verified_name ?? null,
-      webhookUrl: BASE_URL + "/whatsapp?channel_id=" + (existing?.id ?? "CHANNEL_ID"),
+      webhookUrl: BASE_URL + "/whatsapp?channel_id=" + (existing?.id ?? "PENDING_CHANNEL_ID"),
       verifyToken,
       graphApiVersion: GRAPH_VERSION,
       webhookFields: ["messages"]
@@ -402,12 +402,17 @@ async function configureChannel(req: Request): Promise<Response> {
     const { data, error } = await admin.from("channels").insert({
       organization_id: organizationId, agent_id: agentId, channel_type: type,
       display_name: displayName, status: type === "website" ? nextStatus : "draft",
+      connected_at: type === "website" ? new Date().toISOString() : null,
       public_identifier: publicIdentifier, webhook_secret_hash: webhookSecretHash, settings
     }).select("*").single();
     if (error || !data) return json({ error: "Could not create this channel." }, 500, req.headers.get("origin") || "*");
     saved = data as Channel;
   }
   if (!saved) return json({ error: "Channel could not be saved." }, 500, req.headers.get("origin") || "*");
+
+  if (type === "whatsapp") {
+    responseDetails.webhookUrl = BASE_URL + "/whatsapp?channel_id=" + saved.id;
+  }
 
   if (Object.keys(credentials).length) {
     const stored = await storeCredentials(saved.id, credentials);
@@ -424,7 +429,7 @@ async function configureChannel(req: Request): Promise<Response> {
         url: webhookUrl, secret_token: credentials.webhook_secret,
         allowed_updates: ["message"], drop_pending_updates: false
       });
-      await admin.from("channels").update({ status: "connected" }).eq("id", saved.id);
+      await admin.from("channels").update({ status: "connected", connected_at: new Date().toISOString() }).eq("id", saved.id);
       responseDetails = { ...responseDetails, webhookUrl, status: "connected" };
     } catch (error) {
       await admin.from("channels").update({ status: "error" }).eq("id", saved.id);
@@ -735,7 +740,7 @@ async function handleWhatsApp(req: Request, url: URL): Promise<Response> {
     const challenge = url.searchParams.get("hub.challenge") ?? url.searchParams.get("hub_challenge") ?? "";
     const expected = safeString(credentials.verify_token, 256);
     if (mode === "subscribe" && expected && constantTimeEqual(token, expected)) {
-      await admin.from("channels").update({ status: "connected" }).eq("id", channelId);
+      await admin.from("channels").update({ status: "connected", connected_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq("id", channelId);
       return text(challenge, 200);
     }
     return text("Webhook verification failed", 403);
@@ -1047,6 +1052,85 @@ async function xSync(req: Request): Promise<Response> {
   }
 }
 
+
+async function channelStatus(req: Request): Promise<Response> {
+  const user = await authenticate(req);
+  if (!user) return json({ error: "Sign in to check a channel connection." }, 401);
+  let body: any;
+  try { body = await req.json(); } catch { return json({ error: "Invalid JSON body." }, 400); }
+  const channelId = safeString(body.channelId, 64);
+  const repairWebhook = body.repairWebhook === true;
+  if (!/^[0-9a-f-]{36}$/i.test(channelId)) return json({ error: "A valid channel is required." }, 400);
+  const channel = await getChannel(channelId);
+  if (!channel) return json({ error: "Channel not found." }, 404);
+  const { data: membership } = await admin.from("organization_members").select("role,status")
+    .eq("organization_id", channel.organization_id).eq("user_id", user.id).maybeSingle();
+  if (!membership || membership.status !== "active" || !["owner", "admin"].includes(membership.role)) {
+    return json({ error: "Only an active business owner or admin can check channel health." }, 403);
+  }
+
+  try {
+    if (channel.channel_type === "website") {
+      const origins = Array.isArray(channel.settings?.allowed_origins) ? channel.settings.allowed_origins : [];
+      if (!channel.public_identifier || origins.length === 0) {
+        return json({ ok: true, status: "needs_attention", message: "Add an HTTPS website origin and regenerate the widget setup.", details: { allowedOrigins: origins } });
+      }
+      const embedCode = '<script async src="' + BASE_URL + '/widget.js?key=' + channel.public_identifier + '"></script>';
+      return json({ ok: true, status: "ready_to_embed", message: "Website chat is configured. Install the widget script on one of the allowed HTTPS origins to start receiving visitor messages.", details: { allowedOrigins: origins, embedCode, widgetScriptUrl: BASE_URL + "/widget.js?key=" + channel.public_identifier } });
+    }
+
+    if (channel.channel_type === "telegram") {
+      const credentials = await getCredentials(channel.id);
+      const token = safeString(credentials?.bot_token, 300);
+      const webhookSecret = safeString(credentials?.webhook_secret, 256);
+      if (!token || !webhookSecret) return json({ ok: true, status: "needs_attention", message: "Telegram bot credentials are missing from encrypted storage. Reconnect this bot." });
+      const bot = await telegramApi(token, "getMe");
+      const info = await telegramApi(token, "getWebhookInfo");
+      const expectedUrl = BASE_URL + "/telegram?channel_id=" + channel.id;
+      const actualUrl = safeString(info.url, 2000);
+      let repaired = false;
+      if (repairWebhook && actualUrl !== expectedUrl) {
+        await telegramApi(token, "setWebhook", { url: expectedUrl, secret_token: webhookSecret, allowed_updates: ["message"], drop_pending_updates: false });
+        repaired = true;
+      }
+      const refreshed = repaired ? await telegramApi(token, "getWebhookInfo") : info;
+      const webhookMatches = safeString(refreshed.url, 2000) === expectedUrl;
+      const lastError = safeString(refreshed.last_error_message, 500);
+      const status = webhookMatches && !lastError ? "connected" : "needs_attention";
+      if (status === "connected") {
+        await admin.from("channels").update({ status: "connected", connected_at: channel.connected_at ?? new Date().toISOString(), updated_at: new Date().toISOString() }).eq("id", channel.id);
+      } else {
+        await admin.from("channels").update({ status: "error", updated_at: new Date().toISOString() }).eq("id", channel.id);
+      }
+      return json({ ok: true, status, message: status === "connected" ? "Telegram bot @" + safeString(bot.username, 100) + " is reachable and its webhook is registered." : "Telegram bot responds, but its webhook needs attention." + (lastError ? " Provider message: " + lastError : ""), details: { botUsername: safeString(bot.username, 100), webhookUrl: safeString(refreshed.url, 2000), expectedWebhookUrl: expectedUrl, webhookMatches, pendingUpdates: Number(refreshed.pending_update_count ?? 0), lastWebhookError: lastError || null, repaired } });
+    }
+
+    if (channel.channel_type === "whatsapp") {
+      const credentials = await getCredentials(channel.id);
+      if (!credentials) return json({ ok: true, status: "needs_attention", message: "WhatsApp credentials are missing from encrypted storage. Reconnect this channel." });
+      const webhookUrl = BASE_URL + "/whatsapp?channel_id=" + channel.id;
+      const displayPhone = safeString(channel.settings?.display_phone_number, 60);
+      const phoneNumberId = safeString(credentials.phone_number_id, 100);
+      if (channel.status !== "connected") return json({ ok: true, status: "awaiting_meta_verification", message: "WhatsApp credentials are saved. Complete callback verification and subscribe to the messages webhook in Meta for Developers.", details: { webhookUrl, displayPhoneNumber: displayPhone, graphApiVersion: GRAPH_VERSION } });
+      await graphApi("https://graph.facebook.com/" + GRAPH_VERSION + "/" + phoneNumberId + "?fields=display_phone_number,verified_name", safeString(credentials.access_token, 4000));
+      return json({ ok: true, status: "connected", message: "WhatsApp credentials are valid and Meta webhook verification has completed.", details: { webhookUrl, displayPhoneNumber: displayPhone, graphApiVersion: GRAPH_VERSION } });
+    }
+
+    if (channel.channel_type === "x") {
+      let credentials = await getCredentials(channel.id);
+      if (!credentials) return json({ ok: true, status: "needs_attention", message: "X authorization credentials are missing. Reconnect the X account." });
+      credentials = await refreshXCredentials(channel, credentials);
+      const account = await xApi("https://api.x.com/2/users/me?user.fields=id,name,username", safeString(credentials.access_token, 5000));
+      const username = safeString(account.data?.username ?? credentials.x_username, 100);
+      return json({ ok: true, status: "connected", message: "X account @" + username + " is authorized. Mention sync is available.", details: { username, displayName: safeString(account.data?.name ?? credentials.x_name, 100), replyMode: "explicit_mentions_only" } });
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Provider check failed.";
+    return json({ ok: true, status: "needs_attention", message: channel.channel_type.toUpperCase() + " connection check failed: " + message });
+  }
+  return json({ error: "Unsupported channel type." }, 400);
+}
+
 function widgetJavascript(key: string, agentName = "Business assistant", welcomeMessage = "Hi there. How can we help?"): string {
   const endpoint = BASE_URL;
   return `(()=>{const k=${JSON.stringify(key)},api=${JSON.stringify(endpoint)},agent=${JSON.stringify(agentName)},welcome=${JSON.stringify(welcomeMessage)};if(!k||document.getElementById("goke-agentflow-widget"))return;
@@ -1128,6 +1212,7 @@ async function main(req: Request): Promise<Response> {
   }
   if (route === "configure" && req.method === "POST") return await configureChannel(req);
   if (route === "disconnect" && req.method === "POST") return await disconnectChannel(req);
+  if (route === "status" && req.method === "POST") return await channelStatus(req);
   if (route === "x-connect" && req.method === "POST") return await xConnect(req);
   if (route === "x-callback" && req.method === "GET") return await xCallback(req, url);
   if (route === "x-sync" && req.method === "POST") return await xSync(req);
