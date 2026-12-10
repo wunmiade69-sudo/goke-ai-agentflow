@@ -1377,7 +1377,7 @@ export default function App() {
               {[
                 { key: 'requests', label: 'AI requests', used: Number(monthlyUsage.totalRequests ?? (monthlyUsage.requestCount + Number(monthlyUsage.failedRequests ?? 0))), limit: monthlyUsage.effectiveLimits?.maxMonthlyAiRequests, unit: 'requests' },
                 { key: 'tokens', label: 'AI tokens', used: Number(monthlyUsage.totalTokens), limit: monthlyUsage.effectiveLimits?.maxMonthlyAiTokens, unit: 'tokens' },
-                { key: 'spend', label: monthlyUsage.subscriptionStatus === 'trial' ? 'Trial AI credit' : 'Estimated spending', used: Number(monthlyUsage.estimatedCostUsd ?? 0), limit: monthlyUsage.effectiveLimits?.maxMonthlyEstimatedSpendUsd, unit: 'USD' }
+                { key: 'spend', label: monthlyUsage.subscriptionStatus === 'trial' ? 'Trial AI credit' : 'Estimated spending', used: Number(monthlyUsage.estimatedCostUsd ?? 0), limit: monthlyUsage.subscriptionStatus === 'trial' ? Number(monthlyUsage.trialCreditUsd ?? 1.5) : monthlyUsage.effectiveLimits?.maxMonthlyEstimatedSpendUsd, unit: 'USD' }
               ].map((cap) => {
                 const limit = cap.limit == null ? null : Number(cap.limit);
                 const percent = limit && limit > 0 ? Math.min(100, cap.used / limit * 100) : 0;
