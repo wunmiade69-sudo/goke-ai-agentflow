@@ -438,9 +438,9 @@ type ZERO_COST_RESULT = { provider: string; sources: GroundingSource[]; context:
 function decodeSearchHtml(value: string): string {
   return value.replace(/<[^>]*>/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"')
     .replace(/&#39;|&#x27;/gi, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
-    .replace(/&#(\\d+);/g, (_m, n) => String.fromCodePoint(Number(n)))
+    .replace(/&#(\d+);/g, (_m, n) => String.fromCodePoint(Number(n)))
     .replace(/&#x([0-9a-f]+);/gi, (_m, n) => String.fromCodePoint(parseInt(n, 16)))
-    .replace(/\\s+/g, " ").trim();
+    .replace(/\s+/g, " ").trim();
 }
 
 function validSearchUrl(raw: string): string | null {
@@ -464,13 +464,13 @@ async function searchDuckDuckGoFree(query: string): Promise<{ sources: Grounding
   if (!response.ok) throw new Error("DuckDuckGo returned HTTP " + response.status);
   const html = (await response.text()).slice(0, 1500000);
   const rows: Array<{ title: string; url: string; snippet: string }> = [];
-  const blocks = html.match(/<div[^>]*class=["'][^"']*result[^"']*["'][^>]*>[\\s\\S]*?(?=<div[^>]*class=["'][^"']*result[^"']*["']|$)/gi) ?? [];
+  const blocks = html.match(/<div[^>]*class=["'][^"']*result[^"']*["'][^>]*>[\s\S]*?(?=<div[^>]*class=["'][^"']*result[^"']*["']|$)/gi) ?? [];
   for (const block of blocks) {
-    const link = block.match(/<a[^>]*class=["'][^"']*result__a[^"']*["'][^>]*href=["']([^"']+)["'][^>]*>([\\s\\S]*?)<\\/a>/i);
+    const link = block.match(/<a[^>]*class=["'][^"']*result__a[^"']*["'][^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i);
     if (!link) continue;
     const resultUrl = validSearchUrl(decodeSearchHtml(link[1]));
     if (!resultUrl) continue;
-    const snippetMatch = block.match(/class=["'][^"']*result__snippet[^"']*["'][^>]*>([\\s\\S]*?)<\\/[^>]+>/i);
+    const snippetMatch = block.match(/class=["'][^"']*result__snippet[^"']*["'][^>]*>([\s\S]*?)<\/[^>]+>/i);
     rows.push({ title: decodeSearchHtml(link[2]).slice(0, 240), url: resultUrl,
       snippet: snippetMatch ? decodeSearchHtml(snippetMatch[1]).slice(0, 1500) : "" });
     if (rows.length >= 8) break;
@@ -479,7 +479,7 @@ async function searchDuckDuckGoFree(query: string): Promise<{ sources: Grounding
   if (!unique.length) throw new Error("DuckDuckGo returned no parseable results (possibly rate-limited).");
   return {
     sources: unique.map((row) => ({ title: row.title, url: row.url })),
-    context: unique.map((row, i) => "[" + (i + 1) + "] " + row.title + "\\nURL: " + row.url + "\\n" + row.snippet).join("\\n\\n").slice(0, 10000)
+    context: unique.map((row, i) => "[" + (i + 1) + "] " + row.title + "\nURL: " + row.url + "\n" + row.snippet).join("\n\n").slice(0, 10000)
   };
 }
 
@@ -496,10 +496,10 @@ async function searchGdeltFree(query: string): Promise<{ sources: GroundingSourc
     .filter((row: any) => row.url).slice(0, 8) as GroundingSource[];
   if (!sources.length) throw new Error("GDELT returned no recent articles.");
   const context = rows.slice(0, 8).map((row: any, i: number) =>
-    "[" + (i + 1) + "] " + String(row.title ?? "").slice(0, 240) + "\\nURL: " + String(row.url ?? "")
-    + "\\nPublished/seen: " + String(row.seendate ?? "date not supplied")
-    + "\\nPublisher: " + String(row.domain ?? "not supplied")
-  ).join("\\n\\n").slice(0, 10000);
+    "[" + (i + 1) + "] " + String(row.title ?? "").slice(0, 240) + "\nURL: " + String(row.url ?? "")
+    + "\nPublished/seen: " + String(row.seendate ?? "date not supplied")
+    + "\nPublisher: " + String(row.domain ?? "not supplied")
+  ).join("\n\n").slice(0, 10000);
   return { sources, context };
 }
 
@@ -517,8 +517,8 @@ async function searchWikipediaFree(query: string): Promise<{ sources: GroundingS
   }));
   if (!sources.length) throw new Error("Wikipedia returned no matching articles.");
   return { sources, context: rows.map((row: any, i: number) =>
-    "[" + (i + 1) + "] " + String(row.title ?? "") + "\\n" + decodeSearchHtml(String(row.snippet ?? "")).slice(0, 900)
-  ).join("\\n\\n").slice(0, 6000) };
+    "[" + (i + 1) + "] " + String(row.title ?? "") + "\n" + decodeSearchHtml(String(row.snippet ?? "")).slice(0, 900)
+  ).join("\n\n").slice(0, 6000) };
 }
 
 async function callExternalWebSearch(query: string): Promise<ExternalSearchResult> {
