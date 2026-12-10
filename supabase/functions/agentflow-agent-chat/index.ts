@@ -1127,6 +1127,7 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
 
 
   let conversationHistory: ConversationTurn[] = [];
+  let latestStoredTurn: ConversationTurn | null = null;
   if (conversationMemoryEnabled) {
     const { data: historyRows, error: historyError } = await ctx.supabase
       .from('messages')
@@ -1136,17 +1137,48 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
       .in('role', ['user', 'assistant'])
       .order('created_at', { ascending: false })
       .limit(memoryTurns);
-    if (historyError) return json({ error: 'We could not load this conversation’s recent context. Please retry.', code: 'conversation_memory_unavailable' }, 503);
-    conversationHistory = (historyRows ?? []).reverse()
+    if (historyError) return json({ error: 'We could not load this conversation’s recent context. Please retry.', code: 'conversation_memory_unavailable', conversationId }, 503);
+    const orderedHistory = (historyRows ?? []).reverse()
       .map((row: any) => ({ role: row.role, content: String(row.content ?? '').slice(0, 3500) }))
       .filter((row: any) => (row.role === 'user' || row.role === 'assistant') && row.content.trim());
-    let historyChars = 0;
-    conversationHistory = conversationHistory.reverse().filter((turn) => {
-      if (historyChars + turn.content.length > 8000) return false;
-      historyChars += turn.content.length;
-      return true;
-    }).reverse();
+    latestStoredTurn = orderedHistory.length ? orderedHistory[orderedHistory.length - 1] : null;
+    conversationHistory = orderedHistory;
+  } else {
+    const { data: latestRows, error: latestError } = await ctx.supabase
+      .from('messages').select('role,content').eq('organization_id', organizationId)
+      .eq('conversation_id', conversationId).in('role', ['user', 'assistant'])
+      .order('created_at', { ascending: false }).limit(1);
+    if (latestError) return json({ error: 'We could not verify this conversation’s latest message. Please retry.', code: 'conversation_memory_unavailable', conversationId }, 503);
+    const latest = latestRows?.[0];
+    latestStoredTurn = latest ? { role: latest.role, content: String(latest.content ?? '') } : null;
   }
+
+  // Persist the user turn before contacting the model. This makes a failed or timed-out
+  // request resumable. A retry in the same conversation reuses the stored turn rather
+  // than inserting it twice or losing the preceding context.
+  const pendingUserTurnAlreadySaved = latestStoredTurn?.role === 'user'
+    && latestStoredTurn.content.trim() === message.trim();
+  if (pendingUserTurnAlreadySaved && conversationHistory.length) {
+    conversationHistory = conversationHistory.slice(0, -1);
+  } else if (!pendingUserTurnAlreadySaved) {
+    const { error: userSaveError } = await admin.from('messages').insert({
+      organization_id: organizationId, conversation_id: conversationId, direction: 'inbound',
+      role: 'user', content: message, input_tokens: 0, output_tokens: 0,
+      delivery_status: 'logged', metadata: { channel_id: channelId || null, test: true, pending_response: true }
+    });
+    if (userSaveError) return json({ error: 'Your message could not be saved to this conversation. Please retry.', code: 'message_save_failed', conversationId }, 500);
+    await admin.from('conversations').update({ last_message_at: new Date().toISOString() })
+      .eq('id', conversationId).eq('organization_id', organizationId);
+  }
+
+  // Keep the newest turns, then discard oldest context until the complete prompt fits
+  // the selected plan. Never silently truncate the current user message.
+  let historyChars = 0;
+  conversationHistory = conversationHistory.reverse().filter((turn) => {
+    if (historyChars + turn.content.length > 8000) return false;
+    historyChars += turn.content.length;
+    return true;
+  }).reverse();
 
   const provider = agent.model_provider as string;
   const effectiveModelName = provider === 'google' && /^gemini-2\.5-flash$/i.test(agent.model_name)
@@ -1169,9 +1201,15 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
     ...conversationHistory.map((turn) => turn.content),
     message
   ].join('\n');
-  const projectedInputTokens = new TextEncoder().encode(projectedInputText).length;
+  let projectedInputTokens = new TextEncoder().encode(projectedInputText).length;
+  while (projectedInputTokens > maxInputTokensPerRequest && conversationHistory.length > 0) {
+    conversationHistory = conversationHistory.slice(1);
+    projectedInputTokens = new TextEncoder().encode([
+      systemPrompt, ...conversationHistory.map((turn) => turn.content), message
+    ].join('\n')).length;
+  }
   if (projectedInputTokens > maxInputTokensPerRequest) {
-    return json({ ok: false, error: 'This request is longer than your plan allows. Shorten the message or reduce saved business knowledge and conversation history.', code: 'request_input_token_limit', maxInputTokensPerRequest }, 413);
+    return json({ ok: false, error: 'This message is longer than the input limit for your current plan. Your message has been saved in this conversation; shorten it or upgrade your plan to send more context at once.', code: 'request_input_token_limit', maxInputTokensPerRequest, conversationId }, 413);
   }
   const projectedInputTokenTotal = projectedInputTokens * maxProviderCallsPerResponse
     + maxOutputTokensPerResponse * Math.max(0, maxProviderCallsPerResponse - 1);
@@ -1194,7 +1232,7 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
   });
   if (reservationError || !reservation) {
     console.error('AI usage reservation failed:', reservationError?.code ?? 'unknown');
-    return json({ ok: false, error: 'We could not verify this business’s AI usage allowance. No AI request was sent. Please retry shortly.', code: 'usage_preflight_unavailable' }, 200);
+    return json({ ok: false, error: 'We could not verify this business’s AI usage allowance. No AI request was sent. Please retry shortly.', code: 'usage_preflight_unavailable', conversationId }, 200);
   }
   if (reservation.allowed !== true) {
     const isRateLimited = String(reservation.code ?? '').startsWith('rate_limit_');
@@ -1203,7 +1241,7 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
   const reservationId = String(reservation.reservationId ?? '');
   if (!validUuid(reservationId)) {
     console.error('Usage reservation did not return a valid reservation ID.');
-    return json({ ok: false, error: 'We could not confirm the AI usage reservation. No AI request was sent.', code: 'usage_preflight_unavailable' }, 200);
+    return json({ ok: false, error: 'We could not confirm the AI usage reservation. No AI request was sent.', code: 'usage_preflight_unavailable', conversationId }, 200);
   }
 
   let result: ProviderResult = { reply: '', inputTokens: 0, outputTokens: 0, toolCalls: [], finishReason: '' };
@@ -1327,7 +1365,8 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
         error: failure.message,
         code: failure.code,
         provider: providerError.provider,
-        providerHttpStatus: providerError.httpStatus
+        providerHttpStatus: providerError.httpStatus,
+        conversationId
       }, 200);
     }
     const isTimeout = providerError instanceof Error && (providerError.name === 'TimeoutError' || providerError.name === 'AbortError');
@@ -1345,7 +1384,8 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
           ? 'Could not reach the AI provider. Check the connection and try again.'
           : 'The AI provider request failed. Check the provider connection and try again.',
       code: failureCode,
-      provider
+      provider,
+      conversationId
     }, 200);
   }
   if (!result.reply && !(result.toolCalls?.length)) {
@@ -1354,7 +1394,7 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
       p_reservation_id: reservationId, p_success: false, p_input_tokens: result.inputTokens, p_output_tokens: result.outputTokens,
       p_estimated_cost_usd: emptyResponseCost.usd, p_cost_source: emptyResponseCost.source, p_error_code: 'empty_provider_response'
     });
-    return json({ ok: false, error: 'The provider returned an empty response. Please retry.', code: 'empty_provider_response', provider });
+    return json({ ok: false, error: 'The provider returned an empty response. Please retry.', code: 'empty_provider_response', provider, conversationId });
   }
 
   const toolNotes: string[] = [];
@@ -1472,7 +1512,7 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
   });
   if (usageFinalizeError) {
     console.error('AI usage reservation could not be finalized:', usageFinalizeError.code ?? 'unknown');
-    return json({ ok: false, error: 'Your AI reply was generated but usage could not be recorded safely. Please retry after contacting support.', code: 'usage_finalize_failed' }, 200);
+    return json({ ok: false, error: 'Your AI reply was generated but usage could not be recorded safely. Please retry after contacting support.', code: 'usage_finalize_failed', conversationId }, 200);
   }
   const usageEventId = typeof usageFinalizeResult?.eventId === 'string' ? usageFinalizeResult.eventId : '';
   if (usageEventId) {
@@ -1498,7 +1538,6 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
   }
 
   const { error: saveError } = await admin.from('messages').insert([
-    { organization_id: organizationId, conversation_id: conversationId, direction: 'inbound', role: 'user', content: message, input_tokens: 0, output_tokens: 0, delivery_status: 'logged', metadata: { channel_id: channelId || null, test: true } },
     {
       organization_id: organizationId, conversation_id: conversationId, direction: 'outbound', role: 'assistant',
       content: finalReply, provider: activeProvider, model_name: activeModel, input_tokens: result.inputTokens,
@@ -1514,7 +1553,7 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
     console.error('Agent message save failed:', saveError.code ?? 'unknown');
     return json({
       error: 'The AI reply was generated, but conversation history could not be saved. Please retry.',
-      code: 'message_save_failed'
+      code: 'message_save_failed', conversationId
     }, 500);
   }
 
