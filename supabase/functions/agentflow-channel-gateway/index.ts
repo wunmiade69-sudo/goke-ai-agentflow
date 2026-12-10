@@ -460,7 +460,7 @@ function costForGoogle(model: string, inputTokens: number, outputTokens: number)
 }
 async function callGemini(key: string, model: string, system: string, contents: any[], maxOutputTokens: number): Promise<any> {
   const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent", {
-    method: "POST", signal: AbortSignal.timeout(18000),
+    method: "POST", signal: AbortSignal.timeout(24000),
     headers: { "Content-Type": "application/json", "x-goog-api-key": key },
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: system }] },
@@ -609,7 +609,7 @@ async function searchChannelWeb(query: string): Promise<{ provider: string; sour
 async function callOpenAiChannel(key: string, model: string, system: string, contents: any[], maxOutputTokens: number): Promise<any> {
   const messages = [{ role: "system", content: system }, ...contents.map((item: any) => ({ role: item.role === "model" ? "assistant" : "user", content: String(item.parts?.[0]?.text ?? "") }))];
   const response = await fetch("https://api.openai.com/v1/chat/completions", {
-    method: "POST", signal: AbortSignal.timeout(18000),
+    method: "POST", signal: AbortSignal.timeout(24000),
     headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
     body: JSON.stringify({ model, messages, max_completion_tokens: maxOutputTokens })
   });
@@ -623,7 +623,7 @@ async function callOpenAiChannel(key: string, model: string, system: string, con
 async function callAnthropicChannel(key: string, model: string, system: string, contents: any[], maxOutputTokens: number): Promise<any> {
   const messages = contents.map((item: any) => ({ role: item.role === "model" ? "assistant" : "user", content: String(item.parts?.[0]?.text ?? "") }));
   const response = await fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST", signal: AbortSignal.timeout(18000),
+    method: "POST", signal: AbortSignal.timeout(24000),
     headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "Content-Type": "application/json" },
     body: JSON.stringify({ model, max_tokens: maxOutputTokens, system, messages })
   });
