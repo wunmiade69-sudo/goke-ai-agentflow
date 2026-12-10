@@ -25,9 +25,9 @@ jobs:
           set -euo pipefail
           git archive --format=zip --prefix=goke-ai-agentflow/ "$GITHUB_SHA" -o goke-ai-agentflow-complete-source.zip
           {
-            printf 'Commit: %s\\n' "$GITHUB_SHA"
-            printf 'Branch: %s\\n' "$GITHUB_REF_NAME"
-            printf 'Workflow run: %s\\n' "$GITHUB_RUN_ID"
+            printf 'Commit: %s\n' "$GITHUB_SHA"
+            printf 'Branch: %s\n' "$GITHUB_REF_NAME"
+            printf 'Workflow run: %s\n' "$GITHUB_RUN_ID"
           } > SOURCE-REVISION.txt
           zip -q -g goke-ai-agentflow-complete-source.zip SOURCE-REVISION.txt
           unzip -t goke-ai-agentflow-complete-source.zip
