@@ -477,6 +477,103 @@ async function callGemini(key: string, model: string, system: string, contents: 
     outputTokens: Number(data.usageMetadata?.candidatesTokenCount ?? 0)
   };
 }
+
+type ChannelGroundingSource = { title: string; url: string; domain?: string };
+
+function channelSearchRequested(settings: Record<string, unknown> | null, message: string): boolean {
+  const browsing = settings?.web_browsing && typeof settings.web_browsing === "object"
+    ? settings.web_browsing as Record<string, unknown> : {};
+  const mode = String(browsing.mode ?? "off");
+  if (mode === "off") return false;
+  const explicit = /\b(?:search\s+(?:(?:the\s+)?(?:web|internet|online|google))|browse\s+(?:(?:the\s+)?(?:web|internet|online))|look\s+(?:it\s+up\s+)?online|research\s+online|latest|recent|current|today|economic\s+update|economic\s+news|market\s+update|financial\s+update|business\s+update|world\s+update)\b|\b(?:economic|economy|financial|finance|market|business|political|policy|technology|crypto|stock|exchange\s+rate|inflation|interest\s+rate|oil|energy)\s+(?:updates?|news|developments?|reports?|outlook|prices?|rates?)\b/i.test(message);
+  if (explicit) return true;
+  return mode === "automatic" && /\b(?:economy|economic|financial|finance|markets?|business|policy|inflation|interest\s+rates?|oil|energy|technology|news|latest|recent|current|price|pricing|exchange\s+rate)\b/i.test(message);
+}
+
+async function searchChannelWeb(query: string): Promise<{ provider: string; sources: ChannelGroundingSource[]; context: string }> {
+  const clean = query.trim().slice(0, 500);
+  const errors: string[] = [];
+  const tavily = Deno.env.get("TAVILY_API_KEY");
+  if (tavily) {
+    try {
+      const response = await fetch("https://api.tavily.com/search", {
+        method: "POST", signal: AbortSignal.timeout(12000), headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ api_key: tavily, query: clean, search_depth: "basic", topic: "general", max_results: 6, include_answer: false })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(safeString(data.detail ?? data.error, 250) || "Tavily search failed.");
+      const rows = Array.isArray(data.results) ? data.results : [];
+      const sources: ChannelGroundingSource[] = rows.filter((row: any) => typeof row.url === "string" && /^https?:\/\//i.test(row.url))
+        .map((row: any) => ({ title: safeString(row.title ?? row.url, 240), url: safeString(row.url, 2000) })).slice(0, 8);
+      if (sources.length) return { provider: "tavily", sources, context: rows.slice(0, 6).map((row: any, index: number) => "[" + (index + 1) + "] " + safeString(row.title, 240) + "\nURL: " + safeString(row.url, 2000) + "\n" + safeString(row.content, 1800)).join("\n\n").slice(0, 10000) };
+      throw new Error("Tavily returned no usable sources.");
+    } catch (error) { errors.push("Tavily: " + (error instanceof Error ? error.message : "unavailable")); }
+  }
+  const exa = Deno.env.get("EXA_API_KEY");
+  if (exa) {
+    try {
+      const response = await fetch("https://api.exa.ai/search", {
+        method: "POST", signal: AbortSignal.timeout(14000),
+        headers: { "Content-Type": "application/json", "x-api-key": exa },
+        body: JSON.stringify({ query: clean, type: "auto", numResults: 6, contents: { highlights: { numSentences: 3, highlightsPerUrl: 2 } } })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(safeString(data.error ?? data.message, 250) || "Exa search failed.");
+      const rows = Array.isArray(data.results) ? data.results : [];
+      const sources: ChannelGroundingSource[] = rows.filter((row: any) => typeof row.url === "string" && /^https?:\/\//i.test(row.url))
+        .map((row: any) => ({ title: safeString(row.title ?? row.url, 240), url: safeString(row.url, 2000) })).slice(0, 8);
+      if (sources.length) return { provider: "exa", sources, context: rows.slice(0, 6).map((row: any, index: number) => "[" + (index + 1) + "] " + safeString(row.title, 240) + "\nURL: " + safeString(row.url, 2000) + "\n" + (Array.isArray(row.highlights) ? row.highlights.join(" ") : safeString(row.text, 1800))).join("\n\n").slice(0, 10000) };
+      throw new Error("Exa returned no usable sources.");
+    } catch (error) { errors.push("Exa: " + (error instanceof Error ? error.message : "unavailable")); }
+  }
+  const brave = Deno.env.get("BRAVE_SEARCH_API_KEY");
+  if (brave) {
+    try {
+      const response = await fetch("https://api.search.brave.com/res/v1/web/search?q=" + encodeURIComponent(clean) + "&count=6", {
+        method: "GET", signal: AbortSignal.timeout(12000), headers: { "X-Subscription-Token": brave, Accept: "application/json" }
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(safeString(data.error?.message, 250) || "Brave Search failed.");
+      const rows = Array.isArray(data.web?.results) ? data.web.results : [];
+      const sources: ChannelGroundingSource[] = rows.filter((row: any) => typeof row.url === "string" && /^https?:\/\//i.test(row.url))
+        .map((row: any) => ({ title: safeString(row.title ?? row.url, 240), url: safeString(row.url, 2000) })).slice(0, 8);
+      if (sources.length) return { provider: "brave", sources, context: rows.slice(0, 6).map((row: any, index: number) => "[" + (index + 1) + "] " + safeString(row.title, 240) + "\nURL: " + safeString(row.url, 2000) + "\n" + safeString(row.description, 1800)).join("\n\n").slice(0, 10000) };
+      throw new Error("Brave Search returned no usable sources.");
+    } catch (error) { errors.push("Brave: " + (error instanceof Error ? error.message : "unavailable")); }
+  }
+  throw new Error((tavily || exa || brave)
+    ? "Free web search providers are currently unavailable or have exhausted their quota. " + errors.join("; ")
+    : "No free web search API is configured for this channel. Add TAVILY_API_KEY or EXA_API_KEY as Supabase Edge Function secrets; Gemini's built-in search works without these extra keys.");
+}
+
+async function callGeminiWithSearch(key: string, model: string, system: string, contents: any[], maxOutputTokens: number): Promise<any> {
+  const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent", {
+    method: "POST", signal: AbortSignal.timeout(25000),
+    headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: system }] }, contents,
+      generationConfig: { temperature: 1.0, maxOutputTokens },
+      tools: [{ googleSearch: {} }]
+    })
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(safeString(data.error?.message, 400) || "Google Search grounding failed.");
+  const candidate = data.candidates?.[0] ?? {};
+  const grounding = candidate.groundingMetadata ?? {};
+  const sources: ChannelGroundingSource[] = (Array.isArray(grounding.groundingChunks) ? grounding.groundingChunks : [])
+    .map((chunk: any) => chunk.web ?? null).filter((item: any) => item && typeof item.uri === "string")
+    .map((item: any) => ({ title: safeString(item.title ?? item.domain ?? item.uri, 240), url: safeString(item.uri, 2000), domain: safeString(item.domain, 160) || undefined }))
+    .filter((item: ChannelGroundingSource, index: number, all: ChannelGroundingSource[]) => all.findIndex((other) => other.url === item.url) === index).slice(0, 10);
+  return {
+    text: (candidate.content?.parts ?? []).filter((part: any) => typeof part.text === "string").map((part: any) => part.text).join("\n").trim(),
+    content: candidate.content ?? null, finishReason: String(candidate.finishReason ?? ""),
+    inputTokens: Number(data.usageMetadata?.promptTokenCount ?? 0),
+    outputTokens: Number(data.usageMetadata?.candidatesTokenCount ?? 0),
+    sources,
+    searchQueries: Array.isArray(grounding.webSearchQueries) ? grounding.webSearchQueries.map((item: unknown) => safeString(item, 500)).slice(0, 20) : []
+  };
+}
+
 async function generateAgentReply(channel: Channel, message: string, conversationId: string): Promise<{ reply: string; provider: string; model: string; inputTokens: number; outputTokens: number } | { error: string }> {
   const { data: agent } = await admin.from("agents").select("id,name,model_provider,model_name,system_prompt,welcome_message,status,settings")
     .eq("id", channel.agent_id).eq("organization_id", channel.organization_id).maybeSingle();
