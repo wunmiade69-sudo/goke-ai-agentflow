@@ -710,3 +710,21 @@ label{color:#485b76;font-size:11px;font-weight:700}
   .channel-grid{grid-template-columns:1fr}
   .channel-row-actions .button{flex-basis:100%}
 }
+
+/* Trial credit presentation */
+.trial-offer-banner{display:flex;align-items:flex-start;gap:12px;margin:0 0 18px;padding:14px 16px;border:1px solid rgba(25,170,190,.24);border-radius:14px;background:linear-gradient(120deg,rgba(24,190,202,.09),rgba(91,138,235,.07));color:var(--ink)}
+.trial-offer-banner>svg{flex:0 0 auto;color:var(--accent);margin-top:2px}
+.trial-offer-banner strong,.trial-offer-banner small{display:block}
+.trial-offer-banner strong{font-size:13px}
+.trial-offer-banner small{margin-top:4px;color:var(--muted);font-size:11px;line-height:1.5}
+.trial-credit-panel{display:grid;gap:12px;margin:14px 0 18px;padding:16px;border:1px solid rgba(25,170,190,.24);border-radius:14px;background:rgba(24,190,202,.055)}
+.trial-credit-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px}
+.trial-credit-head>div:first-child{display:grid;gap:4px}
+.trial-credit-head strong{font-size:16px;color:var(--ink)}
+.trial-credit-head small{max-width:420px;color:var(--muted);font-size:11px;line-height:1.5}
+.trial-credit-used{text-align:right;white-space:nowrap}
+.trial-credit-used strong,.trial-credit-used small{display:block}
+.trial-credit-used strong{font-size:15px}
+.trial-credit-panel .usage-progress{height:7px;overflow:hidden;border-radius:999px;background:rgba(113,131,158,.16)}
+.trial-credit-panel .usage-progress span{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#22b9c5,#4d8edb)}
+@media(max-width:520px){.trial-credit-head{flex-direction:column}.trial-credit-used{text-align:left}}
