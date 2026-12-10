@@ -454,6 +454,7 @@ function providerOutputWasTruncated(provider: string, finishReason: string): boo
   if (provider === 'openai') return reason === 'length';
   if (provider === 'anthropic') return reason === 'max_tokens';
   if (provider === 'google') return reason === 'max_tokens' || reason === 'continuation';
+  if (provider === 'openrouter') return reason === 'length';
   return false;
 }
 
@@ -1307,10 +1308,13 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
       const eventMetadata = finalizedUsageEvent.metadata && typeof finalizedUsageEvent.metadata === 'object'
         ? finalizedUsageEvent.metadata as Record<string, unknown> : {};
       const { error: metricWriteError } = await admin.from('usage_events').update({
+        provider: activeProvider,
+        model_name: activeModel,
         metadata: {
           ...eventMetadata,
           provider_call_count: providerCallCount,
-          continuation_call_count: Math.max(0, providerCallCount - 1)
+          continuation_call_count: Math.max(0, providerCallCount - 1),
+          used_free_fallback: activeProvider === 'openrouter'
         }
       }).eq('id', usageEventId).eq('organization_id', organizationId);
       if (metricWriteError) console.error('Provider continuation metrics could not be saved.');
