@@ -55,6 +55,16 @@ type Customer = { id: string; full_name: string | null; email: string | null; ph
 type AgentTask = { id: string; title: string; description: string; status: string; due_at: string | null; created_at: string; agent_id: string };
 type PlanPrice = { plan_code: 'starter' | 'growth' | 'business'; display_name: string; amount: number; firstPaymentAmount: number; discountPercent: number; currency: string; interval: string };
 type ChatMessage = { role: 'user' | 'assistant'; content: string };
+type WebBrowsingMode = 'off' | 'when_requested' | 'automatic';
+const getAgentBrowsingMode = (agent: Agent): WebBrowsingMode => {
+  const settings = agent.settings && typeof agent.settings === 'object' ? agent.settings : {};
+  const browsing = settings.web_browsing && typeof settings.web_browsing === 'object'
+    ? settings.web_browsing as Record<string, unknown> : {};
+  const mode = String(browsing.mode ?? 'off');
+  return mode === 'when_requested' || mode === 'automatic' ? mode : 'off';
+};
+const isExplicitWebSearchRequest = (message: string): boolean =>
+  /\b(?:search\s+(?:(?:the\s+)?(?:web|internet|online|google)|on\s+google)|browse\s+(?:(?:the\s+)?(?:web|internet|online))|look\s+(?:it\s+up\s+)?online|find\s+online|research\s+online|check\s+online|on\s+the\s+internet|on\s+the\s+web|find\s+sources|with\s+sources|cite\s+sources|latest|newest|up[- ]to[- ]date|current|right\s+now|today|this\s+week|this\s+month|recent\s+news|news\s+today|breaking\s+news|2026\s+updates)\b/i.test(message);
 type ProviderKey = 'openai' | 'anthropic' | 'google';
 type ProviderStatusState = 'connected' | 'not_configured' | 'invalid_key' | 'access_denied' | 'rate_limited' | 'unavailable' | 'needs_attention';
 type ProviderStatus = { state: ProviderStatusState; message: string; checkedAt: string; httpStatus?: number; models?: string[] };
@@ -105,6 +115,63 @@ const friendlyError = (error: unknown, fallback: string) => {
   if (message.includes('duplicate') || message.includes('already exists')) return 'This item already exists.';
   return fallback;
 };
+
+type ChatRequestFailure = { message: string; code: string; retryable: boolean };
+
+async function responseErrorDetails(error: unknown, data?: Record<string, unknown> | null): Promise<ChatRequestFailure> {
+  const context = (error as { context?: unknown } | null)?.context;
+  let status: number | undefined;
+  let code = typeof data?.code === 'string' ? data.code : '';
+  let message = typeof data?.error === 'string' ? data.error : typeof data?.message === 'string' ? data.message : '';
+
+  if (context && typeof context === 'object' && 'clone' in context && typeof (context as Response).clone === 'function') {
+    const response = context as Response;
+    status = response.status;
+    try {
+      const payload = await response.clone().json() as { error?: unknown; message?: unknown; code?: unknown };
+      if (!message && typeof payload.error === 'string') message = payload.error;
+      if (!message && typeof payload.message === 'string') message = payload.message;
+      if (!code && typeof payload.code === 'string') code = payload.code;
+    } catch { /* Some gateway errors return an empty or non-JSON body. */ }
+  }
+
+  const codeMessages: Record<string, string> = {
+    web_browsing_disabled: 'Web search is turned off for this agent. An owner or admin can enable “Only when the user asks” in Agent Settings.',
+    web_browsing_requires_google: 'This agent needs the Google AI (Gemini) provider to search the web. Change its AI provider or turn web search off.',
+    web_browsing_cost_unknown: 'Web search is paused because this model’s cost cannot be safely checked against the business spending limit. Choose a supported Google model or contact an administrator.',
+    provider_not_configured: 'The selected AI provider is not connected. Ask an owner or admin to finish provider setup.',
+    provider_rate_or_quota_limit: 'The AI provider is rate-limiting requests or has reached its usage quota. Check provider billing and try again.',
+    provider_unavailable: 'The AI provider is temporarily unavailable. Your message has been kept so you can retry.',
+    conversation_memory_unavailable: 'Recent conversation context could not be loaded. Your message has been kept so you can retry.',
+    usage_preflight_unavailable: 'The business usage allowance could not be checked, so the request was not sent. Please retry shortly.',
+    usage_finalize_failed: 'The reply could not be safely recorded against the business usage limit. Contact an administrator before retrying.',
+    empty_provider_response: 'The provider returned an empty reply. Your message has been kept so you can retry.',
+    request_input_token_limit: 'This message and the saved context are longer than the current plan allows. Shorten the message or reduce the agent’s saved knowledge.',
+    plan_response_limits_invalid: 'The agent response limits are not configured correctly. Contact support.'
+  };
+  if (codeMessages[code]) message = codeMessages[code];
+  if (!message) {
+    if (status === 404) message = 'The chat service endpoint is unavailable. The backend function may be missing or outdated.';
+    else if (status === 401 || status === 403) message = 'Your session or access permission could not be verified. Refresh the page and sign in again.';
+    else if (status === 429) message = 'The service is temporarily rate-limiting requests. Please retry shortly.';
+    else if (status !== undefined && status >= 500) message = 'The chat service is temporarily unavailable. Your message has been kept so you can retry.';
+    else if (error instanceof Error && /network|fetch/i.test(error.message)) message = 'Connection problem. Check your internet connection and retry.';
+    else message = 'The agent could not complete this request. Your message has been kept so you can retry.';
+  }
+
+  const nonRetryable = new Set([
+    'web_browsing_disabled', 'web_browsing_requires_google', 'web_browsing_cost_unknown',
+    'provider_not_configured', 'invalid_api_key', 'provider_access_denied',
+    'model_not_found', 'request_input_token_limit', 'plan_response_limits_invalid',
+    'usage_finalize_failed'
+  ]);
+  const retryable = !nonRetryable.has(code) && (
+    status === 429 || (status !== undefined && status >= 500) ||
+    ['provider_rate_or_quota_limit', 'provider_unavailable', 'provider_request_failed', 'conversation_memory_unavailable', 'usage_preflight_unavailable', 'empty_provider_response'].includes(code) ||
+    (status === undefined && Boolean(error)
+  ));
+  return { message, code, retryable };
+}
 
 async function responseErrorMessage(error: unknown): Promise<string> {
   const context = (error as { context?: unknown } | null)?.context;
@@ -239,6 +306,10 @@ export default function App() {
   const [chatSearchQueries, setChatSearchQueries] = useState<string[]>([]);
   const [chatSearchSuggestionHtml, setChatSearchSuggestionHtml] = useState('');
   const [chatError, setChatError] = useState('');
+  const [chatFailureCode, setChatFailureCode] = useState('');
+  const [chatRetryable, setChatRetryable] = useState(false);
+  const [chatRetryMessage, setChatRetryMessage] = useState('');
+  const [chatIsSearchRequest, setChatIsSearchRequest] = useState(false);
   const [chatBusy, setChatBusy] = useState(false);
   const [mobileMenu, setMobileMenu] = useState(false);
 
@@ -935,28 +1006,95 @@ export default function App() {
     else setMessages(data ?? []);
   }
 
-  async function sendTestMessage(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!chatAgent || !org || !chatDraft.trim()) return;
-    const message = chatDraft.trim(); setChatDraft('');
-    setChatMessages((items) => [...items, { role: 'user', content: message }]);
-    setChatBusy(true); setChatError('');
-    const { data, error: invokeError } = await supabase.functions.invoke('agentflow-agent-chat', {
-      body: { organizationId: org.id, agentId: chatAgent.id, conversationId: chatConversationId || undefined, channelId: testChannelId || undefined, message }
-    });
-    if (invokeError || !data?.reply) {
-      const providerMessage = data?.error ?? (invokeError ? await responseErrorMessage(invokeError) : '');
-      setChatError(providerMessage || friendlyError(invokeError, 'Your agent could not reply. Please try again.'));
-    } else {
+  async function requestChatMessage(message: string, appendUserMessage = true) {
+    if (!chatAgent || !org || !message.trim() || chatBusy) return;
+    const cleanMessage = message.trim();
+    const searchRequested = isExplicitWebSearchRequest(cleanMessage);
+    const browsingMode = getAgentBrowsingMode(chatAgent);
+    if (appendUserMessage) setChatMessages((items) => [...items, { role: 'user', content: cleanMessage }]);
+    setChatDraft('');
+    setChatBusy(true);
+    setChatError('');
+    setChatFailureCode('');
+    setChatRetryable(false);
+    setChatRetryMessage('');
+    setChatSources([]);
+    setChatSearchQueries([]);
+    setChatSearchSuggestionHtml('');
+    setChatIsSearchRequest(searchRequested);
+
+    try {
+      if (searchRequested && browsingMode === 'off') {
+        setChatFailureCode('web_browsing_disabled');
+        setChatError('Web search is turned off for this agent. An owner or admin can enable “Only when the user asks” in Agent Settings.');
+        setChatDraft(cleanMessage);
+        return;
+      }
+      if (searchRequested && chatAgent.model_provider !== 'google') {
+        setChatFailureCode('web_browsing_requires_google');
+        setChatError('This agent needs the Google AI (Gemini) provider to search the web. Change its AI provider or turn web search off.');
+        setChatDraft(cleanMessage);
+        return;
+      }
+
+      const { data, error: invokeError } = await supabase.functions.invoke('agentflow-agent-chat', {
+        body: {
+          organizationId: org.id,
+          agentId: chatAgent.id,
+          conversationId: chatConversationId || undefined,
+          channelId: testChannelId || undefined,
+          message: cleanMessage
+        }
+      });
+
+      if (invokeError || !data?.reply || data?.ok === false) {
+        const failure = await responseErrorDetails(invokeError, data as Record<string, unknown> | null);
+        setChatError(failure.message);
+        setChatFailureCode(failure.code);
+        setChatRetryable(failure.retryable);
+        setChatRetryMessage(cleanMessage);
+        setChatDraft(cleanMessage);
+        return;
+      }
+
       setChatMessages((items) => [...items, { role: 'assistant', content: data.reply as string }]);
       setChatSources((data.sources ?? []) as GroundingSource[]);
       setChatSearchQueries((data.searchQueries ?? []) as string[]);
       setChatSearchSuggestionHtml(typeof data.searchSuggestionHtml === 'string' ? data.searchSuggestionHtml : '');
-      setChatConversationId(data.conversationId as string);
-      await loadBusinessAccount();
+      setChatConversationId(typeof data.conversationId === 'string' ? data.conversationId : chatConversationId);
+      setChatRetryMessage('');
+      setChatFailureCode('');
+      setChatRetryable(false);
+      void loadBusinessAccount();
       if (role === 'owner' || role === 'admin') void loadUsageSummary(org.id);
+    } catch (requestError) {
+      const failure = await responseErrorDetails(requestError);
+      setChatError(failure.message);
+      setChatFailureCode(failure.code || 'request_failed');
+      setChatRetryable(true);
+      setChatRetryMessage(cleanMessage);
+      setChatDraft(cleanMessage);
+    } finally {
+      setChatBusy(false);
     }
-    setChatBusy(false);
+  }
+
+  async function sendTestMessage(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!chatDraft.trim()) return;
+    await requestChatMessage(chatDraft.trim(), true);
+  }
+
+  async function retryTestMessage() {
+    if (!chatRetryMessage || chatBusy) return;
+    await requestChatMessage(chatRetryMessage, false);
+  }
+
+  function openChatAgentSettings() {
+    if (!chatAgent || (role !== 'owner' && role !== 'admin')) return;
+    const selectedAgent = chatAgent;
+    setChatAgent(null);
+    void openAgentForm(selectedAgent);
   }
 
   async function signOut() { await supabase.auth.signOut(); }
@@ -973,7 +1111,14 @@ export default function App() {
   if (!org) return <div className="onboarding"><div className="onboarding-brand"><Brand /></div><div className="onboarding-card"><div className="eyebrow"><Sparkles size={14} /> FIRST, YOUR BUSINESS</div><h1>Which business are you setting up?</h1><p className="muted">Set up your business account. You will be its owner and can invite your team later.</p><form className="form-stack" onSubmit={createBusinessAccount}><label>Business name<input value={orgName} onChange={(e) => setOrgName(e.target.value)} placeholder="e.g. Tobi Tech" minLength={2} required /></label>{error && <Notice kind="error">{error}</Notice>}<button className="button primary wide" disabled={busy}>{busy ? 'Creating…' : 'Create business account'}<ArrowUpRight size={16} /></button></form><div className="onboarding-note"><ShieldCheck size={16} /> Your business information is kept separate and protected.</div><button className="text-button signout" onClick={() => void signOut()}>Sign out</button></div></div>;
 
   const metric = (label: string, value: string, note: string, Icon: typeof Activity) => <div className="metric" key={label}><div className="metric-top"><span>{label}</span><i><Icon size={17} /></i></div><strong>{value}</strong><small>{note}</small></div>;
-  const agentTest = (agent: Agent, channelId = '') => { setChatAgent(agent); setTestChannelId(channelId); setChatConversationId(''); setChatMessages([]); setChatSources([]); setChatSearchQueries([]); setChatSearchSuggestionHtml(''); setChatError(''); };
+  const chatBrowsingMode: WebBrowsingMode = chatAgent ? getAgentBrowsingMode(chatAgent) : 'off';
+  const draftRequestsWebSearch = isExplicitWebSearchRequest(chatDraft);
+  const agentTest = (agent: Agent, channelId = '') => {
+    setChatAgent(agent); setTestChannelId(channelId); setChatConversationId('');
+    setChatDraft(''); setChatMessages([]); setChatSources([]); setChatSearchQueries([]);
+    setChatSearchSuggestionHtml(''); setChatError(''); setChatFailureCode('');
+    setChatRetryable(false); setChatRetryMessage(''); setChatIsSearchRequest(false);
+  };
 
   function renderPage(): ReactNode {
     // This renderer is declared before the authentication/business-account guards below.
@@ -1133,9 +1278,9 @@ export default function App() {
     {mobileMenu && <button className="mobile-scrim" aria-label="Close menu" onClick={() => setMobileMenu(false)} />}
     <main className="main-area"><header className="topbar"><div className="topbar-left"><button className="mobile-menu" onClick={() => setMobileMenu(true)}><Command size={18} /></button><div className="breadcrumb">Business <span>/</span> {pageTitle[page]}</div></div><div className="topbar-right"><span className="live-indicator"><i className={'status-dot ' + (health?.status === 'ok' ? 'online' : '')} />{health?.status === 'ok' ? 'AgentFlow ready' : 'AgentFlow checking'}</span><button className="icon-button" onClick={() => void loadBusinessAccount()} title="Refresh business account"><RefreshCw size={16} /></button><div className="topbar-avatar">{initials(session.user.email ?? 'User')}</div></div></header><div className="page-content">{error && <div className="notice error global-error"><AlertCircle size={16} /><span>{error}</span><button className="notice-close" onClick={() => setError('')}><X size={14} /></button></div>}{renderPage()}</div></main>
 
-    {agentModal && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setAgentModal(false); }}><section className="modal-card"><div className="modal-heading"><div><div className="eyebrow">{editingAgent ? 'AGENT SETTINGS' : 'NEW AGENT'}</div><h2>{editingAgent ? 'Edit your agent' : 'Create an agent'}</h2></div><button className="icon-button" onClick={() => setAgentModal(false)}><X size={17} /></button></div><form className="form-stack" onSubmit={saveAgent}><label>Agent name<input value={agentDraft.name} onChange={(e) => setAgentDraft({ ...agentDraft, name: e.target.value })} placeholder="e.g. Customer Support" minLength={2} required /></label><label>Description<input value={agentDraft.description} onChange={(e) => setAgentDraft({ ...agentDraft, description: e.target.value })} placeholder="What should this agent own?" /></label><div className="form-grid"><label>What should this agent help with?<select value={agentDraft.agent_type} onChange={(e) => setAgentDraft({ ...agentDraft, agent_type: e.target.value })}><option value="customer_support">Customer support</option><option value="sales">Sales</option><option value="operations">Operations</option><option value="custom">Custom</option></select></label><label>Launch status<select value={agentDraft.status} onChange={(e) => setAgentDraft({ ...agentDraft, status: e.target.value })}><option value="draft">Draft</option><option value="active">Active</option><option value="paused">Paused</option></select></label></div><div className="form-grid"><label>AI service<select value={agentDraft.model_provider} onChange={(e) => { const provider = e.target.value as ProviderKey; const available = (health?.providerStatus?.[provider]?.models ?? []).filter((model) => provider !== 'google' || !/^gemini-2\.5-/i.test(model)); const preferred = provider === 'openai' ? available.find((model) => /mini/i.test(model)) : provider === 'anthropic' ? available.find((model) => /haiku/i.test(model)) : available.find((model) => model === 'gemini-3.5-flash-lite') ?? available.find((model) => /flash/i.test(model)); const suggested = preferred ?? available[0] ?? (provider === 'openai' ? 'gpt-4.1-mini' : provider === 'anthropic' ? 'claude-3-5-haiku-latest' : 'gemini-3.5-flash-lite'); setAgentDraft({ ...agentDraft, model_provider: provider, model_name: available.includes(agentDraft.model_name) ? agentDraft.model_name : suggested }); }}><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option><option value="google">Google AI</option></select></label><label>AI model{(() => { const available = (health?.providerStatus?.[agentDraft.model_provider as ProviderKey]?.models ?? []).filter((model) => agentDraft.model_provider !== 'google' || !/^gemini-2\.5-/i.test(model)); const options = agentDraft.model_name && !available.includes(agentDraft.model_name) ? [agentDraft.model_name, ...available] : available; return options.length ? <select value={agentDraft.model_name} onChange={(e) => setAgentDraft({ ...agentDraft, model_name: e.target.value })} required>{options.map((model) => <option key={model} value={model}>{model}{model === agentDraft.model_name && !available.includes(model) ? ' · Current model' : ''}</option>)}</select> : <input value={agentDraft.model_name} onChange={(e) => setAgentDraft({ ...agentDraft, model_name: e.target.value })} required />; })()}<small className="field-help">{health?.providerStatus?.[agentDraft.model_provider as ProviderKey]?.state === 'connected' ? 'Choose from models returned by this provider. If none are listed, enter a model ID manually.' : 'Connect this provider to load its available models. You can still enter a model ID manually.'}</small></label></div><label>How much can this agent do?<select value={agentDraft.autonomy_level} onChange={(e) => setAgentDraft({ ...agentDraft, autonomy_level: e.target.value })}><option value="guarded">Guarded — ask before most actions</option><option value="balanced">Balanced — approval for sensitive actions</option><option value="high">High — broader autonomy within tool permissions</option></select></label><label>Instructions for this agent<textarea rows={5} value={agentDraft.system_prompt} onChange={(e) => setAgentDraft({ ...agentDraft, system_prompt: e.target.value })} required /></label><label>Welcome message<input value={agentDraft.welcome_message} onChange={(e) => setAgentDraft({ ...agentDraft, welcome_message: e.target.value })} /></label><div className="agent-controls-panel"><div><div className="eyebrow">CONVERSATION MEMORY</div><strong>Remember recent conversation context</strong><p className="muted">When enabled, the agent can refer to recent messages in this same conversation. It cannot use memory to bypass permissions.</p></div><label className="switch-row"><span>Use conversation memory</span><input type="checkbox" checked={memoryEnabled} onChange={(e) => setMemoryEnabled(e.target.checked)} /></label>{memoryEnabled && <label>Recent messages to remember<select value={memoryTurns} onChange={(e) => setMemoryTurns(e.target.value)}><option value="6">6 messages</option><option value="12">12 messages</option><option value="20">20 messages</option></select></label>}</div><div className="agent-controls-panel"><div><div className="eyebrow">INTERNET ACCESS</div><strong>When can this agent browse the web?</strong><p className="muted">Browsing is checked on the server and consumes the same organisation AI spending allowance and hard cap. Business actions and approvals remain separate.</p></div><label>Web browsing<select value={webBrowsingMode} onChange={(e) => setWebBrowsingMode(e.target.value as 'off' | 'when_requested' | 'automatic')}><option value="off">Never browse</option><option value="when_requested">Only when the user asks</option><option value="automatic">Automatically for current information</option></select><small className="field-help">Grounded web search currently requires Google AI (Gemini). Source links are returned with grounded answers.</small></label></div><div className="agent-controls-panel"><div><div className="eyebrow">AGENT TOOLS</div><strong>Choose what this agent is allowed to do</strong><p className="muted">Customer records and follow-up tasks always require a business owner or admin to approve each action.</p></div><label className="tool-toggle-row"><span><strong>Search customers</strong><small>Read-only lookup by name or email</small></span><input type="checkbox" checked={agentToolFlags.search_customers} onChange={(e) => setAgentToolFlags({ ...agentToolFlags, search_customers: e.target.checked })} /></label><label className="tool-toggle-row"><span><strong>Create customer records</strong><small>Approval required before a record is added</small></span><input type="checkbox" checked={agentToolFlags.create_customer} onChange={(e) => setAgentToolFlags({ ...agentToolFlags, create_customer: e.target.checked })} /></label><label className="tool-toggle-row"><span><strong>Create follow-up tasks</strong><small>Approval required before a task is created</small></span><input type="checkbox" checked={agentToolFlags.create_follow_up} onChange={(e) => setAgentToolFlags({ ...agentToolFlags, create_follow_up: e.target.checked })} /></label></div><Notice kind="info">Your agent can only use the tools you turn on. Sensitive actions remain protected by human approval.</Notice><div className="modal-actions"><button type="button" className="button ghost" onClick={() => setAgentModal(false)}>Cancel</button><button className="button primary" disabled={busy}>{busy ? 'Saving…' : editingAgent ? 'Save changes' : 'Create agent'}<ArrowUpRight size={15} /></button></div></form></section></div>}
+    {agentModal && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setAgentModal(false); }}><section className="modal-card"><div className="modal-heading"><div><div className="eyebrow">{editingAgent ? 'AGENT SETTINGS' : 'NEW AGENT'}</div><h2>{editingAgent ? 'Edit your agent' : 'Create an agent'}</h2></div><button className="icon-button" onClick={() => setAgentModal(false)}><X size={17} /></button></div><form className="form-stack" onSubmit={saveAgent}><label>Agent name<input value={agentDraft.name} onChange={(e) => setAgentDraft({ ...agentDraft, name: e.target.value })} placeholder="e.g. Customer Support" minLength={2} required /></label><label>Description<input value={agentDraft.description} onChange={(e) => setAgentDraft({ ...agentDraft, description: e.target.value })} placeholder="What should this agent own?" /></label><div className="form-grid"><label>What should this agent help with?<select value={agentDraft.agent_type} onChange={(e) => setAgentDraft({ ...agentDraft, agent_type: e.target.value })}><option value="customer_support">Customer support</option><option value="sales">Sales</option><option value="operations">Operations</option><option value="custom">Custom</option></select></label><label>Launch status<select value={agentDraft.status} onChange={(e) => setAgentDraft({ ...agentDraft, status: e.target.value })}><option value="draft">Draft</option><option value="active">Active</option><option value="paused">Paused</option></select></label></div><div className="form-grid"><label>AI service<select value={agentDraft.model_provider} onChange={(e) => { const provider = e.target.value as ProviderKey; const available = (health?.providerStatus?.[provider]?.models ?? []).filter((model) => provider !== 'google' || !/^gemini-2\.5-/i.test(model)); const preferred = provider === 'openai' ? available.find((model) => /mini/i.test(model)) : provider === 'anthropic' ? available.find((model) => /haiku/i.test(model)) : available.find((model) => model === 'gemini-3.5-flash-lite') ?? available.find((model) => /flash/i.test(model)); const suggested = preferred ?? available[0] ?? (provider === 'openai' ? 'gpt-4.1-mini' : provider === 'anthropic' ? 'claude-3-5-haiku-latest' : 'gemini-3.5-flash-lite'); setAgentDraft({ ...agentDraft, model_provider: provider, model_name: available.includes(agentDraft.model_name) ? agentDraft.model_name : suggested }); }}><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option><option value="google">Google AI</option></select></label><label>AI model{(() => { const available = (health?.providerStatus?.[agentDraft.model_provider as ProviderKey]?.models ?? []).filter((model) => agentDraft.model_provider !== 'google' || !/^gemini-2\.5-/i.test(model)); const options = agentDraft.model_name && !available.includes(agentDraft.model_name) ? [agentDraft.model_name, ...available] : available; return options.length ? <select value={agentDraft.model_name} onChange={(e) => setAgentDraft({ ...agentDraft, model_name: e.target.value })} required>{options.map((model) => <option key={model} value={model}>{model}{model === agentDraft.model_name && !available.includes(model) ? ' · Current model' : ''}</option>)}</select> : <input value={agentDraft.model_name} onChange={(e) => setAgentDraft({ ...agentDraft, model_name: e.target.value })} required />; })()}<small className="field-help">{health?.providerStatus?.[agentDraft.model_provider as ProviderKey]?.state === 'connected' ? 'Choose from models returned by this provider. If none are listed, enter a model ID manually.' : 'Connect this provider to load its available models. You can still enter a model ID manually.'}</small></label></div><label>How much can this agent do?<select value={agentDraft.autonomy_level} onChange={(e) => setAgentDraft({ ...agentDraft, autonomy_level: e.target.value })}><option value="guarded">Guarded — ask before most actions</option><option value="balanced">Balanced — approval for sensitive actions</option><option value="high">High — broader autonomy within tool permissions</option></select></label><label>Instructions for this agent<textarea rows={5} value={agentDraft.system_prompt} onChange={(e) => setAgentDraft({ ...agentDraft, system_prompt: e.target.value })} required /></label><label>Welcome message<input value={agentDraft.welcome_message} onChange={(e) => setAgentDraft({ ...agentDraft, welcome_message: e.target.value })} /></label><div className="agent-controls-panel"><div><div className="eyebrow">CONVERSATION MEMORY</div><strong>Remember recent conversation context</strong><p className="muted">When enabled, the agent can refer to recent messages in this same conversation. It cannot use memory to bypass permissions.</p></div><label className="switch-row"><span>Use conversation memory</span><input type="checkbox" checked={memoryEnabled} onChange={(e) => setMemoryEnabled(e.target.checked)} /></label>{memoryEnabled && <label>Recent messages to remember<select value={memoryTurns} onChange={(e) => setMemoryTurns(e.target.value)}><option value="6">6 messages</option><option value="12">12 messages</option><option value="20">20 messages</option></select></label>}</div><div className="agent-controls-panel"><div><div className="eyebrow">INTERNET ACCESS</div><strong>Control web search for this agent</strong><p className="muted">Choose when this agent may search public websites. Grounded searches count toward the organisation’s AI usage allowance and hard spending cap. This permission does not grant business-action access.</p></div><label>Web browsing permission<select value={webBrowsingMode} onChange={(e) => setWebBrowsingMode(e.target.value as 'off' | 'when_requested' | 'automatic')}><option value="off">Off — never search</option><option value="when_requested">When asked — search only on explicit request</option><option value="automatic">Automatic — search for current information</option></select><small className="field-help">Requires Google AI (Gemini). Search-enabled replies include source links. Existing customer, task and approval permissions stay separate.</small></label></div><div className="agent-controls-panel"><div><div className="eyebrow">AGENT TOOLS</div><strong>Choose what this agent is allowed to do</strong><p className="muted">Customer records and follow-up tasks always require a business owner or admin to approve each action.</p></div><label className="tool-toggle-row"><span><strong>Search customers</strong><small>Read-only lookup by name or email</small></span><input type="checkbox" checked={agentToolFlags.search_customers} onChange={(e) => setAgentToolFlags({ ...agentToolFlags, search_customers: e.target.checked })} /></label><label className="tool-toggle-row"><span><strong>Create customer records</strong><small>Approval required before a record is added</small></span><input type="checkbox" checked={agentToolFlags.create_customer} onChange={(e) => setAgentToolFlags({ ...agentToolFlags, create_customer: e.target.checked })} /></label><label className="tool-toggle-row"><span><strong>Create follow-up tasks</strong><small>Approval required before a task is created</small></span><input type="checkbox" checked={agentToolFlags.create_follow_up} onChange={(e) => setAgentToolFlags({ ...agentToolFlags, create_follow_up: e.target.checked })} /></label></div><Notice kind="info">Your agent can only use the tools you turn on. Sensitive actions remain protected by human approval.</Notice><div className="modal-actions"><button type="button" className="button ghost" onClick={() => setAgentModal(false)}>Cancel</button><button className="button primary" disabled={busy}>{busy ? 'Saving…' : editingAgent ? 'Save changes' : 'Create agent'}<ArrowUpRight size={15} /></button></div></form></section></div>}
 
-    {chatAgent && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setChatAgent(null); }}><section className="chat-modal"><div className="modal-heading"><div className="chat-title"><div className="agent-avatar"><Bot size={19} /></div><div><h2>{chatAgent.name}</h2><small>{pretty(chatAgent.model_provider)} · {chatAgent.model_name}</small></div></div><button className="icon-button" onClick={() => setChatAgent(null)}><X size={17} /></button></div>{channels.some((item) => item.agent_id === chatAgent.id && item.status === 'connected') && <label className="chat-channel-select">Test as channel<select value={testChannelId} onChange={(e) => { setTestChannelId(e.target.value); setChatConversationId(''); }}><option value="">Agent preview (no channel)</option>{channels.filter((item) => item.agent_id === chatAgent.id && item.status === 'connected').map((item) => <option key={item.id} value={item.id}>{item.display_name} · {pretty(item.channel_type)}</option>)}</select></label>}<div className="chat-messages">{chatMessages.length ? chatMessages.map((item, index) => <div className={'chat-line ' + item.role} key={item.role + index}><small>{item.role === 'assistant' ? chatAgent.name : 'You'}</small><p>{item.content}</p></div>) : <div className="chat-welcome"><div className="agent-avatar"><Sparkles size={19} /></div><strong>{chatAgent.welcome_message}</strong><span>Send a message to see how your agent responds.</span></div>}{chatBusy && <div className="typing"><i /><i /><i /> Preparing a reply</div>}{chatError && <Notice kind="error">{chatError}</Notice>}{chatSearchQueries.length > 0 && <small className="muted">Web searches: {chatSearchQueries.join(' · ')}</small>}{chatSources.length > 0 && <div className="grounding-sources"><strong>Sources</strong>{chatSources.map((source) => <a key={source.url} href={source.url} target="_blank" rel="noreferrer">{source.title}</a>)}</div>}{chatSearchSuggestionHtml && <iframe title="Google Search suggestions" sandbox="" srcDoc={chatSearchSuggestionHtml} style={{width:'100%',height:88,border:0,background:'transparent'}} />}</div><form className="chat-compose" onSubmit={sendTestMessage}><input value={chatDraft} onChange={(e) => setChatDraft(e.target.value)} placeholder="Write a test message…" disabled={chatBusy} /><button className="button primary" disabled={chatBusy || !chatDraft.trim()}><Send size={16} /></button></form><small className="chat-footnote"><ShieldCheck size={13} /> This preview does not execute external business actions.</small></section></div>}
+    {chatAgent && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setChatAgent(null); }}><section className="chat-modal"><div className="modal-heading"><div className="chat-heading-group"><div className="chat-title"><div className="agent-avatar"><Bot size={19} /></div><div className="chat-heading-copy"><h2>{chatAgent.name}</h2><small>{pretty(chatAgent.model_provider)} · {chatAgent.model_name}</small></div></div><div className={'chat-access-pill ' + (chatBrowsingMode === 'off' ? 'off' : chatAgent.model_provider !== 'google' ? 'warning' : 'on')}><Globe size={13} /><span>{chatBrowsingMode === 'off' ? 'Web search off' : chatAgent.model_provider !== 'google' ? 'Google AI required' : chatBrowsingMode === 'when_requested' ? 'Search when asked' : 'Automatic search'}</span></div></div><div className="chat-header-actions">{(role === 'owner' || role === 'admin') && <button className="chat-settings-link" onClick={openChatAgentSettings}><Settings size={13} /> Access</button>}<button className="icon-button" onClick={() => setChatAgent(null)} aria-label="Close test conversation"><X size={17} /></button></div></div>{channels.some((item) => item.agent_id === chatAgent.id && item.status === 'connected') && <label className="chat-channel-select">Test as channel<select value={testChannelId} onChange={(e) => { setTestChannelId(e.target.value); setChatConversationId(''); }}><option value="">Agent preview (no channel)</option>{channels.filter((item) => item.agent_id === chatAgent.id && item.status === 'connected').map((item) => <option key={item.id} value={item.id}>{item.display_name} · {pretty(item.channel_type)}</option>)}</select></label>}<div className="chat-messages" aria-live="polite">{chatMessages.length ? chatMessages.map((item, index) => <div className={'chat-line ' + item.role} key={item.role + index}><small>{item.role === 'assistant' ? chatAgent.name : 'You'}</small><p>{item.content}</p></div>) : <div className="chat-welcome"><div className="agent-avatar"><Sparkles size={19} /></div><strong>{chatAgent.welcome_message}</strong><span>Send a message to see how your agent responds.</span></div>}{chatBusy && <div className="typing" role="status"><i /><i /><i /> {chatIsSearchRequest ? 'Searching the web and preparing a reply…' : 'Preparing a reply…'}</div>}{chatError && <div role="alert" className={'chat-error-card ' + (chatFailureCode === 'web_browsing_disabled' || chatFailureCode === 'web_browsing_requires_google' ? 'access-error' : '')}><div className="chat-error-heading"><AlertCircle size={17} /><div><strong>{chatFailureCode === 'web_browsing_disabled' ? 'Web search is disabled' : chatFailureCode === 'web_browsing_requires_google' ? 'Google AI is required' : chatRetryable ? 'The reply was interrupted' : 'Could not complete this request'}</strong><p>{chatError}</p></div></div><div className="chat-error-actions">{chatRetryable && chatRetryMessage && <button type="button" className="button ghost small" disabled={chatBusy} onClick={() => void retryTestMessage()}><RefreshCw size={13} /> Try again</button>}{(chatFailureCode === 'web_browsing_disabled' || chatFailureCode === 'web_browsing_requires_google') && (role === 'owner' || role === 'admin') && <button type="button" className="button ghost small" onClick={openChatAgentSettings}><Settings size={13} /> Open agent settings</button>}</div></div>}{chatSearchQueries.length > 0 && <small className="muted">Web searches: {chatSearchQueries.join(' · ')}</small>}{chatSources.length > 0 && <div className="grounding-sources"><strong>Sources</strong>{chatSources.map((source) => <a key={source.url} href={source.url} target="_blank" rel="noreferrer">{source.title}</a>)}</div>}{chatSearchSuggestionHtml && <iframe title="Google Search suggestions" sandbox="" srcDoc={chatSearchSuggestionHtml} style={{width:'100%',height:88,border:0,background:'transparent'}} />}</div>{draftRequestsWebSearch && !chatError && <div className={'chat-search-hint ' + (chatBrowsingMode === 'off' ? 'disabled' : chatAgent.model_provider !== 'google' ? 'warning' : 'ready')}><Globe size={15} /><span>{chatBrowsingMode === 'off' ? 'This request needs web search, but browsing is off for this agent.' : chatAgent.model_provider !== 'google' ? 'Web search requires the Google AI (Gemini) provider.' : 'This message will use grounded Google Search. Search costs count toward your business AI allowance.'}</span>{chatBrowsingMode === 'off' && (role === 'owner' || role === 'admin') && <button type="button" onClick={openChatAgentSettings}>Enable</button>}</div>}<form className="chat-compose" onSubmit={sendTestMessage}><input value={chatDraft} onChange={(e) => { setChatDraft(e.target.value); if (chatError) { setChatError(''); setChatFailureCode(''); setChatRetryable(false); setChatRetryMessage(''); } }} placeholder="Message your agent…" aria-label="Message your agent" disabled={chatBusy} /><button className="button primary" type="submit" aria-label="Send message" title="Send message" disabled={chatBusy || !chatDraft.trim()}>{chatBusy ? <RefreshCw size={16} className="spin" /> : <Send size={16} />}</button></form><small className="chat-footnote"><ShieldCheck size={13} /> This preview does not execute external business actions.</small></section></div>}
   </div>;
 }
 
