@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
   Activity, AlertCircle, ArrowUpRight, Bot, Check, CheckCircle2, ChevronDown,
-  Command, CreditCard, Database, FileText, Globe, LayoutDashboard, LogOut,
-  MessageCircle, MessageSquare, MoreHorizontal, Plus, RefreshCw, Search, Send,
+  Command, CreditCard, Database, FileText, Globe, LayoutDashboard, LogOut, Menu,
+  MessageCircle, MessageSquare, MessageSquarePlus, History, MoreHorizontal, Plus, RefreshCw, Search, Send,
   Settings, ShieldCheck, Sparkles, Trash2, X, Zap, Users, ListTodo, CalendarClock, FileUp,
 } from 'lucide-react';
 import type { Session } from '@supabase/supabase-js';
@@ -55,6 +55,7 @@ type Customer = { id: string; full_name: string | null; email: string | null; ph
 type AgentTask = { id: string; title: string; description: string; status: string; due_at: string | null; created_at: string; agent_id: string };
 type PlanPrice = { plan_code: 'starter' | 'growth' | 'business'; display_name: string; amount: number; firstPaymentAmount: number; discountPercent: number; currency: string; interval: string };
 type ChatMessage = { role: 'user' | 'assistant'; content: string };
+type ChatHistoryItem = { id: string; subject: string | null; last_message_at: string | null; created_at: string; channel_id: string | null };
 type WebBrowsingMode = 'off' | 'when_requested' | 'automatic';
 const getAgentBrowsingMode = (agent: Agent): WebBrowsingMode => {
   const settings = agent.settings && typeof agent.settings === 'object' ? agent.settings : {};
@@ -89,9 +90,12 @@ const navigation: { id: Page; label: string; icon: typeof LayoutDashboard }[] = 
   { id: 'usage', label: 'Plan & billing', icon: CreditCard },
   { id: 'settings', label: 'Settings', icon: Settings }
 ];
+const allowedModelProvidersForPlan = (planCode?: string | null): ProviderKey[] =>
+  planCode === 'business' ? ['google', 'openai', 'anthropic'] : planCode === 'growth' ? ['google', 'openai'] : ['google'];
+const defaultModelForProvider = (provider: ProviderKey) => provider === 'google' ? 'gemini-3.5-flash-lite' : provider === 'openai' ? 'gpt-5.4-mini' : 'claude-haiku-4-5-20251001';
 const blankAgent = {
   name: '', description: '', agent_type: 'customer_support', status: 'draft',
-  autonomy_level: 'balanced', model_provider: 'openai', model_name: 'gpt-4.1-mini',
+  autonomy_level: 'balanced', model_provider: 'google', model_name: 'gemini-3.5-flash-lite',
   system_prompt: 'You are a helpful business assistant. Use trusted business knowledge. Never claim an action was completed unless the system confirms it. Ask for approval before sensitive actions.',
   welcome_message: 'Hello! How can I help you today?'
 };
@@ -302,6 +306,8 @@ export default function App() {
   const [chatConversationId, setChatConversationId] = useState('');
   const [chatDraft, setChatDraft] = useState('');
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [chatHistory, setChatHistory] = useState<ChatHistoryItem[]>([]);
+  const [chatHistoryLoading, setChatHistoryLoading] = useState(false);
   const [chatSources, setChatSources] = useState<GroundingSource[]>([]);
   const [chatSearchQueries, setChatSearchQueries] = useState<string[]>([]);
   const [chatSearchSuggestionHtml, setChatSearchSuggestionHtml] = useState('');
@@ -613,7 +619,7 @@ export default function App() {
       model_provider: agent.model_provider,
       model_name: agent.model_provider === 'google' && /^gemini-2\.5-/i.test(agent.model_name) ? 'gemini-3.5-flash-lite' : agent.model_name,
       system_prompt: agent.system_prompt, welcome_message: agent.welcome_message
-    } : { ...blankAgent });
+    } : { ...blankAgent, model_provider: allowedModelProvidersForPlan(subscription?.plan_code)[0], model_name: defaultModelForProvider(allowedModelProvidersForPlan(subscription?.plan_code)[0]) });
     const settings = agent?.settings ?? {};
     setMemoryEnabled(settings.conversation_memory_enabled !== false);
     setMemoryTurns(['6', '12', '20'].includes(String(settings.conversation_memory_turns ?? 12)) ? String(settings.conversation_memory_turns ?? 12) : '12');
@@ -638,6 +644,9 @@ export default function App() {
     event.preventDefault();
     if (!org || !session?.user) return;
     if (agentDraft.name.trim().length < 2) { setError('Agent name must contain at least 2 characters.'); return; }
+    if (!allowedModelProvidersForPlan(subscription?.plan_code).includes(agentDraft.model_provider as ProviderKey) && (!editingAgent || editingAgent.model_provider !== agentDraft.model_provider)) {
+      setError('That AI provider is not included in your current plan. Upgrade your plan to unlock it.'); return;
+    }
     setBusy(true); setError('');
     const payload = {
       organization_id: org.id, name: agentDraft.name.trim(), description: agentDraft.description.trim(),
@@ -1113,11 +1122,44 @@ export default function App() {
   const metric = (label: string, value: string, note: string, Icon: typeof Activity) => <div className="metric" key={label}><div className="metric-top"><span>{label}</span><i><Icon size={17} /></i></div><strong>{value}</strong><small>{note}</small></div>;
   const chatBrowsingMode: WebBrowsingMode = chatAgent ? getAgentBrowsingMode(chatAgent) : 'off';
   const draftRequestsWebSearch = isExplicitWebSearchRequest(chatDraft);
+  async function loadChatHistory(agent: Agent, channelId = '') {
+    if (!org?.id) return;
+    setChatHistoryLoading(true);
+    let query = supabase.from('conversations')
+      .select('id,subject,last_message_at,created_at,channel_id')
+      .eq('organization_id', org.id).eq('agent_id', agent.id)
+      .contains('metadata', { is_test: true })
+      .order('last_message_at', { ascending: false, nullsFirst: false }).limit(20);
+    query = channelId ? query.eq('channel_id', channelId) : query.is('channel_id', null);
+    const { data, error: historyError } = await query;
+    if (historyError) setChatError(friendlyError(historyError, 'We could not load previous chats. You can still start a new chat.'));
+    else setChatHistory((data ?? []) as ChatHistoryItem[]);
+    setChatHistoryLoading(false);
+  }
+
+  async function resumeChatConversation(item: ChatHistoryItem) {
+    if (!org?.id || !chatAgent) return;
+    setChatBusy(true); setChatError(''); setChatFailureCode('');
+    const { data, error: messageError } = await supabase.from('messages')
+      .select('role,content').eq('organization_id', org.id).eq('conversation_id', item.id)
+      .in('role', ['user', 'assistant']).order('created_at', { ascending: true }).limit(100);
+    if (messageError) {
+      setChatError(friendlyError(messageError, 'We could not reopen this chat. Please try again.'));
+      setChatBusy(false); return;
+    }
+    setChatConversationId(item.id);
+    setChatMessages((data ?? []).filter((row: any) => row.role === 'user' || row.role === 'assistant').map((row: any) => ({ role: row.role, content: String(row.content ?? '') })));
+    setChatSources([]); setChatSearchQueries([]); setChatSearchSuggestionHtml('');
+    setChatRetryMessage(''); setChatRetryable(false); setChatDraft('');
+    setChatBusy(false);
+  }
+
   const agentTest = (agent: Agent, channelId = '') => {
     setChatAgent(agent); setTestChannelId(channelId); setChatConversationId('');
-    setChatDraft(''); setChatMessages([]); setChatSources([]); setChatSearchQueries([]);
+    setChatDraft(''); setChatMessages([]); setChatSources([]); setChatSearchQueries([]); setChatHistory([]);
     setChatSearchSuggestionHtml(''); setChatError(''); setChatFailureCode('');
     setChatRetryable(false); setChatRetryMessage(''); setChatIsSearchRequest(false);
+    void loadChatHistory(agent, channelId);
   };
 
   function renderPage(): ReactNode {
