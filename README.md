@@ -21,7 +21,7 @@ This archive contains the tracked project source at the \`fix/web-browsing-inten
 - Source branch: \`fix/web-browsing-intent-detection\`
 - Source revision at export: \`fad6c50753aa13caca40eee5037b555613a1b2bf\`
 - GitHub pull request: https://github.com/wunmiade69-sudo/goke-ai-agentflow/pull/4
-- Vercel preview: https://agentflow-source-fixed-2apm06cv3-paxibot.vercel.app
+- Vercel preview: https://agentflow-source-fixed-jtzsc3727-paxibot.vercel.app
 - The Vercel preview build for this revision reached \`READY\` and its GitHub Vercel status is \`success\`.
 - This verifies the TypeScript/Vite build. It does not verify external provider, channel webhook or live browsing behaviour.
 
