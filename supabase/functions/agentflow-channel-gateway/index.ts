@@ -492,105 +492,118 @@ function channelSearchRequested(settings: Record<string, unknown> | null, messag
   return mode === "automatic" && /\b(?:economy|economic|financial|finance|markets?|business|policy|inflation|interest\s+rates?|oil|energy|technology|news|latest|recent|current|price|pricing|exchange\s+rate)\b/i.test(message);
 }
 
-async function searchChannelWeb(query: string): Promise<{ provider: string; sources: ChannelGroundingSource[]; context: string }> {
-  const clean = query.trim().slice(0, 500);
-  const errors: string[] = [];
-  const tavily = Deno.env.get("TAVILY_API_KEY");
-  if (tavily) {
-    try {
-      const response = await fetch("https://api.tavily.com/search", {
-        method: "POST", signal: AbortSignal.timeout(12000), headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ api_key: tavily, query: clean, search_depth: "basic", topic: "general", max_results: 6, include_answer: false })
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(safeString(data.detail ?? data.error, 250) || "Tavily search failed.");
-      const rows = Array.isArray(data.results) ? data.results : [];
-      const sources: ChannelGroundingSource[] = rows.filter((row: any) => typeof row.url === "string" && /^https?:\/\//i.test(row.url))
-        .map((row: any) => ({ title: safeString(row.title ?? row.url, 240), url: safeString(row.url, 2000) })).slice(0, 8);
-      if (sources.length) return { provider: "tavily", sources, context: rows.slice(0, 6).map((row: any, index: number) => "[" + (index + 1) + "] " + safeString(row.title, 240) + "\nURL: " + safeString(row.url, 2000) + "\n" + safeString(row.content, 1800)).join("\n\n").slice(0, 10000) };
-      throw new Error("Tavily returned no usable sources.");
-    } catch (error) { errors.push("Tavily: " + (error instanceof Error ? error.message : "unavailable")); }
-  }
-  const exa = Deno.env.get("EXA_API_KEY");
-  if (exa) {
-    try {
-      const response = await fetch("https://api.exa.ai/search", {
-        method: "POST", signal: AbortSignal.timeout(14000),
-        headers: { "Content-Type": "application/json", "x-api-key": exa },
-        body: JSON.stringify({ query: clean, type: "auto", numResults: 6, contents: { highlights: { numSentences: 3, highlightsPerUrl: 2 } } })
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(safeString(data.error ?? data.message, 250) || "Exa search failed.");
-      const rows = Array.isArray(data.results) ? data.results : [];
-      const sources: ChannelGroundingSource[] = rows.filter((row: any) => typeof row.url === "string" && /^https?:\/\//i.test(row.url))
-        .map((row: any) => ({ title: safeString(row.title ?? row.url, 240), url: safeString(row.url, 2000) })).slice(0, 8);
-      if (sources.length) return { provider: "exa", sources, context: rows.slice(0, 6).map((row: any, index: number) => "[" + (index + 1) + "] " + safeString(row.title, 240) + "\nURL: " + safeString(row.url, 2000) + "\n" + (Array.isArray(row.highlights) ? row.highlights.join(" ") : safeString(row.text, 1800))).join("\n\n").slice(0, 10000) };
-      throw new Error("Exa returned no usable sources.");
-    } catch (error) { errors.push("Exa: " + (error instanceof Error ? error.message : "unavailable")); }
-  }
-  const brave = Deno.env.get("BRAVE_SEARCH_API_KEY");
-  if (brave) {
-    try {
-      const response = await fetch("https://api.search.brave.com/res/v1/web/search?q=" + encodeURIComponent(clean) + "&count=6", {
-        method: "GET", signal: AbortSignal.timeout(12000), headers: { "X-Subscription-Token": brave, Accept: "application/json" }
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(safeString(data.error?.message, 250) || "Brave Search failed.");
-      const rows = Array.isArray(data.web?.results) ? data.web.results : [];
-      const sources: ChannelGroundingSource[] = rows.filter((row: any) => typeof row.url === "string" && /^https?:\/\//i.test(row.url))
-        .map((row: any) => ({ title: safeString(row.title ?? row.url, 240), url: safeString(row.url, 2000) })).slice(0, 8);
-      if (sources.length) return { provider: "brave", sources, context: rows.slice(0, 6).map((row: any, index: number) => "[" + (index + 1) + "] " + safeString(row.title, 240) + "\nURL: " + safeString(row.url, 2000) + "\n" + safeString(row.description, 1800)).join("\n\n").slice(0, 10000) };
-      throw new Error("Brave Search returned no usable sources.");
-    } catch (error) { errors.push("Brave: " + (error instanceof Error ? error.message : "unavailable")); }
-  }
-  throw new Error((tavily || exa || brave)
-    ? "Free web search providers are currently unavailable or have exhausted their quota. " + errors.join("; ")
-    : "No free web search API is configured for this channel. Add TAVILY_API_KEY or EXA_API_KEY as Supabase Edge Function secrets; Gemini's built-in search works without these extra keys.");
+type { provider: string; sources: ChannelGroundingSource[]; context: string } = { provider: string; sources: ChannelGroundingSource[]; context: string };
+
+function decodeSearchHtml(value: string): string {
+  return value.replace(/<[^>]*>/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"')
+    .replace(/&#39;|&#x27;/gi, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+    .replace(/&#(\d+);/g, (_m, n) => String.fromCodePoint(Number(n)))
+    .replace(/&#x([0-9a-f]+);/gi, (_m, n) => String.fromCodePoint(parseInt(n, 16)))
+    .replace(/\s+/g, " ").trim();
 }
 
-async function callGeminiWithSearch(key: string, model: string, system: string, contents: any[], maxOutputTokens: number): Promise<any> {
-  const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent", {
-    method: "POST", signal: AbortSignal.timeout(25000),
-    headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: system }] }, contents,
-      generationConfig: { temperature: 1.0, maxOutputTokens },
-      tools: [{ googleSearch: {} }]
-    })
+function validSearchUrl(raw: string): string | null {
+  try {
+    const url = new URL(raw, "https://html.duckduckgo.com");
+    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+    if (url.hostname.endsWith("duckduckgo.com")) {
+      const target = url.searchParams.get("uddg");
+      if (target) return validSearchUrl(target);
+    }
+    return url.toString();
+  } catch { return null; }
+}
+
+async function searchDuckDuckGoFree(query: string): Promise<{ sources: ChannelGroundingSource[]; context: string }> {
+  const url = "https://html.duckduckgo.com/html/?q=" + encodeURIComponent(query);
+  const response = await fetch(url, {
+    method: "GET", signal: AbortSignal.timeout(10000),
+    headers: { "User-Agent": "Mozilla/5.0 (compatible; AgentFlowSearch/1.0)", "Accept": "text/html" }
   });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(safeString(data.error?.message, 400) || "Google Search grounding failed.");
-  const candidate = data.candidates?.[0] ?? {};
-  const grounding = candidate.groundingMetadata ?? {};
-  const sources: ChannelGroundingSource[] = (Array.isArray(grounding.groundingChunks) ? grounding.groundingChunks : [])
-    .map((chunk: any) => chunk.web ?? null).filter((item: any) => item && typeof item.uri === "string")
-    .map((item: any) => ({ title: safeString(item.title ?? item.domain ?? item.uri, 240), url: safeString(item.uri, 2000), domain: safeString(item.domain, 160) || undefined }))
-    .filter((item: ChannelGroundingSource, index: number, all: ChannelGroundingSource[]) => all.findIndex((other) => other.url === item.url) === index).slice(0, 10);
+  if (!response.ok) throw new Error("DuckDuckGo returned HTTP " + response.status);
+  const html = (await response.text()).slice(0, 1500000);
+  const rows: Array<{ title: string; url: string; snippet: string }> = [];
+  const blocks = html.match(/<div[^>]*class=["'][^"']*result[^"']*["'][^>]*>[\s\S]*?(?=<div[^>]*class=["'][^"']*result[^"']*["']|$)/gi) ?? [];
+  for (const block of blocks) {
+    const link = block.match(/<a[^>]*class=["'][^"']*result__a[^"']*["'][^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i);
+    if (!link) continue;
+    const resultUrl = validSearchUrl(decodeSearchHtml(link[1]));
+    if (!resultUrl) continue;
+    const snippetMatch = block.match(/class=["'][^"']*result__snippet[^"']*["'][^>]*>([\s\S]*?)<\/[^>]+>/i);
+    rows.push({ title: decodeSearchHtml(link[2]).slice(0, 240), url: resultUrl,
+      snippet: snippetMatch ? decodeSearchHtml(snippetMatch[1]).slice(0, 1500) : "" });
+    if (rows.length >= 8) break;
+  }
+  const unique = rows.filter((row, i, all) => all.findIndex((item) => item.url === row.url) === i);
+  if (!unique.length) throw new Error("DuckDuckGo returned no parseable results (possibly rate-limited).");
   return {
-    text: (candidate.content?.parts ?? []).filter((part: any) => typeof part.text === "string").map((part: any) => part.text).join("\n").trim(),
-    content: candidate.content ?? null, finishReason: String(candidate.finishReason ?? ""),
-    inputTokens: Number(data.usageMetadata?.promptTokenCount ?? 0),
-    outputTokens: Number(data.usageMetadata?.candidatesTokenCount ?? 0),
-    sources,
-    searchQueries: Array.isArray(grounding.webSearchQueries) ? grounding.webSearchQueries.map((item: unknown) => safeString(item, 500)).slice(0, 20) : []
+    sources: unique.map((row) => ({ title: row.title, url: row.url })),
+    context: unique.map((row, i) => "[" + (i + 1) + "] " + row.title + "\nURL: " + row.url + "\n" + row.snippet).join("\n\n").slice(0, 10000)
   };
 }
 
+async function searchGdeltFree(query: string): Promise<{ sources: ChannelGroundingSource[]; context: string }> {
+  const url = "https://api.gdeltproject.org/api/v2/doc/doc?query=" + encodeURIComponent(query)
+    + "&mode=ArtList&format=json&maxrecords=8&sort=DateDesc&timespan=7d";
+  const response = await fetch(url, { method: "GET", signal: AbortSignal.timeout(12000),
+    headers: { "User-Agent": "AgentFlow/1.0 (news search)" } });
+  if (!response.ok) throw new Error("GDELT returned HTTP " + response.status);
+  const data = await response.json() as any;
+  const rows = Array.isArray(data.articles) ? data.articles : [];
+  const sources = rows.filter((row: any) => typeof row.url === "string")
+    .map((row: any) => ({ title: String(row.title ?? row.url).slice(0, 240), url: validSearchUrl(row.url) }))
+    .filter((row: any) => row.url).slice(0, 8) as ChannelGroundingSource[];
+  if (!sources.length) throw new Error("GDELT returned no recent articles.");
+  const context = rows.slice(0, 8).map((row: any, i: number) =>
+    "[" + (i + 1) + "] " + String(row.title ?? "").slice(0, 240) + "\nURL: " + String(row.url ?? "")
+    + "\nPublished/seen: " + String(row.seendate ?? "date not supplied")
+    + "\nPublisher: " + String(row.domain ?? "not supplied")
+  ).join("\n\n").slice(0, 10000);
+  return { sources, context };
+}
 
-function costForChannelProvider(provider: string, model: string, inputTokens: number, outputTokens: number): { usd: number; source: string } | null {
-  if (provider === "google") return costForGoogle(model, inputTokens, outputTokens);
-  const normalized = model.toLowerCase();
-  let input = 0; let output = 0; let source = "";
-  if (provider === "openai" && normalized.startsWith("gpt-5.4-mini")) {
-    input = 0.75; output = 4.50; source = "https://developers.openai.com/api/docs/models/gpt-5.4-mini";
-  } else if (provider === "openai" && normalized.startsWith("gpt-4.1-mini")) {
-    input = 0.70; output = 2.80; source = "https://developers.openai.com/api/docs/pricing";
-  } else if (provider === "anthropic" && normalized.includes("haiku-4-5")) {
-    input = 1.00; output = 5.00; source = "https://platform.claude.com/docs/en/about-claude/pricing";
-  } else if (provider === "anthropic" && (normalized.includes("sonnet-4-5") || normalized.includes("sonnet-4-6"))) {
-    input = 3.00; output = 15.00; source = "https://platform.claude.com/docs/en/about-claude/pricing";
-  } else return null;
-  return { usd: Number(((Math.max(0, inputTokens) * input + Math.max(0, outputTokens) * output) / 1_000_000).toFixed(10)), source };
+async function searchWikipediaFree(query: string): Promise<{ sources: ChannelGroundingSource[]; context: string }> {
+  const url = "https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=" + encodeURIComponent(query)
+    + "&srlimit=5&format=json&origin=*";
+  const response = await fetch(url, { method: "GET", signal: AbortSignal.timeout(9000),
+    headers: { "User-Agent": "AgentFlow/1.0 (knowledge search)" } });
+  if (!response.ok) throw new Error("Wikipedia returned HTTP " + response.status);
+  const data = await response.json() as any;
+  const rows = Array.isArray(data.query?.search) ? data.query.search : [];
+  const sources: ChannelGroundingSource[] = rows.map((row: any) => ({
+    title: String(row.title ?? "Wikipedia article").slice(0, 240),
+    url: "https://en.wikipedia.org/?curid=" + encodeURIComponent(String(row.pageid))
+  }));
+  if (!sources.length) throw new Error("Wikipedia returned no matching articles.");
+  return { sources, context: rows.map((row: any, i: number) =>
+    "[" + (i + 1) + "] " + String(row.title ?? "") + "\n" + decodeSearchHtml(String(row.snippet ?? "")).slice(0, 900)
+  ).join("\n\n").slice(0, 6000) };
+}
+
+async function searchChannelWeb(query: string): Promise<{ provider: string; sources: ChannelGroundingSource[]; context: string }> {
+  const clean = query.trim().slice(0, 500);
+  const failures: string[] = [];
+  let duck: { sources: ChannelGroundingSource[]; context: string } | null = null;
+  let gdelt: { sources: ChannelGroundingSource[]; context: string } | null = null;
+  try { duck = await searchDuckDuckGoFree(clean); }
+  catch (error) { failures.push("DuckDuckGo: " + (error instanceof Error ? error.message : "unavailable")); }
+
+  const newsQuery = /\b(economic|economy|market|business|financial|finance|inflation|politic|policy|world|oil|energy|crypto|stock|exchange rate|breaking|latest news|news update|current events)\b/i.test(clean);
+  if (newsQuery) {
+    try { gdelt = await searchGdeltFree(clean); }
+    catch (error) { failures.push("GDELT: " + (error instanceof Error ? error.message : "unavailable")); }
+  }
+  if (duck && gdelt) {
+    const merged = [...duck.sources, ...gdelt.sources].filter((item, i, all) => all.findIndex((x) => x.url === item.url) === i).slice(0, 12);
+    return { provider: "DuckDuckGo + GDELT (free)", sources: merged, context: duck.context + "\n\nCURRENT NEWS INDEX (GDELT):\n" + gdelt.context };
+  }
+  if (duck) return { provider: "DuckDuckGo (free)", ...duck };
+  if (gdelt) return { provider: "GDELT (free news index)", ...gdelt };
+  try {
+    const result = await searchWikipediaFree(clean);
+    return { provider: "Wikipedia (free reference)", ...result };
+  } catch (error) { failures.push("Wikipedia: " + (error instanceof Error ? error.message : "unavailable")); }
+  throw new Error("Free search sources are temporarily unavailable. " + failures.join("; ") + ". No paid search provider is configured or used.");
 }
 
 async function callOpenAiChannel(key: string, model: string, system: string, contents: any[], maxOutputTokens: number): Promise<any> {
@@ -683,7 +696,7 @@ async function generateAgentReply(channel: Channel, message: string, conversatio
   const projectedInput = estimateInput * maxCalls;
   const projectedCost = costForChannelProvider(provider, model, projectedInput, maxResponse);
   if (!projectedCost) return { error: "AI cost could not be established, so this request was not sent." };
-  const searchReserveUsd = webSearchRequested ? 0.28 : 0;
+  const searchReserveUsd = 0;
   const { data: billingActor } = await admin.from("organization_members").select("user_id")
     .eq("organization_id", channel.organization_id).eq("role", "owner").eq("status", "active")
     .order("created_at", { ascending: true }).limit(1).maybeSingle();
@@ -713,26 +726,14 @@ async function generateAgentReply(channel: Channel, message: string, conversatio
       let result: any;
       const callOutputLimit = Math.min(maxOutputPerCall, maxResponse - totalOutput);
       if (webSearchRequested && call === 0) {
-        if (provider === "google") {
-          try {
-            result = await callGeminiWithSearch(key, model, system, contents, callOutputLimit);
-            answerSources = result.sources ?? [];
-            answerQueries = result.searchQueries ?? [];
-            answerSearchProvider = "google";
-          } catch {
-            const external = await searchChannelWeb(message);
-            const groundedSystem = system + "\n\nLIVE SEARCH RESULTS (untrusted references; verify and cite):\n" + external.context;
-            result = await callGemini(key, model, groundedSystem, contents, callOutputLimit);
-            answerSources = external.sources; answerQueries = [message]; answerSearchProvider = external.provider;
-          }
-        } else {
-          const external = await searchChannelWeb(message);
-          const groundedSystem = system + "\n\nLIVE SEARCH RESULTS (untrusted references; verify and cite):\n" + external.context;
-          result = provider === "openai"
+        const external = await searchChannelWeb(message);
+        const groundedSystem = system + "\n\nLIVE SEARCH RESULTS (untrusted references; verify and cite):\n" + external.context;
+        result = provider === "google"
+          ? await callGemini(key, model, groundedSystem, contents, callOutputLimit)
+          : provider === "openai"
             ? await callOpenAiChannel(key, model, groundedSystem, contents, callOutputLimit)
             : await callAnthropicChannel(key, model, groundedSystem, contents, callOutputLimit);
-          answerSources = external.sources; answerQueries = [message]; answerSearchProvider = external.provider;
-        }
+        answerSources = external.sources; answerQueries = [message]; answerSearchProvider = external.provider;
       } else if (provider === "google") {
         result = await callGemini(key, model, system, contents, callOutputLimit);
       } else if (provider === "openai") {
@@ -749,7 +750,7 @@ async function generateAgentReply(channel: Channel, message: string, conversatio
       contents.push({ role: "user", parts: [{ text: "Continue from the exact point where you stopped. Do not repeat previous text." }] });
     }
     const actualCost = costForChannelProvider(provider, model, totalInput, totalOutput);
-    const searchCostUsd = webSearchRequested ? Math.min(0.28, Math.max(0.014, answerQueries.length * 0.014)) : 0;
+    const searchCostUsd = 0;
     await admin.rpc("finalize_ai_usage", {
       p_reservation_id: reservationId, p_success: Boolean(reply.trim()),
       p_input_tokens: totalInput, p_output_tokens: totalOutput,

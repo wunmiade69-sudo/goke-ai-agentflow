@@ -2,25 +2,23 @@
 
 This document covers the development-branch implementation. Production Edge Functions and provider secrets are not changed by the source-code pull request.
 
-## Configure server-side web search
+## Configure genuinely free web search
 
-Search API keys belong in **Supabase Dashboard → Project → Edge Functions → Secrets**. Never place them in Vite variables, browser local storage, source files, chat messages, or Git.
+AgentFlow's default web-search path does not use paid search APIs, paid credits, promotional credits or provider API keys.
 
-The chat and channel gateways support these external search providers in fallback order:
+Search sources, in order:
 
-1. Tavily: one basic search generally consumes one credit. Its free allowance is limited and can stop when exhausted.
-2. Exa: can be used as the next provider when its API key and account credits are available.
-3. Brave Search: can be used as the final provider when its API key and credit balance are available.
+1. **DuckDuckGo HTML Search** — general web results, no API key. This is an unofficial server-side HTML integration, not a supported DuckDuckGo search API. DuckDuckGo may throttle automated traffic; AgentFlow falls back instead of pretending the search succeeded.
+2. **GDELT DOC 2.0** — no API key or subscription; used alongside DuckDuckGo for economic, financial, political, world and breaking-news searches. GDELT is a news index, not a market-price feed, and its DOC API asks clients to keep requests at or below one every five seconds.
+3. **Wikipedia / MediaWiki API** — no API key; encyclopedic fallback for background facts only. It is not used as evidence of breaking news.
 
-Add one or more of these secrets to enable the matching adapters:
+The official DuckDuckGo Instant Answer API is not a full web-results API. Do not mistake it for one. The implementation therefore parses DuckDuckGo's HTML results page, which is less stable and may be throttled. Search results are combined with GDELT for current-news queries when available.
 
-- `TAVILY_API_KEY`
-- `EXA_API_KEY`
-- `BRAVE_SEARCH_API_KEY`
+No `TAVILY_API_KEY`, `EXA_API_KEY`, `BRAVE_SEARCH_API_KEY` or Google Search grounding quota is required or used by this default path. Do not add a paid search provider as a fallback. If all free sources are unavailable, AgentFlow must clearly report that live search is temporarily unavailable rather than silently returning an ungrounded answer.
 
-Gemini agents use native Google Search grounding first, so they do not need one of the external search keys if the existing Google AI key and model support grounding. If Google grounding fails, Gemini can use the configured external search adapters. OpenAI and Claude agents require at least one external search API key.
+Search has no per-query API charge in this design. AI model token usage still costs money and continues to be reserved and charged against the existing plan limits and the hard AI spending cap. This change does not make Gemini, OpenAI or Claude model inference free.
 
-Free allowances are provider-specific, rate-limited and subject to change. When all configured providers have exhausted quota or are unavailable, AgentFlow reports that live search is unavailable rather than silently giving an ungrounded answer. The existing AI usage reservation is used for model and search estimates. Search and model usage are still subject to plan caps.
+For higher reliability at scale, a self-hosted SearXNG instance is a possible future no-API-key metasearch option. SearXNG software is free/open source, but hosting it still has infrastructure costs; it is not required for the current implementation.
 
 ## Supported channel setup
 
