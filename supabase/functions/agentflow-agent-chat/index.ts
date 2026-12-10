@@ -1216,7 +1216,7 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
   const projectedTokens = projectedInputTokenTotal + maxOutputTokensPerResponse;
   const projectedCost = estimateProviderCost(provider, effectiveModelName, projectedInputTokenTotal, maxOutputTokensPerResponse);
   if (webBrowsingRequested && projectedCost.usd === null) {
-    return json({ ok: false, error: 'Web browsing is paused for this model because its AI cost cannot be estimated safely against your business spending cap. Select a supported model with a verified token price or contact your administrator.', code: 'web_browsing_cost_unknown' }, 409);
+    return json({ ok: false, error: 'Web browsing is paused for this model because its AI cost cannot be estimated safely against your business spending cap. Select a supported model with a verified token price or contact your administrator.', code: 'web_browsing_cost_unknown', conversationId }, 409);
   }
   // Public search adapters used here require no API key and have no per-query API fee.
   // Reserve only the model cost; retain the normal hard AI-spend ceiling.
@@ -1236,7 +1236,7 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
   }
   if (reservation.allowed !== true) {
     const isRateLimited = String(reservation.code ?? '').startsWith('rate_limit_');
-    return json({ ok: false, error: reservation.message ?? 'The AI usage allowance has been reached.', code: reservation.code ?? 'usage_limit_reached', usage: reservation, retryAfterSeconds: reservation.retryAfterSeconds ?? null }, isRateLimited ? 429 : 200);
+    return json({ ok: false, error: reservation.message ?? 'The AI usage allowance has been reached.', code: reservation.code ?? 'usage_limit_reached', usage: reservation, retryAfterSeconds: reservation.retryAfterSeconds ?? null, conversationId }, isRateLimited ? 429 : 200);
   }
   const reservationId = String(reservation.reservationId ?? '');
   if (!validUuid(reservationId)) {
