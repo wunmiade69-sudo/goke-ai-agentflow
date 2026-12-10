@@ -521,7 +521,7 @@ async function searchWikipediaFree(query: string): Promise<{ sources: GroundingS
   ).join("\\n\\n").slice(0, 6000) };
 }
 
-async function searchFreeWeb(query: string): Promise<ZERO_COST_RESULT> {
+async function callExternalWebSearch(query: string): Promise<ExternalSearchResult> {
   const clean = query.trim().slice(0, 500);
   const failures: string[] = [];
   try {
