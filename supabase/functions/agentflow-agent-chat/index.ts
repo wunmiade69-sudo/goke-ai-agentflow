@@ -1150,7 +1150,6 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
   }
   // Public search adapters used here require no API key and have no per-query API fee.
   // Reserve only the model cost; retain the normal hard AI-spend ceiling.
-  const groundingReserveUsd = 0;
   const projectedCostUsd = projectedCost.usd;
   const { data: reservation, error: reservationError } = await ctx.supabaseAdmin.rpc('reserve_ai_usage', {
     p_organization_id: organizationId,
