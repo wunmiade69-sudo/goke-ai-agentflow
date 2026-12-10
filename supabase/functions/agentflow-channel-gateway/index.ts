@@ -15,7 +15,7 @@ const BASE_URL = SUPABASE_URL.replace(/\/$/, "") + "/functions/v1/agentflow-chan
 type Channel = {
   id: string; organization_id: string; agent_id: string; channel_type: string;
   display_name: string; status: string; public_identifier: string | null;
-  webhook_secret_hash: string | null; settings: Record<string, unknown> | null;
+  webhook_secret_hash: string | null; connected_at?: string | null; settings: Record<string, unknown> | null;
 };
 
 function json(data: unknown, status = 200, origin = "*"): Response {
@@ -393,6 +393,7 @@ async function configureChannel(req: Request): Promise<Response> {
   if (existing) {
     const { data, error } = await admin.from("channels").update({
       agent_id: agentId, display_name: displayName, status: nextStatus,
+      connected_at: type === "website" ? (existing.connected_at ?? new Date().toISOString()) : existing.connected_at,
       public_identifier: publicIdentifier, webhook_secret_hash: webhookSecretHash, settings,
       updated_at: new Date().toISOString()
     }).eq("id", existing.id).select("*").single();
@@ -631,7 +632,6 @@ async function generateAgentReply(channel: Channel, message: string, conversatio
   };
   const key = providerKeys[provider] ?? "";
   if (!["google", "openai", "anthropic"].includes(provider)) return { error: "This AI provider is not enabled for channel conversations." };
-  if (!key) return { error: "The Google AI provider key is not configured for this workspace." };
   const { data: subscription } = await admin.from("subscriptions").select("plan_code,status,current_period_end")
     .eq("organization_id", channel.organization_id).maybeSingle();
   if (!subscription || !["active", "trial"].includes(subscription.status)
@@ -742,8 +742,9 @@ async function generateAgentReply(channel: Channel, message: string, conversatio
       totalInput += result.inputTokens; totalOutput += result.outputTokens;
       if (result.text) reply += (reply ? "\n" : "") + result.text;
       if (result.finishReason.toLowerCase() !== "max_tokens" && result.finishReason.toLowerCase() !== "max_tokens_reached") break;
-      if (!result.content || call + 1 >= maxCalls || totalOutput >= maxResponse) break;
-      contents.push(result.content);
+      if ((provider === "google" && !result.content) || call + 1 >= maxCalls || totalOutput >= maxResponse) break;
+      if (provider === "google") contents.push(result.content);
+      else contents.push({ role: "model", parts: [{ text: String(result.text ?? "") }] });
       contents.push({ role: "user", parts: [{ text: "Continue from the exact point where you stopped. Do not repeat previous text." }] });
     }
     const actualCost = costForChannelProvider(provider, model, totalInput, totalOutput);
@@ -765,7 +766,7 @@ async function generateAgentReply(channel: Channel, message: string, conversatio
     };
   } catch (error) {
     failureCode = error instanceof Error && error.name === "TimeoutError" ? "provider_timeout" : "provider_request_failed";
-    const actualCost = costForGoogle(model, totalInput, totalOutput);
+    const actualCost = costForChannelProvider(provider, model, totalInput, totalOutput);
     await admin.rpc("finalize_ai_usage", {
       p_reservation_id: reservationId, p_success: false,
       p_input_tokens: totalInput, p_output_tokens: totalOutput,
