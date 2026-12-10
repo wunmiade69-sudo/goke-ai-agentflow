@@ -19,6 +19,8 @@ type ProviderResult = {
   sources?: GroundingSource[];
   searchQueries?: string[];
   searchSuggestionHtml?: string;
+  provider?: string;
+  model?: string;
 };
 type ConversationTurn = { role: 'user' | 'assistant'; content: string };
 type RequestBody = {
@@ -92,6 +94,7 @@ class ProviderHttpError extends Error {
 
 function estimateProviderCost(provider: string, model: string, inputTokens: number, outputTokens: number): { usd: number | null; source: string | null } {
   const normalized = model.toLowerCase();
+  if (provider === 'openrouter' && normalized.startsWith('openrouter/free')) return { usd: 0, source: 'https://openrouter.ai/collections/free-models/' };
   let inputUsdPerMillion: number | null = null;
   let outputUsdPerMillion: number | null = null;
   let sourceUrl: string | null = null;
@@ -331,6 +334,23 @@ async function callAnthropic(key: string, model: string, system: string, message
     toolCalls: (data.content ?? []).filter((part: any) => part.type === 'tool_use').slice(0, 4).map((part: any) => ({
       id: String(part.id ?? crypto.randomUUID()), name: String(part.name ?? ''), arguments: parseToolArguments(part.input)
     }))
+  };
+}
+
+async function callOpenRouterFree(key: string, system: string, message: string, history: ConversationTurn[], maxOutputTokens: number): Promise<ProviderResult> {
+  const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    method: 'POST', signal: AbortSignal.timeout(18000),
+    headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', 'HTTP-Referer': 'https://goke-ai-agentflow.vercel.app', 'X-Title': 'Goke AI AgentFlow' },
+    body: JSON.stringify({ model: 'openrouter/free', messages: [{ role: 'system', content: system }, ...history, { role: 'user', content: message }], temperature: 0.35, max_tokens: maxOutputTokens })
+  });
+  const data = await response.json() as any;
+  if (!response.ok) throw new Error(data.error?.message ?? 'OpenRouter free fallback is unavailable');
+  const responseMessage = data.choices?.[0]?.message ?? {};
+  return {
+    reply: typeof responseMessage.content === 'string' ? responseMessage.content.trim() : '',
+    inputTokens: data.usage?.prompt_tokens ?? 0, outputTokens: data.usage?.completion_tokens ?? 0,
+    finishReason: String(data.choices?.[0]?.finish_reason ?? ''), toolCalls: [],
+    provider: 'openrouter', model: String(data.model ?? 'openrouter/free')
   };
 }
 
@@ -1039,6 +1059,9 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
   let accumulatedReply = '';
   let continuationHistory = conversationHistory;
   let continuationMessage = message;
+  let activeProvider = provider;
+  let activeModel = effectiveModelName;
+  let activeProviderKey = providerKey;
   try {
     while (providerCallCount < maxProviderCallsPerResponse && result.outputTokens < maxOutputTokensPerResponse) {
       const currentInputEstimate = new TextEncoder().encode([
@@ -1056,24 +1079,38 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
       const callTools = providerCallCount === 0 && !webBrowsingRequested ? availableTools : [];
       let callResult: ProviderResult;
       try {
-        if (provider === 'openai') callResult = await callOpenAI(providerKey, effectiveModelName, systemPrompt, continuationMessage, callTools, continuationHistory, callOutputLimit);
-        else if (provider === 'anthropic') callResult = await callAnthropic(providerKey, effectiveModelName, systemPrompt, continuationMessage, callTools, continuationHistory, callOutputLimit);
+        if (activeProvider === 'openrouter') callResult = await callOpenRouterFree(activeProviderKey, systemPrompt, continuationMessage, continuationHistory, callOutputLimit);
+        else if (activeProvider === 'openai') callResult = await callOpenAI(activeProviderKey, activeModel, systemPrompt, continuationMessage, callTools, continuationHistory, callOutputLimit);
+        else if (activeProvider === 'anthropic') callResult = await callAnthropic(activeProviderKey, activeModel, systemPrompt, continuationMessage, callTools, continuationHistory, callOutputLimit);
         else if (webBrowsingRequested && providerCallCount === 0) {
-          callResult = await callGoogleSearch(providerKey, effectiveModelName, systemPrompt, continuationMessage, continuationHistory, callOutputLimit);
+          callResult = await callGoogleSearch(activeProviderKey, activeModel, systemPrompt, continuationMessage, continuationHistory, callOutputLimit);
         } else {
-          callResult = await callGoogle(providerKey, effectiveModelName, systemPrompt, continuationMessage, callTools, continuationHistory, callOutputLimit);
+          callResult = await callGoogle(activeProviderKey, activeModel, systemPrompt, continuationMessage, callTools, continuationHistory, callOutputLimit);
         }
       } catch (continuationError) {
-        if (providerCallCount > 0 && accumulatedReply.trim()) {
-          continuationInterrupted = true;
-          break;
+        const fallbackKey = Deno.env.get('OPENROUTER_API_KEY');
+        const primaryAuthFailure = continuationError instanceof ProviderHttpError && [401, 403].includes(continuationError.httpStatus);
+        if (providerCallCount === 0 && activeProvider !== 'openrouter' && fallbackKey && !webBrowsingRequested && availableTools.length === 0 && !primaryAuthFailure) {
+          try {
+            callResult = await callOpenRouterFree(fallbackKey, systemPrompt, message, conversationHistory, callOutputLimit);
+            activeProvider = 'openrouter';
+            activeModel = callResult.model ?? 'openrouter/free';
+            activeProviderKey = fallbackKey;
+          } catch {
+            if (providerCallCount > 0 && accumulatedReply.trim()) { continuationInterrupted = true; break; }
+            throw continuationError;
+          }
+        } else {
+          if (providerCallCount > 0 && accumulatedReply.trim()) { continuationInterrupted = true; break; }
+          throw continuationError;
         }
-        throw continuationError;
       }
 
       providerCallCount += 1;
       result.inputTokens += Math.max(0, Number(callResult.inputTokens) || 0);
       result.outputTokens += Math.max(0, Number(callResult.outputTokens) || 0);
+      if (callResult.provider) activeProvider = callResult.provider;
+      if (callResult.model) activeModel = callResult.model;
       result.finishReason = String(callResult.finishReason ?? '');
       if (callResult.sources?.length) {
         result.sources = [...(result.sources ?? []), ...callResult.sources]
@@ -1099,7 +1136,7 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
     }
     result.reply = accumulatedReply.trim();
   } catch (providerError) {
-    const failureCost = estimateProviderCost(provider, effectiveModelName, result.inputTokens, result.outputTokens);
+    const failureCost = estimateProviderCost(activeProvider, activeModel, result.inputTokens, result.outputTokens);
     if (providerError instanceof ProviderHttpError) {
       const failure = providerFailure(providerError.httpStatus);
       await ctx.supabaseAdmin.rpc('finalize_ai_usage', {
@@ -1286,7 +1323,7 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
     { organization_id: organizationId, conversation_id: conversationId, direction: 'inbound', role: 'user', content: message, input_tokens: 0, output_tokens: 0, delivery_status: 'logged', metadata: { channel_id: channelId || null, test: true } },
     {
       organization_id: organizationId, conversation_id: conversationId, direction: 'outbound', role: 'assistant',
-      content: finalReply, provider, model_name: effectiveModelName, input_tokens: result.inputTokens,
+      content: finalReply, provider: activeProvider, model_name: activeModel, input_tokens: result.inputTokens,
       output_tokens: result.outputTokens, delivery_status: 'logged',
       metadata: {
         channel_id: channelId || null, grounded_search_queries: result.searchQueries ?? [],
@@ -1305,7 +1342,7 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
 
   await admin.from('conversations').update({ last_message_at: new Date().toISOString() }).eq('id', conversationId).eq('organization_id', organizationId);
   return json({
-    reply: finalReply, conversationId, channelId: channelId || null, provider, model: effectiveModelName,
+    reply: finalReply, conversationId, channelId: channelId || null, provider: activeProvider, model: activeModel,
     inputTokens: result.inputTokens, outputTokens: result.outputTokens, providerCalls: providerCallCount,
     pendingApprovals: pendingActionSummaries.length, sources: result.sources ?? [],
     searchQueries: result.searchQueries ?? [], searchSuggestionHtml: result.searchSuggestionHtml ?? null,
