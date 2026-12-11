@@ -268,11 +268,12 @@ export default function CommunityMissionsPanel({ organizationId, currentUserId, 
 
   async function loadLeaderboard() {
     if (!communityId) { setLeaderboard([]); return; }
-    const { data, error: rpcError } = await supabase.rpc("agentflow_community_leaderboard", {
-      p_organization_id: organizationId, p_community_id: communityId, p_limit: 20
-    });
-    if (rpcError) setError("Leaderboard could not be loaded: " + rpcError.message);
-    else setLeaderboard((data ?? []) as Leader[]);
+    try {
+      const result = await invokeAction("get_community_leaderboard", { communityId, limit: 20 });
+      setLeaderboard((result.rows ?? []) as Leader[]);
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Leaderboard could not be loaded.");
+    }
   }
 
   useEffect(() => { if (section === "leaderboard") void loadLeaderboard(); }, [section, communityId]);
