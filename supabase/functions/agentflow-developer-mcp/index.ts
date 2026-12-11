@@ -239,8 +239,8 @@ async function loadToken(req: Request) {
   const raw = header.replace(/^Bearer\s+/i, "").trim();
   if (!raw.startsWith("goke_dev_")) return null;
   const tokenHash = await sha256(raw);
-  const { data } = await admin.from("developer_agent_tokens").select("id,organization_id,project_id,label,provider,scopes,revoked_at")
-    .eq("token_hash", tokenHash).is("revoked_at", null).maybeSingle();
+  const { data } = await admin.from("developer_agent_tokens").select("id,organization_id,project_id,label,provider,scopes,revoked_at,expires_at")
+    .eq("token_hash", tokenHash).is("revoked_at", null).gt("expires_at", new Date().toISOString()).maybeSingle();
   if (!data) return null;
   await admin.from("developer_agent_tokens").update({ last_used_at: new Date().toISOString() }).eq("id", data.id);
   const { data: project } = await admin.from("developer_projects").select("*")
@@ -547,7 +547,14 @@ async function main(req: Request) {
   if (rpc.jsonrpc !== "2.0" || typeof rpc.method !== "string") return json({ error: "A valid JSON-RPC 2.0 request is required." }, 400);
   if (rpc.method === "notifications/initialized" || rpc.method.startsWith("notifications/")) return new Response(null, { status: 202, headers: cors });
   const ctx = await loadToken(req);
-  if (!ctx) return rpcError(rpc.id, -32001, "Invalid or revoked Goke project token.");
+  if (!ctx) return rpcError(rpc.id, -32001, "Invalid, expired or revoked Goke project token.");
+  const { data: requestAllowed, error: rateLimitError } = await admin.rpc("agentflow_consume_developer_token_request", {
+    p_token_id: ctx.token.id,
+    p_limit: 120
+  });
+  if (rateLimitError || requestAllowed !== true) {
+    return rpcError(rpc.id, -32005, "This project connector has reached its request limit or is no longer active. Wait briefly or create a new connector.");
+  }
   if (rpc.method === "initialize") {
     return json({ jsonrpc: "2.0", id: rpc.id ?? null, result: {
       protocolVersion: "2025-03-26",
@@ -562,6 +569,12 @@ async function main(req: Request) {
     const name = asText(rpc.params?.name, 100);
     const args = rpc.params?.arguments ?? {};
     if (!toolDefinitions.some((tool) => tool.name === name)) return rpcError(rpc.id, -32602, "Unknown tool.");
+    const readOnlyTools = new Set(["list_skills", "load_skill", "research_web", "get_project_context", "list_project_tasks"]);
+    const requiredScopes = readOnlyTools.has(name) ? ["project:read"] : ["tasks:write", "events:write"];
+    const grantedScopes = Array.isArray(ctx.token.scopes) ? ctx.token.scopes : [];
+    if (requiredScopes.some((scope) => !grantedScopes.includes(scope))) {
+      return rpcError(rpc.id, -32003, "This project connector does not have the scope required for that tool.");
+    }
     try {
       const result = await callTool(name, args, ctx);
       return json({ jsonrpc: "2.0", id: rpc.id ?? null, result: toolText(result) });
