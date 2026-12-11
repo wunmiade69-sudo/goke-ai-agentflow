@@ -110,6 +110,9 @@ create table if not exists public.developer_agent_tokens (
   token_hash text not null unique,
   scopes jsonb not null default '["project:read","tasks:write","events:write"]'::jsonb,
   last_used_at timestamptz,
+  expires_at timestamptz not null default (now() + interval '90 days'),
+  rate_window_started_at timestamptz not null default now(),
+  rate_request_count integer not null default 0 check (rate_request_count >= 0),
   revoked_at timestamptz,
   created_at timestamptz not null default now()
 );
@@ -300,3 +303,47 @@ $$;
 
 revoke all on function public.agentflow_increment_developer_external_spend(uuid, uuid, numeric) from public, anon, authenticated;
 grant execute on function public.agentflow_increment_developer_external_spend(uuid, uuid, numeric) to service_role;
+
+
+-- Enforce a per-project-token request budget and expiry atomically.
+create or replace function public.agentflow_consume_developer_token_request(
+  p_token_id uuid,
+  p_limit integer default 120
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  affected integer;
+begin
+  if p_limit is null or p_limit < 1 or p_limit > 1000 then
+    raise exception 'p_limit must be between 1 and 1000';
+  end if;
+
+  update public.developer_agent_tokens
+  set
+    rate_request_count = case
+      when rate_window_started_at <= now() - interval '1 minute' then 1
+      else rate_request_count + 1
+    end,
+    rate_window_started_at = case
+      when rate_window_started_at <= now() - interval '1 minute' then now()
+      else rate_window_started_at
+    end
+  where id = p_token_id
+    and revoked_at is null
+    and expires_at > now()
+    and (
+      rate_window_started_at <= now() - interval '1 minute'
+      or rate_request_count < p_limit
+    );
+
+  get diagnostics affected = row_count;
+  return affected = 1;
+end;
+$$;
+
+revoke all on function public.agentflow_consume_developer_token_request(uuid, integer) from public, anon, authenticated;
+grant execute on function public.agentflow_consume_developer_token_request(uuid, integer) to service_role;
