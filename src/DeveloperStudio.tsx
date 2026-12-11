@@ -98,7 +98,8 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
       const [t, e, ap, integrations] = await Promise.all([
         supabase.from("developer_tasks").select("*").eq("organization_id", organizationId).eq("project_id", projectId).order("phase").order("created_at"),
         supabase.from("developer_project_events").select("*").eq("organization_id", organizationId).eq("project_id", projectId).order("created_at", { ascending: false }).limit(30),
-        supabase.from("developer_approvals").select("*").eq("organization_id", organizationId).eq("project_id", projectId).order("requested_at", { ascending: false }).limit(30)
+        supabase.from("developer_approvals").select("*").eq("organization_id", organizationId).eq("project_id", projectId).order("requested_at", { ascending: false }).limit(30),
+        supabase.from("developer_project_integrations").select("*").eq("organization_id", organizationId).eq("project_id", projectId).order("created_at", { ascending: false })
       ]);
       setTasks((t.data ?? []) as Task[]);
       setEvents((e.data ?? []) as Event[]);
