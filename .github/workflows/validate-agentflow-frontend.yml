@@ -1,0 +1,40 @@
+name: Validate AgentFlow frontend
+
+on:
+  push:
+    branches:
+      - feature/developer-studio-mcp
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "src/**"
+      - "reference-modules/**"
+      - "package.json"
+      - "tsconfig*.json"
+      - "vite.config.ts"
+      - ".github/workflows/validate-agentflow-frontend.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  frontend-build:
+    name: TypeScript and Vite production build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install frontend dependencies
+        run: npm install --no-package-lock --no-audit --no-fund
+
+      - name: Run TypeScript and Vite production build
+        run: npm run build
