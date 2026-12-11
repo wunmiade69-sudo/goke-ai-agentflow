@@ -153,3 +153,18 @@ The feature work stays on `feature/developer-studio-mcp` and is reviewed through
 
 The remote-control skill defines a future mobile/browser controller for OpenCode and other local coding agents: explicit device pairing, short-lived revocable sessions, outbound relay from the workstation, task and approval controls, logs/diffs with redaction, cancellation and audit history. It must not expose an unrestricted public shell or SSH endpoint. The first milestone is a browser control surface, followed by an Android client after the local bridge and session security are reviewed.
 
+
+
+## OpenCode phone control
+
+The Developer Studio **Phone control** tab provides a mobile-friendly hand-off to the official OpenCode remote web client.
+
+1. Install OpenCode on the workstation that contains the project and open a terminal in that project folder.
+2. Run `opencode pair --remote`. The first run asks you to accept enabling the remote tunnel.
+3. Scan the QR code printed by OpenCode on your phone, or copy its one-time HTTPS `/auth/connect/` URL and paste it into Goke's Phone control tab.
+4. Complete OpenCode's own authentication in the new tab. The OpenCode web UI is where live session output, permission approvals, interrupt and continuation controls are handled.
+5. When finished, disable the remote tunnel on the workstation with `opencode service set remote false`. To stop the background service as well, run `opencode service stop`.
+
+OpenCode's remote pairing URL is single-use and expires after five minutes. Keep it private and only enable the tunnel on a workstation you own or are authorised to administer. The feature does not give Goke an unrestricted shell, SSH access or a copy of the OpenCode session token, terminal output or provider API credentials.
+
+The PWA manifest and conservative service worker allow Goke's static application shell to be added to an Android home screen. Authentication, database, storage and Edge Function routes are excluded from offline caching. This is not a signed native Android APK; a native client remains a separate build and release task.

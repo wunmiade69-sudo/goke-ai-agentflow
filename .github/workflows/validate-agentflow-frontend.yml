@@ -3,7 +3,7 @@ name: Validate AgentFlow frontend
 on:
   push:
     branches:
-      - feature/developer-studio-mcp
+      - "feature/**"
   pull_request:
     branches:
       - main
