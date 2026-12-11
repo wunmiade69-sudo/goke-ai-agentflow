@@ -1555,6 +1555,7 @@ async function telegramRedeemReward(
       : reason === "out_of_stock" ? "This reward is currently out of stock."
       : reason === "member_limit_reached" ? "You have already reached the redemption limit for this reward."
       : reason === "reward_unavailable" ? "This reward is no longer available."
+      : reason === "rewards_disabled" ? "Reward redemption is currently disabled by the community owner."
       : "The redemption could not be completed. Please try again.";
     await answerTelegramCallback(token, String(callback.id), message);
     return;
@@ -1656,7 +1657,7 @@ async function telegramCompleteTask(
   }
   if (answerVerified && Number(task.points) > 0) {
     const policy = await getTelegramCommunityPolicy(community.id);
-    if (policy?.award_points !== false) {
+    if (policy?.enabled === true && policy.award_points === true) {
       await admin.from("community_points_ledger").insert({
         organization_id: channel.organization_id, community_id: community.id,
         member_id: member.id, campaign_id: task.campaign_id, task_id: task.id,
