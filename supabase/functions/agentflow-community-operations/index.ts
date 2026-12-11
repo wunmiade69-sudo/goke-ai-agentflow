@@ -154,10 +154,6 @@ async function publishCampaign(organizationId: string, campaignId: string, userI
       throw new Error(safe(result.description, 260) || "Telegram did not confirm the campaign post.");
     }
     const nowIso = new Date().toISOString();
-    const { error: updateCampaignError } = await admin.from("community_campaigns").update({
-      status: "active", approved_by: userId, approved_at: nowIso, published_at: nowIso, updated_at: nowIso
-    }).eq("id", campaign.id).eq("organization_id", organizationId);
-    if (updateCampaignError) throw new Error("Telegram published the announcement, but AgentFlow could not activate the campaign. Contact support with action ID " + job.id + ".");
     const { error: actionUpdateError } = await admin.from("community_action_jobs").update({
       status: "succeeded", platform_result: {
         provider: "telegram", chat_id: String(result.result.chat?.id ?? community.platform_space_id),
@@ -167,15 +163,15 @@ async function publishCampaign(organizationId: string, campaignId: string, userI
     if (actionUpdateError) {
       return json({ ok: true, published: true, activationPending: true, campaignId: campaign.id,
         actionId: job.id, telegramMessageId: Number(result.result.message_id), privateBotLink,
-        message: "Telegram confirmed the post, but AgentFlow could not finish recording campaign activation. Do not publish again; use the action ID when contacting support." }, 202);
+        message: "Telegram confirmed the post, but AgentFlow could not finalize its action record. Do not publish again; use the action ID when contacting support." }, 202);
     }
-    const { error: updateCampaignError } = await admin.from("community_campaigns").update({
+    const { error: activationError } = await admin.from("community_campaigns").update({
       status: "active", approved_by: userId, approved_at: nowIso, published_at: nowIso, updated_at: nowIso
     }).eq("id", campaign.id).eq("organization_id", organizationId);
-    if (updateCampaignError) {
+    if (activationError) {
       return json({ ok: true, published: true, activationPending: true, campaignId: campaign.id,
         actionId: job.id, telegramMessageId: Number(result.result.message_id), privateBotLink,
-        message: "Telegram confirmed the post, but AgentFlow could not activate the campaign. Do not publish it again; use the action ID when contacting support." }, 202);
+        message: "Telegram confirmed the post, but AgentFlow could not activate the campaign. Do not publish again; use the action ID when contacting support." }, 202);
     }
     return json({
       ok: true, campaignId: campaign.id, actionId: job.id,
