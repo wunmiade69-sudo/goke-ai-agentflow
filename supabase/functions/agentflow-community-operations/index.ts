@@ -210,6 +210,21 @@ Deno.serve(async (req: Request) => {
       return json({ ok: false, error: "Only an active business owner or administrator can manage community missions." }, 403);
     }
 
+    if (action === "get_community_leaderboard") {
+      const communityId = body?.communityId;
+      const requestedLimit = Number(body?.limit ?? 20);
+      if (!uuid(communityId)) return json({ ok: false, error: "A valid community is required." }, 400);
+      const { data: community, error: communityError } = await admin.from("community_spaces")
+        .select("id").eq("id", communityId).eq("organization_id", organizationId).maybeSingle();
+      if (communityError || !community) return json({ ok: false, error: "The community could not be found in this business." }, 404);
+      const { data: rows, error } = await admin.rpc("agentflow_community_leaderboard", {
+        p_organization_id: organizationId, p_community_id: communityId,
+        p_limit: Number.isFinite(requestedLimit) ? Math.max(1, Math.min(50, Math.trunc(requestedLimit))) : 20
+      });
+      if (error) return json({ ok: false, error: "The leaderboard could not be loaded." }, 500);
+      return json({ ok: true, rows: rows ?? [] });
+    }
+
     if (action === "review_participation") {
       const participationId = body?.participationId;
       const decision = body?.decision;
