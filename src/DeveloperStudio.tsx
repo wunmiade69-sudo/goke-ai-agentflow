@@ -80,6 +80,9 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
 
   const selectedProject = useMemo(() => projects.find((item) => item.id === selectedId) ?? null, [projects, selectedId]);
   const isAdmin = role === "owner" || role === "admin";
+  useEffect(() => {
+    if (selectedProject) setSelectedSkills(Array.isArray(selectedProject.enabled_skills) ? selectedProject.enabled_skills : ["project-planning", "web-research", "testing-qa", "security-review"]);
+  }, [selectedId]);
 
   const load = useCallback(async (quiet = false) => {
     if (!quiet) setLoading(true);
@@ -212,14 +215,14 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
       const { error } = await supabase.from("developer_project_integrations").update({ status: "disabled", updated_at: new Date().toISOString() }).eq("id", existing.id).eq("project_id", selectedProject.id);
       if (error) setNotice(error.message); else setNotice(item.name + " disabled for this project.");
     } else {
-      const { error } = await supabase.from("developer_project_integrations").insert({
+      const { error } = await supabase.from("developer_project_integrations").upsert({
         organization_id: organizationId, project_id: selectedProject.id, integration_key: item.key,
         display_name: item.name, integration_type: item.type, endpoint_url: item.endpoint,
         auth_mode: item.auth.toLowerCase().includes("oauth") ? "oauth" : item.auth.toLowerCase().includes("key") ? "local_env" : "none",
         status: item.auth === "Read-only" || item.auth === "Public repository" ? "configured" : "needs_auth",
         scopes: item.key === "supabase-mcp" ? ["docs", "database", "debugging", "development", "functions"] : [],
         created_by: userId, metadata: { description: item.description, authentication: item.auth }
-      });
+      }, { onConflict: "project_id,integration_key" });
       if (error) setNotice(error.message); else setNotice(item.name + " added. Complete provider authentication inside your coding-agent client.");
     }
     await load(true); setIntegrationBusy("");
