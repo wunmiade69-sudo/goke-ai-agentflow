@@ -217,3 +217,39 @@ after update of status on public.developer_tasks
 for each row
 when (new.status = 'accepted' and old.status is distinct from new.status)
 execute function public.agentflow_promote_developer_tasks();
+
+-- Atomically account for Goke's own estimated model inference against the project budget.
+create or replace function public.agentflow_add_developer_goke_spend(
+  p_project_id uuid,
+  p_organization_id uuid,
+  p_amount_usd numeric
+)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if p_amount_usd is null or p_amount_usd < 0 then
+    raise exception 'p_amount_usd must be non-negative';
+  end if;
+
+  update public.developer_projects as project
+  set goke_spend_usd = project.goke_spend_usd + p_amount_usd,
+      status = case
+        when project.goke_spend_usd + p_amount_usd + project.reported_external_spend_usd >= project.budget_limit_usd
+          then 'budget_paused'
+        else project.status
+      end,
+      updated_at = now()
+  where project.id = p_project_id
+    and project.organization_id = p_organization_id;
+
+  if not found then
+    raise exception 'developer project not found in organisation';
+  end if;
+end;
+$$;
+
+revoke all on function public.agentflow_add_developer_goke_spend(uuid, uuid, numeric) from public, anon, authenticated;
+grant execute on function public.agentflow_add_developer_goke_spend(uuid, uuid, numeric) to service_role;
