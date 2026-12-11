@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { Activity, AlertTriangle, ArrowRight, BookOpen, Bot, Check, CheckCircle2, CircleDollarSign, Cloud, Clock3, Copy, Database, ExternalLink, FileText, GitBranch, Globe2, KeyRound, Link2, LockKeyhole, Plus, Puzzle, RefreshCw, Server, ShieldAlert, ShieldCheck, Sparkles, Terminal, Users, X, XCircle, Zap } from "lucide-react";
+import { Activity, AlertTriangle, ArrowRight, BookOpen, Check, CheckCircle2, Clock3, Copy, ExternalLink, GitBranch, KeyRound, Link2, Plus, Puzzle, RefreshCw, Server, ShieldAlert, ShieldCheck, Sparkles, Terminal, X, XCircle } from "lucide-react";
 import { supabase } from "./lib/supabase";
 import "./developer-studio.css";
 
