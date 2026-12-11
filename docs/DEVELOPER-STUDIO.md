@@ -1,0 +1,72 @@
+# Goke Developer Studio
+
+Goke Developer Studio turns a software brief into a dependency-aware task plan and exposes that plan to external coding agents through a project-scoped Model Context Protocol (MCP) endpoint.
+
+## First rollout
+1. Create a project in Developer Studio and provide its repository URL, project goal, constraints and budget.
+2. Goke uses the selected active AgentFlow agent to generate phases, tasks and acceptance criteria. This uses the organisation's normal AgentFlow AI allowance.
+3. Create a connector token for OpenCode, Codex, Claude Code or another MCP-compatible client.
+4. Set the token in the local environment as GOKE_AGENTFLOW_TOKEN; do not commit it to the repository.
+5. Connect the MCP endpoint: https://<your-project-ref>.supabase.co/functions/v1/agentflow-developer-mcp.
+6. The coding agent reads Goke's project context, claims ready tasks, reports progress, submits results and reports its provider costs.
+
+## OpenCode
+Merge this into the project's opencode.json configuration:
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "goke-agentflow": {
+        "type": "remote",
+        "url": "https://<your-project-ref>.supabase.co/functions/v1/agentflow-developer-mcp",
+        "oauth": false,
+        "headers": { "Authorization": "Bearer {env:GOKE_AGENTFLOW_TOKEN}" }
+      }
+    }
+  }
+}
+```
+
+## Codex
+Set GOKE_AGENTFLOW_TOKEN in the shell environment, then add this to ~/.codex/config.toml:
+
+```toml
+[mcp_servers.goke_agentflow]
+url = "https://<your-project-ref>.supabase.co/functions/v1/agentflow-developer-mcp"
+bearer_token_env_var = "GOKE_AGENTFLOW_TOKEN"
+enabled = true
+```
+
+## Claude Code
+Set GOKE_AGENTFLOW_TOKEN in the local shell environment, then run:
+
+```sh
+claude mcp add --transport http --scope user --header "Authorization: Bearer $GOKE_AGENTFLOW_TOKEN" goke-agentflow https://<your-project-ref>.supabase.co/functions/v1/agentflow-developer-mcp
+```
+
+Keep tokens in local environment/secret storage, not a shared project file.
+
+## MCP tools
+- get_project_context: project brief, repository, instructions, task queue, budget and delivery rules.
+- list_project_tasks: current tasks and dependencies.
+- claim_next_task: atomically claim a ready task after dependencies are accepted.
+- report_progress: report progress or mark a blocker.
+- submit_task_result: submit commit, PR, changed files and test result. Low-risk tasks can be accepted as task-complete when evidence is supplied; risky or incomplete submissions go to human review.
+- request_plan_change: pause affected work and ask the owner/admin to approve scope changes.
+- report_external_spend: record spend reported by the coding provider.
+
+## Approval and safety
+- Every connector token is limited to one project. Only its SHA-256 hash is stored. The raw token is returned once.
+- Owners/admins can revoke a connector from the project access list.
+- Task acceptance never merges a pull request or deploys production.
+- Authentication/security, secrets, billing/payment, infrastructure, migrations, deployment and production paths require human review.
+- Failed tests, missing commit/PR evidence, blockers, proposed scope changes and reported budget overruns pause for review.
+- The dashboard refreshes project progress/events periodically while connected agents report through MCP.
+
+## Cost accounting limitation
+Goke's own planning and coordination inference uses the organisation's normal AgentFlow plan usage and caps. External coding-provider spend is reported by the connected agent and is not provider-verified or strictly enforced by AgentFlow until provider billing integrations are connected. A reported budget threshold can pause further task claims, but cannot cancel a provider's already running session.
+
+## Deployment boundary
+The SQL migration and MCP function source remain on the development branch until the production migration and function rollout are separately approved. The MCP Edge Function must be deployed with JWT verification disabled at the Supabase gateway because it uses its own hashed project token for MCP calls; token-creation and token-management actions still verify the signed-in Supabase user internally.
