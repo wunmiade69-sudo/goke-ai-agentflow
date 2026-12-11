@@ -56,6 +56,8 @@ async function authorizeProject(req: Request, body: any) {
 async function createPairCode(req: Request, body: any) {
   const auth = await authorizeProject(req, body);
   if (auth.response) return auth.response;
+  await admin.from("developer_remote_pairing_codes").delete()
+    .lt("expires_at", new Date(Date.now() - 24 * 60 * 60_000).toISOString());
   const code = randomSecret("goke_pair_");
   const expiresAt = new Date(Date.now() + 5 * 60_000).toISOString();
   const { error } = await admin.from("developer_remote_pairing_codes").insert({
@@ -115,7 +117,7 @@ async function pairDevice(body: any) {
     summary: "A workstation was paired with this Developer Studio project.",
     metadata: { device_id: device.id, device_name: device.device_name }
   });
-  return json({ ok: true, device: { id: device.id, name: device.device_name, expires_at: device.expires_at }, token });
+  return json({ ok: true, device: { id: device.id, project_id: device.project_id, name: device.device_name, expires_at: device.expires_at }, token });
 }
 
 async function authenticateDevice(req: Request) {
@@ -175,27 +177,39 @@ async function poll(req: Request, body: any) {
         session_id: asText(event.session_id, 180) || null,
         event_type: asText(event.event_type, 100),
         summary: asText(event.summary, 5000),
-        metadata: event.metadata && typeof event.metadata === "object" && !Array.isArray(event.metadata) ? event.metadata : {}
+        metadata: {
+          ...(event.metadata?.stream ? { stream: asText(event.metadata.stream, 40) } : {}),
+          ...(event.metadata?.action ? { action: asText(event.metadata.action, 100) } : {}),
+          ...(Array.isArray(event.metadata?.resources) ? { resources: event.metadata.resources.slice(0, 8).map((item: unknown) => asText(item, 240)) } : {}),
+          ...(event.metadata?.request_id ? { request_id: asText(event.metadata.request_id, 180) } : {}),
+          ...(event.metadata?.tool ? { tool: asText(event.metadata.tool, 100) } : {})
+        }
       }));
     if (rows.length) {
       await admin.from("developer_remote_events").upsert(rows, { onConflict: "device_id,event_key", ignoreDuplicates: true });
     }
   }
 
-  const sessions = Array.isArray(body.snapshot?.sessions) ? body.snapshot.sessions.slice(0, 40).map(cleanSession).filter((item: any) => item.session_id) : [];
-  const pendingPermissions = Array.isArray(body.snapshot?.pending_permissions)
-    ? body.snapshot.pending_permissions.slice(0, 60).map(cleanPermission).filter((item: any) => item.session_id && item.request_id)
-    : [];
-  await admin.from("developer_remote_snapshots").upsert({
-    device_id: device.id,
-    organization_id: device.organization_id,
-    project_id: device.project_id,
-    workspace_label: asText(body.snapshot?.workspace_label || device.device_name, 100),
-    sessions,
-    pending_permissions: pendingPermissions,
-    updated_at: nowIso()
-  }, { onConflict: "device_id" });
+  if (body.snapshot && typeof body.snapshot === "object" && !Array.isArray(body.snapshot)) {
+    const sessions = Array.isArray(body.snapshot.sessions) ? body.snapshot.sessions.slice(0, 40).map(cleanSession).filter((item: any) => item.session_id) : [];
+    const pendingPermissions = Array.isArray(body.snapshot.pending_permissions)
+      ? body.snapshot.pending_permissions.slice(0, 60).map(cleanPermission).filter((item: any) => item.session_id && item.request_id)
+      : [];
+    await admin.from("developer_remote_snapshots").upsert({
+      device_id: device.id,
+      organization_id: device.organization_id,
+      project_id: device.project_id,
+      workspace_label: asText(body.snapshot.workspace_label || device.device_name, 100),
+      sessions,
+      pending_permissions: pendingPermissions,
+      updated_at: nowIso()
+    }, { onConflict: "device_id" });
+  }
   await admin.from("developer_remote_devices").update({ last_seen_at: nowIso() }).eq("id", device.id);
+  await admin.from("developer_remote_commands").update({ status: "expired", completed_at: nowIso() })
+    .eq("device_id", device.id).eq("status", "queued").lte("expires_at", nowIso());
+  await admin.from("developer_remote_events").delete()
+    .eq("device_id", device.id).lt("created_at", new Date(Date.now() - 14 * 24 * 60 * 60_000).toISOString());
 
   const { data: commands, error: commandError } = await admin.rpc("agentflow_claim_remote_commands", {
     p_device_id: device.id,
@@ -208,6 +222,11 @@ async function poll(req: Request, body: any) {
 async function completeCommand(req: Request, body: any) {
   const device = await authenticateDevice(req);
   if (!device) return json({ error: "The workstation token is invalid, expired or revoked." }, 401);
+  const { data: allowed, error: limitError } = await admin.rpc("agentflow_consume_remote_device_request", {
+    p_device_id: device.id,
+    p_limit: 180
+  });
+  if (limitError || allowed !== true) return json({ error: "Workstation bridge rate limit reached." }, 429);
   const commandId = asText(body.commandId, 64);
   const outcome = body.ok === true ? "completed" : "failed";
   if (!commandId) return json({ error: "A command ID is required." }, 400);
@@ -215,6 +234,7 @@ async function completeCommand(req: Request, body: any) {
     .update({
       status: outcome,
       completed_at: nowIso(),
+      payload: {},
       result: { summary: asText(body.summary || (body.ok ? "Completed" : "Failed"), 700) }
     })
     .eq("id", commandId).eq("device_id", device.id).eq("status", "claimed")
