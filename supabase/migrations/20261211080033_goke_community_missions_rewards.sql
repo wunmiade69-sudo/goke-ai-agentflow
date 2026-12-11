@@ -23,8 +23,13 @@ create table if not exists public.community_rewards (
   updated_at timestamptz not null default now(),
   unique (community_id, reward_key),
   unique (id, organization_id),
-  unique (id, community_id, organization_id)
+  unique (id, community_id, organization_id),
+  constraint community_rewards_community_org_fk
+    foreign key (community_id, organization_id) references public.community_spaces(id, organization_id) on delete cascade
 );
+
+create unique index if not exists community_members_id_community_uidx
+  on public.community_members(id, community_id);
 
 create table if not exists public.community_reward_redemptions (
   id uuid primary key default gen_random_uuid(),
