@@ -3270,27 +3270,44 @@ async function xSync(req: Request): Promise<Response> {
     if (!username || !userId) throw new Error("The connected X account identity is incomplete.");
     const settings = channel.settings ?? {};
     const needsBaseline = settings.x_baseline_initialized !== true;
+    const sinceId = safeString(settings.x_last_seen_tweet_id, 100);
+    const resumeToken = safeString(settings.x_sync_next_token, 500);
+    const pendingLatestId = safeString(settings.x_sync_pending_latest_id, 100);
     const params = new URLSearchParams({
       max_results: needsBaseline ? "5" : "100",
       "tweet.fields": "author_id,conversation_id,created_at,referenced_tweets",
       expansions: "author_id",
       "user.fields": "id,name,username"
     });
-    const sinceId = safeString(settings.x_last_seen_tweet_id, 100);
-    if (sinceId) params.set("since_id", sinceId);
+    if (resumeToken) params.set("pagination_token", resumeToken);
+    else if (sinceId) params.set("since_id", sinceId);
     const data = await xApi("https://api.x.com/2/users/" + encodeURIComponent(userId) + "/mentions?" + params.toString(), String(credentials.access_token));
     const posts = Array.isArray(data.data) ? data.data : [];
+    const nextPageToken = safeString(data.meta?.next_token, 500);
+    const isNewerId = (candidate: string, current: string) =>
+      candidate.length > current.length || (candidate.length === current.length && candidate > current);
+    const newestPageId = posts.reduce((max: string, item: any) => {
+      const candidate = String(item.id ?? "");
+      return isNewerId(candidate, max) ? candidate : max;
+    }, "");
     if (needsBaseline) {
-      const baselineId = String(posts[0]?.id ?? "");
+      const baselineId = newestPageId || null;
+      const nextSettings = { ...settings, x_last_seen_tweet_id: baselineId, x_baseline_initialized: true, x_last_sync_at: new Date().toISOString() };
+      delete (nextSettings as Record<string, unknown>).x_sync_next_token;
+      delete (nextSettings as Record<string, unknown>).x_sync_pending_latest_id;
       await admin.from("channels").update({
-        settings: { ...settings, x_last_seen_tweet_id: baselineId || null, x_baseline_initialized: true, x_last_sync_at: new Date().toISOString() },
+        settings: nextSettings,
         updated_at: new Date().toISOString()
       }).eq("id", channel.id);
       return json({ ok: true, baselineEstablished: true, fetched: posts.length, processed: 0, skipped: posts.length, failed: 0 });
     }
+
+    // X returns newest mentions first and caps one page at 100. Persist its next_token
+    // and the original newest ID so later manual syncs can drain every page without
+    // moving the since_id watermark forward prematurely.
+    const pendingLatest = pendingLatestId || newestPageId || sinceId;
     const users = new Map<string, any>((data.includes?.users ?? []).map((u: any) => [String(u.id), u] as [string, any]));
     let processed = 0; let skipped = 0; let failed = 0;
-    let firstFailedId = "";
     for (const post of [...posts].reverse()) {
       const textBody = String(post.text ?? "");
       if (String(post.author_id) === userId || !post.id || !textBody.trim()) {
@@ -3308,7 +3325,6 @@ async function xSync(req: Request): Promise<Response> {
       });
       if (!result.ok && !result.duplicate) {
         failed++;
-        if (!firstFailedId) firstFailedId = tweetId;
         continue;
       }
       const recorded = await admin.rpc("agentflow_record_x_community_mention", {
@@ -3321,35 +3337,43 @@ async function xSync(req: Request): Promise<Response> {
         p_content: textBody,
         p_occurred_at: post.created_at ? new Date(post.created_at).toISOString() : new Date().toISOString()
       });
-      if (recorded.error || recorded.data?.ok !== true) {
-        failed++;
-        if (!firstFailedId) firstFailedId = tweetId;
-      } else {
-        processed++;
-      }
+      if (recorded.error || recorded.data?.ok !== true) failed++;
+      else processed++;
     }
-    const isNewerId = (candidate: string, current: string) =>
-      candidate.length > current.length || (candidate.length === current.length && candidate > current);
-    const newestSeen = posts.reduce((max: string, item: any) => {
-      const candidate = String(item.id ?? "");
-      return isNewerId(candidate, max) ? candidate : max;
-    }, sinceId);
-    // If any event failed, keep the watermark before the earliest failure so it is fetched again.
-    // Successfully handled later events are harmlessly deduplicated on the retry.
-    const safeWatermark = firstFailedId
-      ? posts.reduce((max: string, item: any) => {
-          const candidate = String(item.id ?? "");
-          const olderThanFailure = candidate.length < firstFailedId.length
-            || (candidate.length === firstFailedId.length && candidate < firstFailedId);
-          return olderThanFailure && isNewerId(candidate, max) ? candidate : max;
-        }, sinceId)
-      : newestSeen;
-    await admin.from("channels").update({
-      settings: { ...settings, x_last_seen_tweet_id: safeWatermark || null, x_last_sync_at: new Date().toISOString() },
+
+    const nextSettings = { ...settings, x_last_sync_at: new Date().toISOString() } as Record<string, unknown>;
+    if (failed > 0) {
+      // Retry this exact page. Previously saved messages/events are idempotent.
+      nextSettings.x_sync_pending_latest_id = pendingLatest || null;
+      if (resumeToken) nextSettings.x_sync_next_token = resumeToken;
+      else delete nextSettings.x_sync_next_token;
+    } else if (nextPageToken) {
+      // Continue with the next older page on the next manual sync.
+      nextSettings.x_sync_next_token = nextPageToken;
+      nextSettings.x_sync_pending_latest_id = pendingLatest || null;
+    } else {
+      // Pagination is exhausted. Only now advance since_id to the newest ID
+      // from the first page of this batch.
+      nextSettings.x_last_seen_tweet_id = pendingLatest || sinceId || null;
+      delete nextSettings.x_sync_next_token;
+      delete nextSettings.x_sync_pending_latest_id;
+    }
+    const { error: settingsError } = await admin.from("channels").update({
+      settings: nextSettings,
       updated_at: new Date().toISOString()
     }).eq("id", channel.id);
-    return json({ ok: true, fetched: posts.length, processed, skipped, failed, account: "@" + username });
-  } catch (error) {
+    if (settingsError) throw new Error("Mention events were processed but sync progress could not be saved. Run sync again to retry this page.");
+
+    return json({
+      ok: true,
+      fetched: posts.length,
+      processed,
+      skipped,
+      failed,
+      moreAvailable: failed > 0 || Boolean(nextPageToken),
+      retryPending: failed > 0,
+      account: "@" + username
+    });  } catch (error) {
     const message = error instanceof Error ? error.message : "X mentions could not be synced.";
     if (/reconnect|expired|refresh/i.test(message)) {
       await admin.from("channels").update({
