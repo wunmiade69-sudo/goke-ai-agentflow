@@ -1219,10 +1219,15 @@ function telegramSpaceType(value: unknown): string {
 function telegramDisplayName(chat: any): string {
   return safeString(chat?.title ?? [chat?.first_name, chat?.last_name].filter(Boolean).join(" ") ?? chat?.username, 160) || "Telegram community";
 }
-async function findTelegramCommunity(channelId: string, chatId: string): Promise<TelegramCommunity | null> {
-  const { data, error } = await admin.from("community_spaces").select("id,organization_id,channel_id,platform_space_id,space_type,display_name,status,connected_at,settings")
-    .eq("channel_id", channelId).eq("platform_space_id", chatId).maybeSingle();
-  return error || !data ? null : data as TelegramCommunity;
+async function findTelegramCommunity(channelId: string, chatIdOrName: string): Promise<TelegramCommunity | null> {
+  const selection = "id,organization_id,channel_id,platform_space_id,space_type,display_name,status,connected_at,settings";
+  const { data: byId, error: idError } = await admin.from("community_spaces").select(selection)
+    .eq("channel_id", channelId).eq("platform_space_id", chatIdOrName).maybeSingle();
+  if (!idError && byId) return byId as TelegramCommunity;
+  const { data: byName, error: nameError } = await admin.from("community_spaces").select(selection)
+    .eq("channel_id", channelId).ilike("display_name", chatIdOrName).neq("status", "disconnected").limit(2);
+  if (nameError || !byName || byName.length !== 1) return null;
+  return byName[0] as TelegramCommunity;
 }
 async function ensureTelegramCommunity(channel: Channel, chat: any, botStatus = ""): Promise<TelegramCommunity | null> {
   if (!chat?.id || safeString(chat.type, 30) === "private") return null;
