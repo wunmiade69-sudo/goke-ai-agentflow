@@ -65,6 +65,7 @@ const flagReasons = [
   { value: "suspicious_link", label: "Suspicious link" },
   { value: "other", label: "Other" }
 ] as const;
+type XFlagReason = typeof flagReasons[number]["value"];
 
 function gatewayClient() {
   return new AgentflowGatewayClient({
@@ -97,6 +98,7 @@ export default function XEngagementPanel({ organizationId, currentUserId, role }
   const [optInConfirmed, setOptInConfirmed] = useState<Record<string, boolean>>({});
   const [flagTypes, setFlagTypes] = useState<Record<string, string>>({});
   const [postText, setPostText] = useState("");
+  const [publishRequestId, setPublishRequestId] = useState(() => crypto.randomUUID());
   const [publishConfirmed, setPublishConfirmed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [inboxLoading, setInboxLoading] = useState(false);
@@ -337,7 +339,7 @@ export default function XEngagementPanel({ organizationId, currentUserId, role }
     setError("");
     setNotice("");
     try {
-      const result = await gatewayClient().flagXMention({ channelId, tweetId: mention.tweetId, detectionType: detectionType as "other" });
+      const result = await gatewayClient().flagXMention({ channelId, tweetId: mention.tweetId, detectionType: detectionType as XFlagReason });
       if (!result.ok) throw new Error("The moderation flag could not be saved.");
       setNotice("Mention flagged for owner/admin moderation review. No content was hidden or deleted.");
     } catch (err) {
@@ -357,7 +359,7 @@ export default function XEngagementPanel({ organizationId, currentUserId, role }
     try {
       const result = await gatewayClient().publishXPost({
         channelId,
-        requestId: crypto.randomUUID(),
+        requestId: publishRequestId,
         text,
         confirmedPublish: true
       });
@@ -365,6 +367,7 @@ export default function XEngagementPanel({ organizationId, currentUserId, role }
       setNotice(result.duplicate ? "This post request was already recorded." : "Your manually approved post was published to X.");
       setPostText("");
       setPublishConfirmed(false);
+      setPublishRequestId(crypto.randomUUID());
     } catch (err) {
       setError(err instanceof Error ? err.message : "The X post could not be published.");
     } finally {
@@ -447,7 +450,7 @@ export default function XEngagementPanel({ organizationId, currentUserId, role }
                   </div>
                   <p className="xeng-mention-text">{mention.content}</p>
                   {mention.hasReply ? (
-                    <div className="xeng-already-replied"><CheckCircle2 size={15}/> A manual reply is recorded for this mention.</div>
+                    <div className="xeng-already-replied"><CheckCircle2 size={15}/> Reply activity is already recorded in this conversation. Check the X thread before sending another response.</div>
                   ) : (
                     <form className="xeng-reply-form" onSubmit={(event) => void sendManualReply(event, mention)}>
                       <label>Write a reply yourself
