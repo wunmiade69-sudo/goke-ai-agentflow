@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2.50.0";
+import { developerSkillLibrary } from "./developer-skill-library.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY") ?? Deno.env.get("SUPABASE_PUBLISHABLE_KEY") ?? "";
@@ -160,6 +161,9 @@ Object.assign(skillLibrary, {
   }
 });
 
+for (const skill of developerSkillLibrary) {
+  skillLibrary[skill.slug] = { name: skill.name, description: skill.description, instructions: skill.instructions };
+}
 const sha256 = async (value: string) => {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
   return Array.from(new Uint8Array(digest)).map((v) => v.toString(16).padStart(2, "0")).join("");
