@@ -26,6 +26,34 @@ export function normalizeWorkspacePath(value) {
   return resolved;
 }
 
+/**
+ * Reject commands targeting sessions outside the paired workspace.
+ * OpenCode's directory-scoped session list is the source of truth.
+ */
+export function requireWorkspaceSession(sessions, sessionId) {
+  const requestedId = String(sessionId ?? "").trim();
+  if (!requestedId) throw new Error("A session ID is required.");
+  const found = Array.isArray(sessions) && sessions.some((session) =>
+    String(session?.id ?? session?.session_id ?? "") === requestedId
+  );
+  if (!found) throw new Error("That session does not belong to the paired workspace.");
+  return requestedId;
+}
+
+/**
+ * Permission replies are allowed only while the request is still pending
+ * for the already workspace-validated session.
+ */
+export function requirePendingPermission(permissions, requestId) {
+  const requestedId = String(requestId ?? "").trim();
+  if (!requestedId) throw new Error("A permission request ID is required.");
+  const found = Array.isArray(permissions) && permissions.some((permission) =>
+    String(permission?.id ?? permission?.request_id ?? "") === requestedId
+  );
+  if (!found) throw new Error("That permission request is no longer pending in the paired workspace.");
+  return requestedId;
+}
+
 export function summarizeOpenCodeEvent(event, workspaceDirectory, knownSessionIds = new Set()) {
   if (!event || typeof event !== "object") return null;
   const type = String(event.type ?? "");
