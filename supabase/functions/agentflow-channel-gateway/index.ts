@@ -64,7 +64,7 @@ function buildChannelIdentityPrompt(agent: any, organizationName: string, channe
     website: 'Welcome visitors naturally, answer directly and keep replies easy to scan.',
     telegram: 'Keep replies concise and readable in a messaging app.',
     whatsapp: 'Be warm and conversational. Use short paragraphs that read well on a phone.',
-    x: 'Write one concise public reply within 260 characters. Respond only to an actual mention of this account; do not publish unrelated promotional posts.'
+    x: 'X mentions are collected for owner/admin review. Never generate or send an automatic reply. Only a human owner/admin may manually write and explicitly send a reply or post.'
   };
   return [
     'CUSTOMER-FACING AGENT IDENTITY',
@@ -1111,13 +1111,27 @@ async function handleIncoming(input: {
   channel: Channel; provider: string; eventId: string; externalCustomerId: string;
   externalConversationId: string; telegramChatType?: string; customerName?: string; phone?: string; message: string; target: string;
   whatsappRecipientType?: "individual" | "group";
+  manualReviewOnly?: boolean;
 }): Promise<{ ok: boolean; duplicate?: boolean; error?: string }> {
   const { channel, provider, eventId, externalCustomerId, externalConversationId } = input;
   if (channel.status !== "connected") return { ok: true };
   const message = safeString(input.message, 4000);
   if (!message) return { ok: true };
   const isNew = await claimEvent(channel.id, provider, channel.id + ":" + eventId);
-  if (!isNew) return { ok: true, duplicate: true };
+  if (!isNew) {
+    if (!input.manualReviewOnly) return { ok: true, duplicate: true };
+    // X recovery: an event claim can exist even when the inbound row failed to save.
+    // Retry only when the actual inbox message is still missing.
+    const { data: savedInbound } = await admin.from("messages")
+      .select("id")
+      .eq("organization_id", channel.organization_id)
+      .eq("provider", provider)
+      .eq("direction", "inbound")
+      .filter("metadata->>external_event_id", "eq", eventId)
+      .limit(1)
+      .maybeSingle();
+    if (savedInbound) return { ok: true, duplicate: true };
+  }
 
   let customerId: string | null = null;
   const { data: oldCustomer } = await admin.from("customers").select("id")
@@ -1157,6 +1171,11 @@ async function handleIncoming(input: {
   if (inboundError) return { ok: false, error: "Inbound message could not be saved." };
   await admin.from("conversations").update({ last_message_at: new Date().toISOString(), status: "open" })
     .eq("id", conversationId).eq("organization_id", channel.organization_id);
+
+  if (input.manualReviewOnly) {
+    // X mentions are persisted to the inbox only; do not invoke AI or deliver a reply.
+    return { ok: true };
+  }
 
   const generated = await generateAgentReply(channel, message, conversationId, input.externalCustomerId, input.telegramChatType ?? "");
   if ("error" in generated) {
@@ -2799,7 +2818,8 @@ async function xCallback(_req: Request, url: URL): Promise<Response> {
       connected_at: new Date().toISOString(), updated_at: new Date().toISOString()
     }).eq("id", channel.id);
     if (error) throw new Error("X was authorized but AgentFlow could not update the channel record.");
-    return await xRedirectPage("success", "@" + account.username + " is authorized. The business agent can now handle public mentions that address this account.", channel.id);
+    await ensureXCommunity({ ...channel, status: "connected", settings: nextSettings });
+    return await xRedirectPage("success", "@" + account.username + " is connected. Mentions are collected for owner/admin review; all replies and posts are manually written and explicitly approved.", channel.id);
   } catch (error) {
     await admin.from("channels").update({
       status: "error", settings: { ...(channel.settings ?? {}), x_connection_state: "needs_attention" }
@@ -2828,6 +2848,398 @@ async function refreshXCredentials(channel: Channel, credentials: Record<string,
   return updated;
 }
 
+
+async function ensureXCommunity(channel: Channel): Promise<any | null> {
+  const channelSettings = channel.settings ?? {};
+  const xUserId = safeString(channelSettings.x_user_id, 100);
+  if (!xUserId) return null;
+
+  const { data: existing } = await admin.from("community_spaces")
+    .select("id,status,settings")
+    .eq("organization_id", channel.organization_id)
+    .eq("channel_id", channel.id)
+    .eq("platform_space_id", xUserId)
+    .maybeSingle();
+
+  const priorSettings = existing?.settings && typeof existing.settings === "object"
+    ? existing.settings as Record<string, unknown> : {};
+  const nextSettings = {
+    ...priorSettings,
+    platform: "x",
+    x_user_id: xUserId,
+    x_username: safeString(channelSettings.x_username, 100),
+    x_display_name: safeString(channelSettings.x_display_name, 160)
+  };
+  const payload = {
+    organization_id: channel.organization_id,
+    channel_id: channel.id,
+    platform_space_id: xUserId,
+    space_type: "x_account",
+    display_name: safeString(channelSettings.x_display_name ?? channelSettings.x_username ?? channel.display_name, 160) || "X account",
+    status: existing?.status === "paused"
+      ? "paused"
+      : channel.status === "connected" ? "active" : "paused",
+    tracking_enabled: true,
+    settings: nextSettings,
+    connected_at: channel.connected_at ?? new Date().toISOString(),
+    last_event_at: new Date().toISOString()
+  };
+
+  const { data: community, error } = await admin.from("community_spaces")
+    .upsert(payload, { onConflict: "channel_id,platform_space_id" })
+    .select("id,organization_id,channel_id,platform_space_id,space_type,display_name,status,settings")
+    .single();
+  if (error || !community) {
+    console.error("X community registration failed:", error?.message ?? "No community returned");
+    return null;
+  }
+
+  const { data: existingPolicy } = await admin.from("community_channel_policies")
+    .select("id").eq("community_id", community.id).maybeSingle();
+  if (!existingPolicy) {
+    const { error: policyError } = await admin.from("community_channel_policies").insert({
+      organization_id: channel.organization_id,
+      community_id: community.id,
+      enabled: true,
+      track_members: true,
+      welcome_new_members: false,
+      publish_posts: false,
+      reply_comments: false,
+      detect_spam: false,
+      delete_spam: false,
+      restrict_members: false,
+      create_campaigns: false,
+      award_points: false,
+      approval_required_actions: ["publish_post", "reply_comment", "delete_spam", "restrict_member"]
+    });
+    if (policyError && policyError.code !== "23505") {
+      console.error("X community policy initialization failed:", policyError.message);
+    }
+  }
+  return community;
+}
+
+type XOwnerContext = {
+  user: { id: string; email?: string };
+  channel: Channel;
+  community: any;
+  policy: Record<string, unknown>;
+};
+
+async function loadXOwnerContext(req: Request, channelId: string): Promise<{ context?: XOwnerContext; response?: Response }> {
+  const user = await authenticate(req);
+  if (!user) return { response: json({ error: "Sign in to manage this X account." }, 401) };
+  if (!/^[0-9a-f-]{36}$/i.test(channelId)) return { response: json({ error: "A valid X channel is required." }, 400) };
+
+  const channel = await getChannel(channelId);
+  if (!channel || channel.channel_type !== "x" || channel.status !== "connected") {
+    return { response: json({ error: "This X account is not connected." }, 404) };
+  }
+
+  const { data: membership } = await admin.from("organization_members").select("role,status")
+    .eq("organization_id", channel.organization_id).eq("user_id", user.id).maybeSingle();
+  if (!membership || membership.status !== "active" || !["owner", "admin"].includes(membership.role)) {
+    return { response: json({ error: "Only an active business owner or admin can manage X engagement." }, 403) };
+  }
+
+  const community = await ensureXCommunity(channel);
+  if (!community) return { response: json({ error: "The X community record could not be prepared. Refresh and try again." }, 503) };
+  if (community.status !== "active") {
+    return { response: json({ error: "This X community is paused or disconnected. Resume it in Community Operations before sending or reviewing content." }, 403) };
+  }
+  const { data: policy, error: policyError } = await admin.from("community_channel_policies")
+    .select("enabled,publish_posts,reply_comments")
+    .eq("organization_id", channel.organization_id)
+    .eq("community_id", community.id)
+    .maybeSingle();
+  if (policyError || !policy) return { response: json({ error: "X community permissions are not available." }, 503) };
+
+  return { context: { user, channel, community, policy } };
+}
+
+async function findXInboundMention(channel: Channel, tweetId: string): Promise<{ message: any; conversation: any } | null> {
+  const { data: message, error } = await admin.from("messages")
+    .select("id,conversation_id,content,metadata,created_at")
+    .eq("organization_id", channel.organization_id)
+    .eq("provider", "x")
+    .eq("direction", "inbound")
+    .filter("metadata->>external_event_id", "eq", tweetId)
+    .maybeSingle();
+  if (error || !message) return null;
+
+  const { data: conversation } = await admin.from("conversations")
+    .select("id,channel_id,customer_id,external_conversation_id")
+    .eq("organization_id", channel.organization_id)
+    .eq("id", message.conversation_id)
+    .eq("channel_id", channel.id)
+    .maybeSingle();
+  return conversation ? { message, conversation } : null;
+}
+
+async function createXActionJob(
+  context: XOwnerContext,
+  actionType: "reply_comment" | "publish_post",
+  idempotencyKey: string,
+  payload: Record<string, unknown>
+): Promise<{ job?: any; created: boolean; response?: Response }> {
+  const { data: prior } = await admin.from("community_action_jobs")
+    .select("id,status,platform_result,error_message")
+    .eq("organization_id", context.channel.organization_id)
+    .eq("idempotency_key", idempotencyKey)
+    .maybeSingle();
+
+  if (prior) {
+    if (prior.status === "succeeded") {
+      return { job: prior, created: false };
+    }
+    return {
+      created: false,
+      response: json({ error: "This action already has a recorded attempt. Review its status before trying again.", status: prior.status, jobId: prior.id }, 409)
+    };
+  }
+
+  const now = new Date().toISOString();
+  const { data: job, error } = await admin.from("community_action_jobs").insert({
+    organization_id: context.channel.organization_id,
+    community_id: context.community.id,
+    requested_by: context.user.id,
+    action_type: actionType,
+    payload,
+    status: "processing",
+    approval_required: false,
+    idempotency_key: idempotencyKey,
+    approved_by: context.user.id,
+    approved_at: now
+  }).select("id,status,platform_result").single();
+
+  if (error || !job) {
+    const { data: raced } = await admin.from("community_action_jobs")
+      .select("id,status,platform_result")
+      .eq("organization_id", context.channel.organization_id)
+      .eq("idempotency_key", idempotencyKey)
+      .maybeSingle();
+    if (raced?.status === "succeeded") return { job: raced, created: false };
+    return {
+      created: false,
+      response: json({ error: "The action could not be safely recorded. No post was sent." }, 409)
+    };
+  }
+  return { job, created: true };
+}
+
+async function xManualReply(req: Request): Promise<Response> {
+  const body = await req.json().catch(() => ({}));
+  const channelId = safeString(body.channelId, 64);
+  const tweetId = safeString(body.tweetId, 100);
+  const replyText = safeString(body.text, 1000);
+  if (!/^[0-9]{5,30}$/.test(tweetId) || !replyText || Array.from(replyText).length > 260) {
+    return json({ error: "Provide a valid mention and a reply of 1–260 characters." }, 400);
+  }
+  if (body.confirmedOptIn !== true) {
+    return json({ error: "Confirm that this person explicitly requested or clearly indicated they want a response before replying." }, 400);
+  }
+
+  const loaded = await loadXOwnerContext(req, channelId);
+  if (!loaded.context) return loaded.response!;
+  const context = loaded.context;
+  if (context.policy.enabled !== true || context.policy.reply_comments !== true) {
+    return json({ error: "Enable X replies in Community Operations before sending a manual reply." }, 403);
+  }
+  if (!await rateLimit(context.channel.id, req, 5)) return json({ error: "Please wait before sending another X reply." }, 429);
+
+  const inbound = await findXInboundMention(context.channel, tweetId);
+  if (!inbound) return json({ error: "This mention is not present in the connected X account's reviewed inbox." }, 404);
+
+  const { data: previousOutbound } = await admin.from("messages")
+    .select("id,metadata,created_at")
+    .eq("organization_id", context.channel.organization_id)
+    .eq("conversation_id", inbound.conversation.id)
+    .eq("provider", "x")
+    .eq("direction", "outbound")
+    .order("created_at", { ascending: false })
+    .limit(100);
+  const exactReplyExists = (previousOutbound ?? []).some((item: any) =>
+    safeString(item.metadata?.reply_to_tweet_id, 100) === tweetId
+  );
+  const legacyReplyMayExist = (previousOutbound ?? []).some((item: any) =>
+    !safeString(item.metadata?.reply_to_tweet_id, 100)
+    && Date.parse(String(item.created_at ?? "")) >= Date.parse(String(inbound.message.created_at ?? ""))
+  );
+  if (exactReplyExists || legacyReplyMayExist) {
+    return json({ error: exactReplyExists
+      ? "This X mention already has a recorded reply."
+      : "An earlier reply exists in this X conversation without a target ID. Check the thread on X before sending another reply."
+    }, 409);
+  }
+
+  const idempotencyKey = "x-reply:" + context.channel.id + ":" + tweetId;
+  const created = await createXActionJob(context, "reply_comment", idempotencyKey, {
+    source: "owner_manual_review",
+    tweet_id: tweetId,
+    text: replyText,
+    opt_in_confirmed: true
+  });
+  if (created.response) return created.response;
+  if (!created.created) {
+    return json({ ok: true, duplicate: true, jobId: created.job?.id, providerPostId: created.job?.platform_result?.post_id ?? null });
+  }
+  if (!created.job) return json({ error: "The X action audit record could not be loaded. No post was sent." }, 500);
+
+  try {
+    let credentials = await getCredentials(context.channel.id);
+    if (!credentials) throw new Error("X account credentials are unavailable. Reconnect the account.");
+    credentials = await refreshXCredentials(context.channel, credentials);
+    const data = await xApi("https://api.x.com/2/tweets", String(credentials.access_token), "POST", {
+      text: replyText,
+      reply: { in_reply_to_tweet_id: tweetId }
+    });
+    const providerPostId = String(data.data?.id ?? "");
+    if (!providerPostId) throw new Error("X did not return a reply ID.");
+
+    const { error: messageError } = await admin.from("messages").insert({
+      organization_id: context.channel.organization_id,
+      conversation_id: inbound.conversation.id,
+      direction: "outbound",
+      role: "assistant",
+      content: replyText,
+      provider: "x",
+      delivery_status: "sent",
+      metadata: {
+        source_channel_id: context.channel.id,
+        reply_to_tweet_id: tweetId,
+        provider_message_id: providerPostId,
+        manual_x_reply: true,
+        posted_by: context.user.id
+      }
+    });
+    await admin.from("community_action_jobs").update({
+      status: "succeeded",
+      executed_at: new Date().toISOString(),
+      platform_result: { provider: "x", post_id: providerPostId, message_saved: !messageError }
+    }).eq("id", created.job.id);
+    return json({ ok: true, providerPostId, messageSaved: !messageError });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "X reply could not be sent.";
+    await admin.from("community_action_jobs").update({
+      status: "failed",
+      executed_at: new Date().toISOString(),
+      error_message: safeString(message, 500)
+    }).eq("id", created.job.id);
+    return json({ error: message, code: "x_manual_reply_failed" }, 502);
+  }
+}
+
+async function xManualPublish(req: Request): Promise<Response> {
+  const body = await req.json().catch(() => ({}));
+  const channelId = safeString(body.channelId, 64);
+  const requestId = safeString(body.requestId, 100);
+  const postText = safeString(body.text, 1000);
+  if (!/^[A-Za-z0-9_-]{8,100}$/.test(requestId) || !postText || Array.from(postText).length > 260) {
+    return json({ error: "Provide a request ID and a post of 1–260 characters." }, 400);
+  }
+  if (body.confirmedPublish !== true) {
+    return json({ error: "Confirm that this public post is approved for publication from the connected X account." }, 400);
+  }
+
+  const loaded = await loadXOwnerContext(req, channelId);
+  if (!loaded.context) return loaded.response!;
+  const context = loaded.context;
+  if (context.policy.enabled !== true || context.policy.publish_posts !== true) {
+    return json({ error: "Enable X post publishing in Community Operations before publishing." }, 403);
+  }
+  if (!await rateLimit(context.channel.id, req, 5)) return json({ error: "Please wait before publishing another X post." }, 429);
+
+  const idempotencyKey = "x-publish:" + context.channel.id + ":" + requestId;
+  const created = await createXActionJob(context, "publish_post", idempotencyKey, {
+    source: "owner_manual_publish",
+    text: postText,
+    request_id: requestId,
+    explicit_owner_approval: true
+  });
+  if (created.response) return created.response;
+  if (!created.created) {
+    return json({ ok: true, duplicate: true, jobId: created.job?.id, providerPostId: created.job?.platform_result?.post_id ?? null });
+  }
+  if (!created.job) return json({ error: "The X action audit record could not be loaded. No post was sent." }, 500);
+
+  try {
+    let credentials = await getCredentials(context.channel.id);
+    if (!credentials) throw new Error("X account credentials are unavailable. Reconnect the account.");
+    credentials = await refreshXCredentials(context.channel, credentials);
+    const data = await xApi("https://api.x.com/2/tweets", String(credentials.access_token), "POST", { text: postText });
+    const providerPostId = String(data.data?.id ?? "");
+    if (!providerPostId) throw new Error("X did not return a post ID.");
+
+    await admin.from("community_action_jobs").update({
+      status: "succeeded",
+      executed_at: new Date().toISOString(),
+      platform_result: { provider: "x", post_id: providerPostId }
+    }).eq("id", created.job.id);
+    return json({ ok: true, providerPostId });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "X post could not be published.";
+    await admin.from("community_action_jobs").update({
+      status: "failed",
+      executed_at: new Date().toISOString(),
+      error_message: safeString(message, 500)
+    }).eq("id", created.job.id);
+    return json({ error: message, code: "x_manual_publish_failed" }, 502);
+  }
+}
+
+async function xFlagMention(req: Request): Promise<Response> {
+  const body = await req.json().catch(() => ({}));
+  const channelId = safeString(body.channelId, 64);
+  const tweetId = safeString(body.tweetId, 100);
+  const detectionType = safeString(body.detectionType, 40);
+  const allowedTypes = ["spam", "scam", "phishing", "harassment", "abuse", "flooding", "suspicious_link", "other"];
+  if (!/^[0-9]{5,30}$/.test(tweetId) || !allowedTypes.includes(detectionType)) {
+    return json({ error: "Choose a valid moderation reason for this X mention." }, 400);
+  }
+
+  const loaded = await loadXOwnerContext(req, channelId);
+  if (!loaded.context) return loaded.response!;
+  const context = loaded.context;
+  if (context.policy.enabled !== true) return json({ error: "Enable X community controls before flagging mentions." }, 403);
+  if (!await rateLimit(context.channel.id, req, 10)) return json({ error: "Please wait before flagging more X mentions." }, 429);
+
+  const inbound = await findXInboundMention(context.channel, tweetId);
+  if (!inbound) return json({ error: "This mention is not present in the connected X account's reviewed inbox." }, 404);
+
+  const { data: existingCase } = await admin.from("community_moderation_cases")
+    .select("id,status")
+    .eq("organization_id", context.channel.organization_id)
+    .eq("community_id", context.community.id)
+    .eq("platform_event_id", tweetId)
+    .eq("detection_type", detectionType)
+    .maybeSingle();
+  if (existingCase) return json({ ok: true, duplicate: true, caseId: existingCase.id });
+
+  const externalCustomerId = safeString(inbound.message.metadata?.external_customer_id, 120);
+  const memberId = externalCustomerId.startsWith("x:")
+    ? (await admin.from("community_members").select("id")
+        .eq("organization_id", context.channel.organization_id)
+        .eq("community_id", context.community.id)
+        .eq("external_member_id", externalCustomerId.slice(2))
+        .maybeSingle()).data?.id ?? null
+    : null;
+
+  const { data: createdCase, error } = await admin.from("community_moderation_cases").insert({
+    organization_id: context.channel.organization_id,
+    community_id: context.community.id,
+    member_id: memberId,
+    platform_event_id: tweetId,
+    content_excerpt: safeString(inbound.message.content, 500),
+    detection_type: detectionType,
+    status: "open",
+    recommended_action: "no_action",
+    action_result: { source: "manual_x_review", note: "Flagged by an owner/admin. No automatic post action was taken." }
+  }).select("id").single();
+
+  if (error || !createdCase) return json({ error: "The X moderation case could not be recorded." }, 500);
+  return json({ ok: true, caseId: createdCase.id });
+}
+
 async function xSync(req: Request): Promise<Response> {
   const user = await authenticate(req);
   if (!user) return json({ error: "Sign in to sync X mentions." }, 401);
@@ -2850,29 +3262,50 @@ async function xSync(req: Request): Promise<Response> {
 
   try {
     credentials = await refreshXCredentials(channel, credentials);
+    const community = await ensureXCommunity(channel);
+    if (!community) throw new Error("The X community record could not be prepared.");
+    if (community.status !== "active") return json({ error: "This X community is paused. Resume it in Community Operations before syncing mentions." }, 403);
     const username = safeString(credentials.x_username, 100).replace(/^@/, "");
     const userId = safeString(credentials.x_user_id, 100);
     if (!username || !userId) throw new Error("The connected X account identity is incomplete.");
     const settings = channel.settings ?? {};
     const needsBaseline = settings.x_baseline_initialized !== true;
+    const sinceId = safeString(settings.x_last_seen_tweet_id, 100);
+    const resumeToken = safeString(settings.x_sync_next_token, 500);
+    const pendingLatestId = safeString(settings.x_sync_pending_latest_id, 100);
     const params = new URLSearchParams({
       max_results: needsBaseline ? "5" : "100",
       "tweet.fields": "author_id,conversation_id,created_at,referenced_tweets",
       expansions: "author_id",
       "user.fields": "id,name,username"
     });
-    const sinceId = safeString(settings.x_last_seen_tweet_id, 100);
-    if (sinceId) params.set("since_id", sinceId);
+    if (resumeToken) params.set("pagination_token", resumeToken);
+    else if (sinceId) params.set("since_id", sinceId);
     const data = await xApi("https://api.x.com/2/users/" + encodeURIComponent(userId) + "/mentions?" + params.toString(), String(credentials.access_token));
     const posts = Array.isArray(data.data) ? data.data : [];
+    const nextPageToken = safeString(data.meta?.next_token, 500);
+    const isNewerId = (candidate: string, current: string) =>
+      candidate.length > current.length || (candidate.length === current.length && candidate > current);
+    const newestPageId = posts.reduce((max: string, item: any) => {
+      const candidate = String(item.id ?? "");
+      return isNewerId(candidate, max) ? candidate : max;
+    }, "");
     if (needsBaseline) {
-      const baselineId = String(posts[0]?.id ?? "");
+      const baselineId = newestPageId || null;
+      const nextSettings = { ...settings, x_last_seen_tweet_id: baselineId, x_baseline_initialized: true, x_last_sync_at: new Date().toISOString() };
+      delete (nextSettings as Record<string, unknown>).x_sync_next_token;
+      delete (nextSettings as Record<string, unknown>).x_sync_pending_latest_id;
       await admin.from("channels").update({
-        settings: { ...settings, x_last_seen_tweet_id: baselineId || null, x_baseline_initialized: true, x_last_sync_at: new Date().toISOString() },
+        settings: nextSettings,
         updated_at: new Date().toISOString()
       }).eq("id", channel.id);
       return json({ ok: true, baselineEstablished: true, fetched: posts.length, processed: 0, skipped: posts.length, failed: 0 });
     }
+
+    // X returns newest mentions first and caps one page at 100. Persist its next_token
+    // and the original newest ID so later manual syncs can drain every page without
+    // moving the since_id watermark forward prematurely.
+    const pendingLatest = pendingLatestId || newestPageId || sinceId;
     const users = new Map<string, any>((data.includes?.users ?? []).map((u: any) => [String(u.id), u] as [string, any]));
     let processed = 0; let skipped = 0; let failed = 0;
     for (const post of [...posts].reverse()) {
@@ -2881,27 +3314,66 @@ async function xSync(req: Request): Promise<Response> {
         skipped++;
         continue;
       }
+      const tweetId = String(post.id);
       const author: any = users.get(String(post.author_id));
       const result = await handleIncoming({
-        channel, provider: "x", eventId: String(post.id),
+        channel, provider: "x", eventId: tweetId,
         externalCustomerId: "x:" + String(post.author_id),
         externalConversationId: "x:" + String(post.conversation_id ?? post.id),
         customerName: safeString(author?.name ?? author?.username ?? "X customer", 160),
-        message: textBody, target: String(post.id)
+        message: textBody, target: tweetId, manualReviewOnly: true
       });
-      if (result.ok || result.duplicate) processed++;
-      else failed++;
+      if (!result.ok && !result.duplicate) {
+        failed++;
+        continue;
+      }
+      const recorded = await admin.rpc("agentflow_record_x_community_mention", {
+        p_organization_id: channel.organization_id,
+        p_community_id: community.id,
+        p_external_member_id: String(post.author_id),
+        p_username: safeString(author?.username, 100),
+        p_display_name: safeString(author?.name ?? author?.username ?? "X user", 160),
+        p_tweet_id: tweetId,
+        p_content: textBody,
+        p_occurred_at: post.created_at ? new Date(post.created_at).toISOString() : new Date().toISOString()
+      });
+      if (recorded.error || recorded.data?.ok !== true) failed++;
+      else processed++;
     }
-    const latest = posts.reduce((max: string, item: any) => {
-      const candidate = String(item.id ?? "");
-      return candidate.length > max.length || (candidate.length === max.length && candidate > max) ? candidate : max;
-    }, sinceId);
-    await admin.from("channels").update({
-      settings: { ...settings, x_last_seen_tweet_id: latest, x_last_sync_at: new Date().toISOString() },
+
+    const nextSettings = { ...settings, x_last_sync_at: new Date().toISOString() } as Record<string, unknown>;
+    if (failed > 0) {
+      // Retry this exact page. Previously saved messages/events are idempotent.
+      nextSettings.x_sync_pending_latest_id = pendingLatest || null;
+      if (resumeToken) nextSettings.x_sync_next_token = resumeToken;
+      else delete nextSettings.x_sync_next_token;
+    } else if (nextPageToken) {
+      // Continue with the next older page on the next manual sync.
+      nextSettings.x_sync_next_token = nextPageToken;
+      nextSettings.x_sync_pending_latest_id = pendingLatest || null;
+    } else {
+      // Pagination is exhausted. Only now advance since_id to the newest ID
+      // from the first page of this batch.
+      nextSettings.x_last_seen_tweet_id = pendingLatest || sinceId || null;
+      delete nextSettings.x_sync_next_token;
+      delete nextSettings.x_sync_pending_latest_id;
+    }
+    const { error: settingsError } = await admin.from("channels").update({
+      settings: nextSettings,
       updated_at: new Date().toISOString()
     }).eq("id", channel.id);
-    return json({ ok: true, fetched: posts.length, processed, skipped, failed, account: "@" + username });
-  } catch (error) {
+    if (settingsError) throw new Error("Mention events were processed but sync progress could not be saved. Run sync again to retry this page.");
+
+    return json({
+      ok: true,
+      fetched: posts.length,
+      processed,
+      skipped,
+      failed,
+      moreAvailable: failed > 0 || Boolean(nextPageToken),
+      retryPending: failed > 0,
+      account: "@" + username
+    });  } catch (error) {
     const message = error instanceof Error ? error.message : "X mentions could not be synced.";
     if (/reconnect|expired|refresh/i.test(message)) {
       await admin.from("channels").update({
@@ -3087,6 +3559,9 @@ async function main(req: Request): Promise<Response> {
   if (route === "x-connect" && req.method === "POST") return await xConnect(req);
   if (route === "x-callback" && req.method === "GET") return await xCallback(req, url);
   if (route === "x-sync" && req.method === "POST") return await xSync(req);
+  if (route === "x-reply" && req.method === "POST") return await xManualReply(req);
+  if (route === "x-publish" && req.method === "POST") return await xManualPublish(req);
+  if (route === "x-flag" && req.method === "POST") return await xFlagMention(req);
   if (route === "telegram" && req.method === "POST") return await handleTelegram(req, url);
   if (route === "whatsapp" && (req.method === "GET" || req.method === "POST")) return await handleWhatsApp(req, url);
   if (route === "whatsapp-groups" && req.method === "POST") return await handleWhatsAppGroups(req);

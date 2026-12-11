@@ -129,7 +129,49 @@ export class AgentflowGatewayClient {
       skipped: number;
       failed: number;
       account?: string;
+      baselineEstablished?: boolean;
+      moreAvailable?: boolean;
+      retryPending?: boolean;
     }>("x-sync", { channelId });
+  }
+
+  replyToXMention(input: {
+    channelId: string;
+    tweetId: string;
+    text: string;
+    confirmedOptIn: boolean;
+  }) {
+    return this.authorizedPost<{
+      ok: boolean;
+      duplicate?: boolean;
+      providerPostId?: string;
+      messageSaved?: boolean;
+    }>("x-reply", input);
+  }
+
+  publishXPost(input: {
+    channelId: string;
+    requestId: string;
+    text: string;
+    confirmedPublish: boolean;
+  }) {
+    return this.authorizedPost<{
+      ok: boolean;
+      duplicate?: boolean;
+      providerPostId?: string;
+    }>("x-publish", input);
+  }
+
+  flagXMention(input: {
+    channelId: string;
+    tweetId: string;
+    detectionType: "spam" | "scam" | "phishing" | "harassment" | "abuse" | "flooding" | "suspicious_link" | "other";
+  }) {
+    return this.authorizedPost<{
+      ok: boolean;
+      duplicate?: boolean;
+      caseId?: string;
+    }>("x-flag", input);
   }
 
   checkChannel(channelId: string, repairWebhook = false) {
