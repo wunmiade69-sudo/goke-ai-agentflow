@@ -50,6 +50,7 @@ async function authorizeProject(req: Request, body: any) {
   const { data: project } = await admin.from("developer_projects").select("id,organization_id,name,status,budget_limit_usd,goke_spend_usd,reported_external_spend_usd")
     .eq("id", projectId).eq("organization_id", organizationId).maybeSingle();
   if (!project) return { response: json({ error: "Developer Studio project not found in this business account." }, 404) };
+  if (project.status === "archived") return { response: json({ error: "Archived Developer Studio projects cannot pair or control workstations." }, 409) };
   return { user, project };
 }
 
@@ -108,8 +109,7 @@ async function pairDevice(body: any) {
     device_name: deviceName,
     token_hash: await sha256(token),
     token_prefix: token.slice(0, 20),
-    expires_at: new Date(Date.now() + 30 * 24 * 60 * 60_000).toISOString(),
-    last_seen_at: nowIso()
+    expires_at: new Date(Date.now() + 30 * 24 * 60 * 60_000).toISOString()
   }).select("id,organization_id,project_id,device_name,expires_at,created_at").single();
 
   if (error || !device) return json({ error: "The pairing code was consumed but device registration failed. Generate a new pairing code." }, 500);
@@ -253,6 +253,9 @@ async function listState(req: Request, body: any) {
   const auth = await authorizeProject(req, body);
   if (auth.response) return auth.response;
   const deviceId = asText(body.deviceId, 64);
+  await admin.from("developer_remote_devices").update({ status: "expired" })
+    .eq("organization_id", auth.project.organization_id).eq("project_id", auth.project.id)
+    .eq("status", "active").lte("expires_at", nowIso());
   let devicesQuery = admin.from("developer_remote_devices")
     .select("id,device_name,status,token_prefix,created_at,last_seen_at,expires_at,revoked_at")
     .eq("organization_id", auth.project.organization_id).eq("project_id", auth.project.id)
