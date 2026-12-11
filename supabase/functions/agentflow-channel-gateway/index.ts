@@ -655,8 +655,9 @@ async function telegramOperatorTaskContext(
   const sender = externalCustomerId.startsWith("telegram:") ? externalCustomerId.slice(9) : "";
   const authorised = /^\d{1,30}$/.test(sender) && ids.includes(sender);
   const lookup = message.match(/^\s*(?:\/)?(?:find|search|look\s*up|lookup|check)\s+(?:for\s+)?(?:a\s+|the\s+)?customer(?:\s+(?:named|called))?\s*[:#-]?\s+(.+?)\s*$/i);
+  const createCustomer = message.match(/^\s*(?:\/)?(?:create|add|register)\s+(?:a\s+)?customer\s*[:#-]\s*(.+?)\s*$/i);
   const followUp = message.match(/^\s*(?:\/)?(?:create|add|schedule)\s+(?:a\s+)?follow[- ]?up\s*[:#-]\s*(.+?)\s*$/i);
-  if (!lookup && !followUp) return "";
+  if (!lookup && !createCustomer && !followUp) return "";
   if (!authorised) return "This sender is not authorised for internal business tasks. Do not search CRM records or create internal actions. Explain that internal business tasks are available only to verified staff.";
   const { data: rows } = await admin.from("agent_tools").select("tool_key,approval_required")
     .eq("organization_id", channel.organization_id).eq("agent_id", channel.agent_id).eq("enabled", true);
@@ -677,6 +678,32 @@ async function telegramOperatorTaskContext(
     return "VERIFIED INTERNAL CRM LOOKUP for " + query + ": " +
       (results.length ? JSON.stringify(results) : "No matching customer records were found.") +
       ". These records belong to this business; share them only in this verified staff conversation.";
+  }
+  if (createCustomer) {
+    const tool = tools.get("create_customer") as any;
+    if (plan.allow_customer_creation !== true || !tool || tool.approval_required !== true) {
+      return "Customer creation is not included in this subscription or has not been enabled for this agent. Do not claim a customer record was created.";
+    }
+    const parts = String(createCustomer[1] ?? "").split("|").map((part) => part.trim());
+    const fullName = safeString(parts[0], 120);
+    const email = safeString(parts[1], 254).toLowerCase();
+    const phone = safeString(parts[2] ?? "", 40);
+    if (fullName.length < 2 || (!email && !phone) || (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) {
+      return "The command format is invalid. Use: create customer: Full name | email address | phone number. Include an email or phone number.";
+    }
+    const { data: owner } = await admin.from("organization_members").select("user_id")
+      .eq("organization_id", channel.organization_id).eq("role", "owner").eq("status", "active")
+      .order("created_at", { ascending: true }).limit(1).maybeSingle();
+    if (!owner?.user_id) return "The business owner account could not be confirmed, so no customer approval request was created.";
+    const { data: approval, error } = await admin.from("tool_approvals").insert({
+      organization_id: channel.organization_id, agent_id: channel.agent_id, conversation_id: conversationId,
+      tool_key: "create_customer", action_summary: "Create customer record for " + fullName,
+      action_payload: { full_name: fullName, email, phone }, status: "pending",
+      requested_by: owner.user_id, expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
+    }).select("id").single();
+    if (error || !approval) return "The customer-creation approval request could not be saved. Do not claim a record was created.";
+    return "A pending owner approval request was created for customer " + fullName + ". Approval ID: " + approval.id +
+      ". No customer record exists until an owner/admin approves it.";
   }
   const tool = tools.get("create_follow_up") as any;
   if (plan.allow_follow_ups !== true || !tool || tool.approval_required !== true) {
