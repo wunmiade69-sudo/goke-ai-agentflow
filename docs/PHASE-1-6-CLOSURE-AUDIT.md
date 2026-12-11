@@ -62,7 +62,7 @@ Eligible active USD monthly subscriptions have their AI spend ceiling adjusted t
 1. The combined 30% cost ceiling (AI + processor fees + infrastructure/other operating costs) is not enforced by the current usage reservation routine.
 2. The platform profit RPC reports gross USD receipts minus estimated AI costs only. Its own note says payment fees, hosting, payroll, taxes, refunds and other operating costs are excluded.
 3. Trial credits are reported separately, but the current contribution calculation does not deduct trial-credit cost from subscription contribution.
-4. An owner-facing financial dashboard showing actual revenue, payment fees, trial cost, AI cost and net margin still needs completion.
+4. A read-only platform-admin finance summary is added in this repair branch using the existing report RPC. It displays confirmed receipts, estimated AI costs, provider/model breakdowns, trial credits separately and illustrative fee scenarios. Reconciled actual processor fees, infrastructure costs and a true net-margin view remain open.
 
 Do not claim a 70% realised profit margin until all material costs are recorded and reconciled against settled receipts.
 
