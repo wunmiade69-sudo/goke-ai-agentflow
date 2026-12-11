@@ -1692,6 +1692,71 @@ async function telegramOperatorCommand(
       return "Telegram did not confirm publication. The action is marked failed: " + safeString(reason, 220);
     }
   }
+  if (command === "review_submissions") {
+    const community = await findTelegramCommunity(channel.id, safeString(args, 80));
+    if (!community) return "Use: /review_submissions CHAT_ID. Find the chat ID with /community.";
+    const { data: rows } = await admin.from("community_participations").select("id,task_id,member_id,submission,submitted_at")
+      .eq("community_id", community.id).eq("status", "pending_review")
+      .order("submitted_at", { ascending: true }).limit(15);
+    if (!rows?.length) return "There are no task submissions awaiting review.";
+    const taskIds = [...new Set(rows.map((row: any) => row.task_id))];
+    const memberIds = [...new Set(rows.map((row: any) => row.member_id))];
+    const [{ data: tasks }, { data: members }] = await Promise.all([
+      admin.from("community_tasks").select("id,title,task_key,points").in("id", taskIds),
+      admin.from("community_members").select("id,display_name,username").in("id", memberIds)
+    ]);
+    const taskMap = new Map((tasks ?? []).map((row: any) => [row.id, row]));
+    const memberMap = new Map((members ?? []).map((row: any) => [row.id, row]));
+    return ["PENDING TASK SUBMISSIONS", ...rows.map((row: any) => {
+      const task: any = taskMap.get(row.task_id) ?? {};
+      const member: any = memberMap.get(row.member_id) ?? {};
+      const submitted = row.submission && typeof row.submission === "object" ? row.submission as Record<string, unknown> : {};
+      return row.id + "\n" + safeString(member.display_name || member.username || "Member", 70) +
+        " · " + safeString(task.title || task.task_key || "Task", 100) +
+        "\nProof: " + safeString(submitted.text, 180) +
+        "\nVerify: /verify_submission " + row.id +
+        "\nReject: /reject_submission " + row.id + " | reason";
+    })].join("\n\n");
+  }
+  if (command === "verify_submission") {
+    const participationId = safeString(args, 80);
+    if (!/^[0-9a-f-]{36}$/i.test(participationId)) return "Use: /verify_submission SUBMISSION_ID";
+    const { data: participation } = await admin.from("community_participations").select("id,campaign_id,task_id,member_id,status")
+      .eq("id", participationId).eq("organization_id", channel.organization_id).eq("status", "pending_review").maybeSingle();
+    if (!participation) return "This task submission is not pending review.";
+    const { data: task } = await admin.from("community_tasks").select("id,title,points")
+      .eq("id", participation.task_id).eq("organization_id", channel.organization_id).maybeSingle();
+    const { data: community } = await admin.from("community_campaigns").select("community_id")
+      .eq("id", participation.campaign_id).eq("organization_id", channel.organization_id).maybeSingle();
+    if (!task || !community) return "The task or community could not be confirmed.";
+    const { data: reviewed } = await admin.from("community_participations").update({
+      status: "verified", reviewed_at: new Date().toISOString(), review_note: "Verified by authorised Telegram operator."
+    }).eq("id", participation.id).eq("status", "pending_review").select("id").maybeSingle();
+    if (!reviewed) return "This submission has already been reviewed.";
+    const policy = await getTelegramCommunityPolicy(community.community_id);
+    let pointsAwarded = 0;
+    if (policy?.award_points !== false && Number(task.points) > 0) {
+      const { error } = await admin.from("community_points_ledger").insert({
+        organization_id: channel.organization_id, community_id: community.community_id,
+        member_id: participation.member_id, campaign_id: participation.campaign_id,
+        task_id: task.id, participation_id: participation.id, points: Number(task.points),
+        reason: "Verified task: " + safeString(task.title, 120),
+        idempotency_key: "task:" + task.id + ":member:" + participation.member_id
+      });
+      if (!error || error.code === "23505") pointsAwarded = Number(task.points);
+    }
+    return "Submission verified for " + task.title + ". Points awarded: " + pointsAwarded + ".";
+  }
+  if (command === "reject_submission") {
+    const separator = args.indexOf("|");
+    const participationId = safeString(separator >= 0 ? args.slice(0, separator) : args, 80);
+    const reason = safeString(separator >= 0 ? args.slice(separator + 1) : "", 240) || "Submission did not meet the task requirements.";
+    if (!/^[0-9a-f-]{36}$/i.test(participationId)) return "Use: /reject_submission SUBMISSION_ID | reason";
+    const { data: reviewed } = await admin.from("community_participations").update({
+      status: "rejected", reviewed_at: new Date().toISOString(), review_note: reason
+    }).eq("id", participationId).eq("organization_id", channel.organization_id).eq("status", "pending_review").select("id").maybeSingle();
+    return reviewed ? "Task submission rejected. Reason: " + reason : "This submission is not pending review.";
+  }
   if (command === "moderation") {
     const community = await findTelegramCommunity(channel.id, safeString(args, 80));
     if (!community) return "Use: /moderation CHAT_ID. Find the chat ID with /community.";
