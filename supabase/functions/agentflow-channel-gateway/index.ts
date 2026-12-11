@@ -1661,23 +1661,31 @@ async function telegramCompleteTask(
     await sendTelegramCommunityMessage(token, message.chat.id, "Your completion could not be saved. Please try again.");
     return;
   }
+  let pointsAwarded = false;
   if (answerVerified && Number(task.points) > 0) {
     const policy = await getTelegramCommunityPolicy(community.id);
     if (policy?.enabled === true && policy.award_points === true) {
-      await admin.from("community_points_ledger").insert({
+      const { error: ledgerError } = await admin.from("community_points_ledger").insert({
         organization_id: channel.organization_id, community_id: community.id,
         member_id: member.id, campaign_id: task.campaign_id, task_id: task.id,
         participation_id: existing.id, points: Number(task.points),
         reason: "Verified task: " + safeString(task.title, 120),
         idempotency_key: "task:" + task.id + ":member:" + member.id
       });
+      pointsAwarded = !ledgerError || ledgerError.code === "23505";
     }
   }
   await recordTelegramCommunityEvent(channel, community, "task:" + task.id + ":" + member.id + ":" + Date.now(), "task_completed", member.id, {
-    task_id: task.id, verified: answerVerified
+    task_id: task.id, verified: answerVerified, points_awarded: pointsAwarded
   });
-  await sendTelegramCommunityMessage(token, message.chat.id,
-    answerVerified ? "Your answer was verified. You earned " + Number(task.points) + " points." : "Your completion was submitted for administrator review. Points are added after verification.");
+  const completionMessage = !answerVerified
+    ? "Your completion was submitted for administrator review. Points are added after verification."
+    : Number(task.points) <= 0
+      ? "Your answer was verified. This task does not award points."
+      : pointsAwarded
+        ? "Your answer was verified. " + Number(task.points) + " points are now in your balance."
+        : "Your answer was verified, but points are disabled or could not be recorded. Check with the community owner before assuming your balance changed.";
+  await sendTelegramCommunityMessage(token, message.chat.id, completionMessage);
 }
 async function telegramOperatorCommand(
   channel: Channel, senderId: string, args: string, command: string
