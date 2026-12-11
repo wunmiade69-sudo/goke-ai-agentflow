@@ -156,6 +156,7 @@ declare
   v_member_claims bigint := 0;
   v_total_claims bigint := 0;
   v_rewards_enabled boolean := false;
+  v_community_available boolean := false;
   v_redemption_id uuid;
 begin
   if p_organization_id is null or p_community_id is null or p_reward_id is null or p_member_id is null
@@ -179,6 +180,17 @@ begin
       'ok',true,'duplicate',true,'redemptionId',v_existing.id,'status',v_existing.status,
       'pointsSpent',v_existing.points_cost,'balanceAfter',v_balance
     );
+  end if;
+
+  select exists (
+    select 1
+    from public.community_spaces s
+    join public.channels c on c.id=s.channel_id and c.organization_id=s.organization_id
+    where s.id=p_community_id and s.organization_id=p_organization_id
+      and s.status='active' and c.status='connected' and c.channel_type='telegram'
+  ) into v_community_available;
+  if not v_community_available then
+    return jsonb_build_object('ok',false,'error','community_unavailable');
   end if;
 
   select * into v_member from public.community_members
