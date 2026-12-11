@@ -22,6 +22,7 @@ Run these checks in a Preview deployment with a connected Telegram test bot. Do 
 - [ ] Confirm /help lists only commands enabled by the subscription, agent tool configuration, tool-slot allowance and approval settings.
 - [ ] Confirm /help@BotName and /whoami@BotName work when Telegram appends the bot username.
 - [ ] Confirm a Telegram user not in the allowlist cannot use customer lookup or staff actions. /whoami may show that user's own numeric ID, but must never reveal another user's ID or any CRM data.
+- [ ] In a Telegram group/supergroup, confirm even an allowlisted staff account is asked to use a private one-to-one chat before any internal customer lookup or write request; no customer data is returned to the group.
 
 ## Allowed Telegram actions
 - [ ] When search_customers is enabled without approval, send /find_customer <name or email>. Confirm it searches only the current organisation and returns a small, staff-only result set.
