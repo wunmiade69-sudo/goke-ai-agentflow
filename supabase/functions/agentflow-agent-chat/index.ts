@@ -1100,12 +1100,30 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
     channelHealthContext ? channelHealthContext : ''
   ].filter(Boolean).join('\n') : '';
 
+  const requestedSkillGuidance = [
+    /\\b(read|open|summari[sz]e|review|explain|analyse|analyze|document|pdf|file|policy|faq)\\b/i.test(message)
+      ? 'DOCUMENT AND BUSINESS-KNOWLEDGE READING: Use the retrieved business knowledge in this context. Identify which source titles support important facts. Summarise clearly, preserve important caveats and never claim to have read a file or private page that was not actually retrieved.'
+      : '',
+    /\\b(plan|planning|roadmap|strategy|steps|implement|organise|organize|schedule|prioriti[sz]e)\\b/i.test(message)
+      ? 'PLANNING SKILL: Clarify the desired outcome and constraints. Break complex work into ordered, actionable steps; identify dependencies, risks, owners and decision points. Separate recommendations from actions already completed. For external work, use only enabled tools and plan entitlements.'
+      : '',
+    webBrowsingRequested
+      ? 'WEB-RESEARCH SKILL: Research current facts using the supplied public search results. Prefer official vendor documentation and primary sources, compare dates when recency matters, include source URLs and clearly state when evidence is unavailable or conflicting.'
+      : '',
+    /\\b(website|web site|webpage|web page|landing page|seo|accessibility audit|site audit|check my site|check this url)\\b/i.test(message)
+      ? 'WEBSITE-REVIEW SKILL: Only review a website the account owner is authorised to inspect. Use public search results and any page content actually supplied or retrieved. Check content, navigation, broken journeys, SEO and accessibility where evidence exists. This chat runtime does not yet provide an authenticated interactive browser; do not claim you logged in, clicked through private pages, ran Lighthouse or inspected hidden pages. Explain when a connected browser/MCP integration is needed for deeper inspection.'
+      : '',
+    'BUSINESS-ACTION SKILL: Before preparing an action, identify the business account, selected bot/channel, target customer or record, and the exact permitted action. Use the verified tools list and server-side plan limits. If the system or target is not identified, ask one focused question. Read-only actions may proceed only through enabled tools. Writes must follow their approval workflow. Never invent access to a payment, order, CRM or booking provider.',
+    channelId ? 'CHANNEL SKILL: This request is already bound to the verified channel above. Use its saved bot identity and channel status. Do not ask the owner to repeat the bot username or channel name. Do not claim that a channel action happened unless its delivery status confirms it.' : ''
+  ].filter(Boolean).join('\\n\\n');
+
   const systemPrompt = [
     agent.system_prompt,
     customerIdentityPrompt,
     developerProjectId ? 'DEVELOPER STUDIO PLAN MODE: This is an owner/admin request for a specific software project. Internet research is enabled for this planning task. Research current official vendor documentation, frameworks, package release notes and security advisories using the supplied public search results. Include source URLs and distinguish verified facts from assumptions. Do not change production systems or claim repository access; the selected coding agent will inspect and modify the repository after the plan is approved.' : '',
     planCapabilityPrompt,
     channelContextPrompt,
+    requestedSkillGuidance,
     'You are assisting a customer or previewing the appointed business agent. Use only tools explicitly made available in this request.',
     'Read-only customer lookup can run immediately. Creating a customer record or follow-up task only creates a pending approval request. It does not change business records until an owner or admin approves it.',
     'Never claim an action was completed merely because you proposed it or created an approval request.',
