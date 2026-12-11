@@ -9,6 +9,8 @@ Run against an isolated Supabase test database before applying this migration to
 - [ ] Confirm authenticated role has only SELECT/INSERT/UPDATE/DELETE grants, subject to row policies.
 - [ ] Confirm service_role retains backend access.
 - [ ] Confirm composite foreign keys reject attaching a community, member, task, campaign or action to a different organisation's parent record.
+- [ ] Confirm an agent or approval from another organisation cannot be attached to a campaign/action job.
+- [ ] Confirm a participation cannot reference a task belonging to a different campaign in the same organisation.
 - [ ] Confirm deleting a connected channel cascades its community space and dependent records.
 
 ## Tenant isolation
