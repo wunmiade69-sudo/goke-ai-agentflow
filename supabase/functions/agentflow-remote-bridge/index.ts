@@ -269,6 +269,12 @@ async function listState(req: Request, body: any) {
   const { data: devices, error: devicesError } = await devicesQuery;
   if (devicesError) return json({ error: "Remote workstations could not be loaded." }, 500);
   const ids = (devices ?? []).map((item: any) => item.id);
+  await admin.from("developer_remote_commands").update({ status: "expired", completed_at: nowIso(), payload: {} })
+    .eq("organization_id", auth.project.organization_id).eq("project_id", auth.project.id)
+    .in("status", ["queued", "claimed"]).lte("expires_at", nowIso());
+  await admin.from("developer_remote_events").delete()
+    .eq("organization_id", auth.project.organization_id).eq("project_id", auth.project.id)
+    .lt("created_at", new Date(Date.now() - 14 * 24 * 60 * 60_000).toISOString());
   if (!ids.length) return json({ ok: true, devices: [], snapshots: [], events: [] });
 
   const [snapshotsResult, eventsResult] = await Promise.all([
