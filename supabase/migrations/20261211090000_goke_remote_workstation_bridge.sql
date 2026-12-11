@@ -191,3 +191,11 @@ revoke all on function public.agentflow_consume_remote_device_request(uuid,integ
 revoke all on function public.agentflow_claim_remote_commands(uuid,integer) from public,anon,authenticated;
 grant execute on function public.agentflow_consume_remote_device_request(uuid,integer) to service_role;
 grant execute on function public.agentflow_claim_remote_commands(uuid,integer) to service_role;
+
+
+-- Explicitly deny all direct client access to unconsumed pairing codes.
+drop policy if exists developer_remote_pair_codes_no_client_access on public.developer_remote_pairing_codes;
+create policy developer_remote_pair_codes_no_client_access on public.developer_remote_pairing_codes
+for all to anon, authenticated
+using (false)
+with check (false);
