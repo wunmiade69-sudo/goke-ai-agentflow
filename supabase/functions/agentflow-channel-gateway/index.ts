@@ -1782,24 +1782,165 @@ async function handleTelegram(req: Request, url: URL): Promise<Response> {
   const channel = await getChannel(channelId);
   if (!channel || channel.channel_type !== "telegram" || channel.status !== "connected") return json({ ok: true });
   const credentials = await getCredentials(channelId);
+  const token = safeString(credentials?.bot_token, 300);
   const expected = safeString(credentials?.webhook_secret, 256);
   const supplied = req.headers.get("x-telegram-bot-api-secret-token") ?? "";
-  if (!expected || !constantTimeEqual(expected, supplied)) return json({ error: "Invalid webhook secret." }, 401);
+  if (!token || !expected || !constantTimeEqual(expected, supplied)) return json({ error: "Invalid webhook secret." }, 401);
   let update: any;
   try { update = await req.json(); } catch { return json({ ok: true }); }
-  const message = update.message;
-  if (!message?.chat?.id || !message?.from?.id || !message?.text) return json({ ok: true });
-  const result = await handleIncoming({
-    channel, provider: "telegram", eventId: String(update.update_id),
-    externalCustomerId: "telegram:" + String(message.from.id),
-    externalConversationId: "telegram:" + String(message.chat.id),
-    telegramChatType: safeString(message.chat.type, 20),
-    customerName: [message.from.first_name, message.from.last_name].filter(Boolean).join(" "),
-    message: String(message.text), target: String(message.chat.id)
-  });
-  return json({ ok: true, ...(result.duplicate ? { duplicate: true } : {}) });
-}
+  const updateId = String(update.update_id ?? crypto.randomUUID());
 
+  if (update.my_chat_member?.chat) {
+    const item = update.my_chat_member;
+    const botStatus = safeString(item.new_chat_member?.status, 40);
+    const community = await ensureTelegramCommunity(channel, item.chat, botStatus);
+    if (community) {
+      await recordTelegramCommunityEvent(channel, community, updateId + ":bot-status", "other", null, {
+        bot_status: botStatus, chat_type: item.chat.type
+      });
+    }
+    return json({ ok: true });
+  }
+
+  if (update.chat_member?.chat && update.chat_member?.new_chat_member?.user) {
+    const item = update.chat_member;
+    const community = await ensureTelegramCommunity(channel, item.chat);
+    if (!community) return json({ ok: true });
+    const user = item.new_chat_member.user;
+    const status = telegramMembershipStatus(item.new_chat_member.status);
+    const oldStatus = telegramMembershipStatus(item.old_chat_member?.status);
+    const member = await recordTelegramMember(channel, community, user, status, false);
+    const eventType = ["member", "administrator"].includes(status) && !["member", "administrator"].includes(oldStatus)
+      ? "member_joined"
+      : status === "left" || status === "banned" ? "member_left"
+      : status === "administrator" && oldStatus !== "administrator" ? "member_promoted"
+      : status === "restricted" ? "member_restricted"
+      : status === "member" && oldStatus === "restricted" ? "member_unrestricted" : "other";
+    await recordTelegramCommunityEvent(channel, community, updateId + ":member", eventType, member?.id ?? null, {
+      old_status: oldStatus, new_status: status
+    });
+    const policy = await getTelegramCommunityPolicy(community.id);
+    if (eventType === "member_joined" && policy?.welcome_new_members === true) {
+      const welcome = safeString((channel.settings as any)?.community_welcome_message, 500)
+        || "Welcome! Use /tasks to see community challenges and /leaderboard to view verified points.";
+      await sendTelegramCommunityMessage(token, item.chat.id, welcome);
+    }
+    return json({ ok: true });
+  }
+
+  if (update.chat_join_request?.chat && update.chat_join_request?.from) {
+    const item = update.chat_join_request;
+    const community = await ensureTelegramCommunity(channel, item.chat);
+    if (community) {
+      const member = await recordTelegramMember(channel, community, item.from, "observed", false);
+      await recordTelegramCommunityEvent(channel, community, updateId + ":join-request", "other", member?.id ?? null, {
+        join_request: true, user_chat_id: item.user_chat_id ?? null
+      });
+    }
+    return json({ ok: true });
+  }
+
+  if (update.channel_post?.chat || update.edited_channel_post?.chat) {
+    const post = update.channel_post ?? update.edited_channel_post;
+    const community = await ensureTelegramCommunity(channel, post.chat);
+    if (community) {
+      await recordTelegramCommunityEvent(channel, community, updateId + ":channel-post", "other", null, {
+        message_id: Number(post.message_id), edited: Boolean(update.edited_channel_post)
+      });
+    }
+    return json({ ok: true });
+  }
+
+  if (update.callback_query) {
+    const callback = update.callback_query;
+    const message = callback.message;
+    const community = message?.chat ? await findTelegramCommunity(channel.id, String(message.chat.id)) : null;
+    if (community && safeString(callback.data, 100).startsWith("join:")) {
+      await telegramJoinTask(channel, community, token, callback);
+    } else {
+      await answerTelegramCallback(token, String(callback.id), "This action is no longer available.");
+    }
+    return json({ ok: true });
+  }
+
+  if (update.message || update.edited_message) {
+    const message = update.message ?? update.edited_message;
+    if (!message?.chat?.id || !message?.from?.id) return json({ ok: true });
+    const chatType = safeString(message.chat.type, 20);
+    const command = telegramCommand(safeString(message.text, 4000));
+
+    if (chatType === "private") {
+      const senderId = String(message.from.id);
+      const operatorCommands = ["community", "members", "create_task", "publish_post", "approve_action", "moderation", "approve_moderation"];
+      if (command?.name === "whoami") {
+        await sendTelegramCommunityMessage(token, message.chat.id,
+          "Your Telegram numeric user ID is " + senderId + ". Give it to the business owner/admin to add under Authorized Telegram operator IDs in AgentFlow.");
+        return json({ ok: true });
+      }
+      if (command && operatorCommands.includes(command.name)) {
+        const answer = await telegramOperatorCommand(channel, senderId, command.args, command.name);
+        await sendTelegramCommunityMessage(token, message.chat.id, answer ?? "This operator command is not available.");
+        return json({ ok: true });
+      }
+      if (command?.name === "help") {
+        const settings = channel.settings && typeof channel.settings === "object" ? channel.settings as Record<string, unknown> : {};
+        const allowed = Array.isArray(settings.operator_telegram_user_ids)
+          ? settings.operator_telegram_user_ids.map((value: unknown) => safeString(value, 32)).filter(Boolean)
+          : [];
+        const help = allowed.includes(senderId)
+          ? "Goke Telegram operator help\n/community — connected communities and activity\n/members CHAT_ID — observed member activity\n/create_task CHAT_ID | title | description | points\n/publish_post CHAT_ID | text\n/approve_action ACTION_ID\n/moderation CHAT_ID\n/approve_moderation CASE_ID\n\nMembers can use /tasks, /leaderboard and /complete in their community."
+          : "I am the business's Goke AI agent. Ask me a question, or use /whoami if you need the business owner to grant staff access.";
+        await sendTelegramCommunityMessage(token, message.chat.id, help);
+        return json({ ok: true });
+      }
+      if (command && ["tasks", "leaderboard"].includes(command.name)) {
+        const community = await telegramCommunityForPrivateCommand(channel);
+        if (!community) {
+          await sendTelegramCommunityMessage(token, message.chat.id,
+            "This bot manages more than one community or none is registered. Open the relevant Telegram group and use /tasks or /leaderboard there.");
+        } else if (command.name === "tasks") {
+          await telegramCommunityTasks(token, community, message.chat.id);
+        } else {
+          await telegramCommunityLeaderboard(token, community, message.chat.id);
+        }
+        return json({ ok: true });
+      }
+    }
+
+    if (chatType !== "private") {
+      const community = await ensureTelegramCommunity(channel, message.chat);
+      if (community) {
+        const handled = await processTelegramCommunityMessage(channel, token, message, community, updateId);
+        if (handled) return json({ ok: true });
+      }
+    }
+
+    const result = await handleIncoming({
+      channel, provider: "telegram", eventId: updateId,
+      externalCustomerId: "telegram:" + String(message.from.id),
+      externalConversationId: "telegram:" + String(message.chat.id),
+      telegramChatType: chatType,
+      customerName: [message.from.first_name, message.from.last_name].filter(Boolean).join(" "),
+      message: safeString(message.text, 4000), target: String(message.chat.id)
+    });
+    return json({ ok: true, ...(result.duplicate ? { duplicate: true } : {}) });
+  }
+
+  if (update.message_reaction?.chat) {
+    const reaction = update.message_reaction;
+    const community = await findTelegramCommunity(channel.id, String(reaction.chat.id));
+    if (community) {
+      const user = reaction.user;
+      const member = user ? await recordTelegramMember(channel, community, user, "observed", true) : null;
+      await recordTelegramCommunityEvent(channel, community, updateId + ":reaction", "reaction_observed", member?.id ?? null, {
+        message_id: Number(reaction.message_id),
+        reaction_count: Array.isArray(reaction.new_reaction) ? reaction.new_reaction.length : 0
+      });
+    }
+    return json({ ok: true });
+  }
+  return json({ ok: true });
+}
 async function handleWhatsApp(req: Request, url: URL): Promise<Response> {
   const channelId = safeString(url.searchParams.get("channel_id"), 64);
   if (!/^[0-9a-f-]{36}$/i.test(channelId)) return text("Missing channel_id", 400);
