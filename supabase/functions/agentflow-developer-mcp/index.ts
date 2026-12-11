@@ -139,6 +139,16 @@ async function callTool(name: string, args: any, ctx: any) {
     return { tasks: data ?? [] };
   }
   if (name === "claim_next_task") {
+    const pausedStates = ["awaiting_review", "blocked", "budget_paused", "archived"];
+    if (pausedStates.includes(String(project.status))) {
+      return { claimed: false, message: "This project is paused (" + project.status + "). A project owner must resolve the review, blocker or budget pause before another task can be claimed." };
+    }
+    const externalSpend = Number(project.reported_external_spend_usd ?? 0);
+    const budgetLimit = Number(project.budget_limit_usd ?? 0);
+    if (budgetLimit > 0 && externalSpend >= budgetLimit) {
+      await admin.from("developer_projects").update({ status: "budget_paused", updated_at: new Date().toISOString() }).eq("id", project.id);
+      return { claimed: false, message: "The reported project budget has been reached. A project owner must review and increase the budget before work can continue." };
+    }
     const agentName = asText(args.agent_name || token.label || token.provider, 80);
     let query = admin.from("developer_tasks").select("*").eq("project_id", project.id).eq("organization_id", project.organization_id).eq("status", "ready").order("phase").order("created_at").limit(25);
     const requestedId = asText(args.task_id, 64);
@@ -208,7 +218,11 @@ async function callTool(name: string, args: any, ctx: any) {
       });
       await admin.from("developer_projects").update({ status: "awaiting_review", updated_at: new Date().toISOString() }).eq("id", project.id);
     } else {
-      await admin.from("developer_projects").update({ status: "building", updated_at: new Date().toISOString() }).eq("id", project.id);
+      const { data: remainingTasks } = await admin.from("developer_tasks").select("status")
+        .eq("project_id", project.id).eq("organization_id", project.organization_id).neq("status", "accepted");
+      const hasPendingReview = (remainingTasks ?? []).some((item: any) => ["needs_human_review", "review_pending", "blocked"].includes(String(item.status)));
+      const nextStatus = hasPendingReview ? "awaiting_review" : (remainingTasks?.length ?? 0) === 0 ? "completed" : "building";
+      await admin.from("developer_projects").update({ status: nextStatus, updated_at: new Date().toISOString() }).eq("id", project.id);
     }
     await writeEvent(project, task.id, requiresHuman ? "task_review_requested" : "task_accepted", summary, "coding_agent", asText(token.label || token.provider, 80), { commit_sha: commitSha || null, pull_request_url: prUrl || null, tests_passed: testsPassed, risk_flags: risks });
     return { status, task: updated, human_review_required: requiresHuman, reason: risks.length ? risks : null, merge_or_deploy_performed: false };
