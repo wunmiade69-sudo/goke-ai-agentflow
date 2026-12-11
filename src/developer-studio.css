@@ -31,3 +31,60 @@
 .developer-workspace-tabs{display:flex;gap:6px;flex-wrap:wrap;padding:5px;border:1px solid var(--line);border-radius:12px;background:#f8fafc}.developer-workspace-tabs button{display:flex;align-items:center;gap:7px;padding:9px 13px;border:0;border-radius:8px;background:transparent;color:#66748a;font-size:11px;font-weight:650}.developer-workspace-tabs button.active{color:#173a52;background:#fff;box-shadow:0 1px 4px rgba(15,35,55,.09)}.developer-skills-panel,.developer-integrations-panel{padding:20px}.developer-skill-grid,.developer-integration-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px;margin-top:16px}.developer-skill-card{display:flex;align-items:flex-start;gap:11px;padding:14px;border:1px solid var(--line);border-radius:11px;background:#fff;cursor:pointer}.developer-skill-card input{margin-top:3px;accent-color:var(--accent)}.developer-skill-card span{display:grid;gap:5px}.developer-skill-card small,.developer-integration-card>small{color:#8b96a5;font-size:9px;text-transform:uppercase;letter-spacing:.04em}.developer-skill-card strong,.developer-integration-card>strong{font-size:11px}.developer-skill-card em{color:#738094;font-size:10px;font-style:normal;line-height:1.55}.developer-skill-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:16px;padding-top:14px;border-top:1px solid var(--line);color:var(--muted);font-size:10px}.developer-integration-card{display:grid;align-content:start;gap:9px;padding:14px;border:1px solid var(--line);border-radius:11px;background:#fff}.developer-integration-top{display:flex;align-items:center;justify-content:space-between}.developer-integration-icon{display:grid;width:31px;height:31px;place-items:center;border-radius:9px;color:#28758e;background:#eaf7fb}.developer-integration-card p{margin:0;color:#738094;font-size:10px;line-height:1.6}.developer-integration-card code{display:block;max-height:56px;overflow:auto;padding:8px;border-radius:7px;background:#f3f6f8;color:#48586a;font-size:9px;overflow-wrap:anywhere}.developer-integration-card label{display:grid;gap:5px;color:#697789;font-size:10px}.developer-integration-card input{min-width:0;padding:9px;border:1px solid var(--line);border-radius:8px;font-size:11px}.developer-integration-card .button{width:100%;justify-content:center}.developer-integrations-panel .developer-setup-note{margin-top:16px}@media(max-width:680px){.developer-skill-grid,.developer-integration-grid{grid-template-columns:1fr}.developer-workspace-tabs button{flex:1;justify-content:center}.developer-skill-footer{align-items:stretch;flex-direction:column}}
 
 .developer-auto-accept{margin:13px 0;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:#f8fbfc}.developer-auto-accept label{display:flex;align-items:flex-start;gap:10px;cursor:pointer}.developer-auto-accept input{margin-top:3px;accent-color:var(--accent)}.developer-auto-accept span{display:grid;gap:4px}.developer-auto-accept strong{font-size:11px}.developer-auto-accept small{color:#758295;font-size:9px;line-height:1.6}.developer-supabase-project-ref{display:grid;max-width:460px;gap:6px;margin:14px 0;color:#6f7b8e;font-size:10px}.developer-supabase-project-ref input{padding:9px;border:1px solid var(--line);border-radius:8px;background:#fff;font-size:11px}
+
+/* Responsive overrides for the expanded Developer Studio catalogue.
+   These intentionally supersede older legacy card rules further up this file. */
+.developer-studio,.developer-studio *{box-sizing:border-box}
+.developer-studio{min-width:0;width:100%;overflow-x:clip}
+.developer-catalog{min-width:0;width:100%;gap:16px}
+.developer-catalog .developer-skill-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,270px),1fr));gap:12px;min-width:0;width:100%}
+.developer-catalog .developer-skill-card{display:grid!important;grid-template-columns:minmax(0,1fr);align-content:start;justify-items:start;align-items:start;gap:10px;min-width:0;width:100%;padding:16px;cursor:default;overflow:hidden}
+.developer-catalog .developer-skill-card .developer-skill-icon{flex:0 0 auto}
+.developer-catalog .developer-skill-card>strong{display:block;max-width:100%;color:var(--ink);font-family:'Space Grotesk',sans-serif;font-size:14px;line-height:1.35;overflow-wrap:anywhere}
+.developer-catalog .developer-skill-card>p{display:block;max-width:100%;margin:0;color:var(--muted);font-size:11px;line-height:1.65;overflow-wrap:anywhere}
+.developer-catalog .developer-skill-card .developer-status{max-width:100%;white-space:normal;line-height:1.4}
+.developer-catalog .developer-skill-card .button{width:auto;max-width:100%;min-height:39px;white-space:normal}
+.developer-catalog .developer-connector-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;min-width:0;width:100%}
+.developer-catalog .developer-connector-card{display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:10px;min-width:0;width:100%;overflow:hidden}
+.developer-catalog .developer-connector-card>strong{font-family:'Space Grotesk',sans-serif;font-size:14px;line-height:1.35;overflow-wrap:anywhere}
+.developer-catalog .developer-connector-card>p{font-size:11px;line-height:1.65;overflow-wrap:anywhere}
+.developer-catalog .developer-connector-card>a{display:block;max-width:100%;overflow-wrap:anywhere;word-break:break-word}
+.developer-local-command{display:grid;gap:6px;min-width:0;max-width:100%;padding:10px 11px;border:1px solid #e4edf2;border-radius:9px;background:#f7fafc}
+.developer-local-command small{color:#667b8b;font-size:10px;line-height:1.4}
+.developer-local-command code{display:block;max-width:100%;color:#183b50;font-size:10px;line-height:1.55;white-space:normal;overflow-wrap:anywhere;word-break:break-word}
+.developer-connector-top{min-width:0;flex-wrap:wrap}
+.developer-connector-top .developer-status{max-width:55%;white-space:normal;text-align:center;line-height:1.35}
+.developer-connector-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,135px),1fr));gap:8px;min-width:0}
+.developer-connector-actions .button{width:100%;min-width:0;min-height:40px;justify-content:center;white-space:normal;line-height:1.3}
+.developer-supabase-project-ref{width:100%;min-width:0}
+.developer-supabase-project-ref input{width:100%;min-width:0;font-size:16px}
+.developer-skill-picks label{min-width:0}
+.developer-skill-picks label span{min-width:0}
+.developer-skill-picks label small{overflow-wrap:anywhere}
+.developer-workspace-tabs{min-width:0}
+.developer-workspace-tabs button{min-width:0;white-space:normal;line-height:1.35}
+.developer-project-summary,.developer-main,.developer-layout,.developer-create{min-width:0;max-width:100%}
+.developer-summary-top,.developer-task-title,.developer-task-meta{min-width:0;flex-wrap:wrap}
+.developer-task-content,.developer-approval,.developer-event{min-width:0;overflow-wrap:anywhere}
+.developer-task-content p,.developer-approval p{overflow-wrap:anywhere}
+@media(max-width:760px){
+  .developer-catalog .developer-skill-grid{grid-template-columns:1fr}
+  .developer-catalog .developer-connector-grid{grid-template-columns:1fr}
+  .developer-skill-picks{grid-template-columns:1fr}
+  .developer-hero{padding:19px}
+  .developer-hero-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+  .developer-hero-stats div{min-width:0}
+  .developer-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .developer-connector-actions{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .developer-connector-actions .button:last-child:nth-child(odd){grid-column:1/-1}
+  .developer-project-option{align-items:flex-start}
+  .developer-project-option .developer-status{white-space:normal}
+}
+@media(max-width:420px){
+  .developer-metrics{grid-template-columns:1fr 1fr}
+  .developer-connector-actions{grid-template-columns:1fr}
+  .developer-connector-actions .button:last-child:nth-child(odd){grid-column:auto}
+  .developer-project-summary h2{font-size:20px}
+  .developer-workspace-tabs{display:grid;grid-template-columns:1fr 1fr}
+  .developer-workspace-tabs button{justify-content:flex-start;padding:9px 10px}
+}
