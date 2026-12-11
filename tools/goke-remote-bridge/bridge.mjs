@@ -222,7 +222,7 @@ async function start(args) {
   let lastSnapshot = null;
   let lastSnapshotAt = 0;
   const knownSessionIds = new Set();
-  let activeEventController: AbortController | null = null;
+  let activeEventController = null;
   const stop = () => {
     stopped = true;
     activeEventController?.abort();
