@@ -29,6 +29,7 @@ type RequestBody = {
   organizationId?: string;
   agentId?: string;
   conversationId?: string;
+  developerProjectId?: string;
   channelId?: string;
   message?: string;
   planCode?: string;
@@ -595,6 +596,15 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
   const { data: membership, error: membershipError } = await ctx.supabase.from('organization_members')
     .select('role,status').eq('organization_id', organizationId).eq('user_id', user.id).maybeSingle();
   if (membershipError || !membership || membership.status !== 'active') return json({ error: 'You do not have active access to this business account.' }, 403);
+  const developerProjectId = typeof input.developerProjectId === 'string' ? input.developerProjectId : '';
+  if (developerProjectId) {
+    if (!validUuid(developerProjectId) || !['owner', 'admin'].includes(membership.role)) {
+      return json({ error: 'A valid developer project and owner/admin access are required for project cost attribution.' }, 403);
+    }
+    const { data: developerProject, error: developerProjectError } = await ctx.supabase
+      .from('developer_projects').select('id').eq('id', developerProjectId).eq('organization_id', organizationId).maybeSingle();
+    if (developerProjectError || !developerProject) return json({ error: 'Developer project not found in this business account.' }, 404);
+  }
 
   if (input.action === 'usage_summary') {
     if (!['owner', 'admin'].includes(membership.role)) {
@@ -1497,7 +1507,7 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
   if (!finalReply.trim()) finalReply = 'I could not complete that request. Please provide a little more detail and try again.';
 
 
-  const costEstimate = estimateProviderCost(provider, effectiveModelName, result.inputTokens, result.outputTokens);
+  const costEstimate = estimateProviderCost(activeProvider, activeModel, result.inputTokens, result.outputTokens);
   const groundedSearchCostUsd = 0;
   const finalEstimatedCostUsd = costEstimate.usd;
   const finalCostSource = costEstimate.source;
@@ -1528,13 +1538,20 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
           model: activeModel,
           provider_call_count: providerCallCount,
           continuation_call_count: Math.max(0, providerCallCount - 1),
-          used_free_fallback: activeProvider === 'openrouter'
+          used_free_fallback: activeProvider === 'openrouter',
+          ...(developerProjectId ? { developer_project_id: developerProjectId } : {})
         }
       }).eq('id', usageEventId).eq('organization_id', organizationId);
       if (metricWriteError) console.error('Provider continuation metrics could not be saved.');
     } else {
       console.error('Finalized usage event could not be reopened for provider-call metrics.');
     }
+  }
+  if (developerProjectId && typeof finalEstimatedCostUsd === 'number' && finalEstimatedCostUsd > 0) {
+    const { error: projectSpendError } = await admin.rpc('agentflow_add_developer_goke_spend', {
+      p_project_id: developerProjectId, p_organization_id: organizationId, p_amount_usd: finalEstimatedCostUsd
+    });
+    if (projectSpendError) console.error('Developer project Goke spend could not be recorded:', projectSpendError.code ?? 'unknown');
   }
 
   const { error: saveError } = await admin.from('messages').insert([
