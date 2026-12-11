@@ -100,6 +100,37 @@ create trigger community_rewards_updated_at before update on public.community_re
 create trigger community_reward_redemptions_updated_at before update on public.community_reward_redemptions
   for each row execute function private.set_updated_at();
 
+-- A Telegram user's private chat is not the same as a group chat. Persist the
+-- community selected by the official deep-link so private /tasks, /points and
+-- /rewards commands remain unambiguous when a bot manages multiple communities.
+create table if not exists public.community_telegram_member_context (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  channel_id uuid not null references public.channels(id) on delete cascade,
+  community_id uuid not null references public.community_spaces(id) on delete cascade,
+  telegram_user_id text not null check (char_length(telegram_user_id) between 1 and 40),
+  selected_at timestamptz not null default now(),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (channel_id, telegram_user_id),
+  constraint community_tg_context_channel_org_fk
+    foreign key (channel_id, organization_id) references public.channels(id, organization_id) on delete cascade,
+  constraint community_tg_context_community_org_fk
+    foreign key (community_id, organization_id) references public.community_spaces(id, organization_id) on delete cascade,
+  constraint community_tg_context_channel_community_fk
+    foreign key (community_id, channel_id) references public.community_spaces(id, channel_id) on delete cascade
+);
+create index if not exists community_tg_context_community_idx
+  on public.community_telegram_member_context(community_id, selected_at desc);
+alter table public.community_telegram_member_context enable row level security;
+create policy community_tg_context_select_admin on public.community_telegram_member_context
+  for select to authenticated using (private.has_org_role(organization_id, array['owner','admin']));
+revoke all on public.community_telegram_member_context from anon, authenticated;
+grant select on public.community_telegram_member_context to authenticated;
+grant all on public.community_telegram_member_context to service_role;
+create trigger community_tg_context_updated_at before update on public.community_telegram_member_context
+  for each row execute function private.set_updated_at();
+
 -- Lock the member and reward rows so concurrent redeems cannot overspend a wallet,
 -- exceed inventory, or bypass per-member limits. The points debit and request are atomic.
 create or replace function public.agentflow_redeem_community_reward(
