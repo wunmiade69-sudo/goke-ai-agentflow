@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { Activity, AlertTriangle, ArrowRight, Bot, CheckCircle2, CircleDollarSign, Clock3, Copy, GitBranch, KeyRound, Plus, RefreshCw, ShieldCheck, Sparkles, Terminal, Users, XCircle } from "lucide-react";
 import { supabase } from "./lib/supabase";
 import "./developer-studio.css";
@@ -18,6 +18,7 @@ type Task = {
 type Event = { id: string; event_type: string; actor_type: string; actor_label: string; summary: string; created_at: string; task_id: string | null };
 type Approval = { id: string; task_id: string | null; approval_type: string; title: string; summary: string; payload: Record<string, any>; risk_level: string; status: string; requested_at: string };
 type Agent = { id: string; name: string; status: string; model_provider: string; model_name: string };
+type Connector = { id: string; label: string; provider: string; token_prefix: string; created_at: string; last_used_at: string | null; revoked_at: string | null };
 type Provider = "opencode" | "codex" | "claude_code" | "other";
 
 const endpoint = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/agentflow-developer-mcp`;
@@ -30,6 +31,7 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
   const [events, setEvents] = useState<Event[]>([]);
   const [approvals, setApprovals] = useState<Approval[]>([]);
   const [agents, setAgents] = useState<Agent[]>([]);
+  const [connectors, setConnectors] = useState<Connector[]>([]);
   const [selectedId, setSelectedId] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -79,6 +81,8 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
       setTasks((t.data ?? []) as Task[]);
       setEvents((e.data ?? []) as Event[]);
       setApprovals((ap.data ?? []) as Approval[]);
+      const { data: tokenData } = await supabase.functions.invoke("agentflow-developer-mcp", { body: { action: "list_tokens", organizationId, projectId } });
+      setConnectors((tokenData?.tokens ?? []) as Connector[]);
     } else {
       setTasks([]); setEvents([]); setApprovals([]);
     }
@@ -138,7 +142,7 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
     return { count: planned.length, summary: String(parsed.summary ?? "") };
   }
 
-  async function createProject(event: React.FormEvent<HTMLFormElement>) {
+  async function createProject(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!isAdmin) return;
     const amount = Number(budget);
@@ -179,7 +183,7 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
     setSaving(false);
   }
 
-  async function addTask(event: React.FormEvent<HTMLFormElement>) {
+  async function addTask(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!selectedProject || !isAdmin) return;
     const { error } = await supabase.from("developer_tasks").insert({
@@ -190,7 +194,7 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
     else { setNewTaskTitle(""); setNewTaskDescription(""); setNotice("Task added to the ready queue."); await load(true); }
   }
 
-  async function saveBudget(event: React.FormEvent<HTMLFormElement>) {
+  async function saveBudget(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!selectedProject || !isAdmin) return;
     const value = Number(budgetDraft);
@@ -232,7 +236,7 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
       'bearer_token_env_var = "GOKE_AGENTFLOW_TOKEN"',
       'enabled = true'
     ].join("\n");
-    return `# Set GOKE_AGENTFLOW_TOKEN in your shell environment before running Claude Code.\nclaude mcp add --transport http --scope user --header "Authorization: Bearer ${newToken}" goke-agentflow ${url}`;
+    return `# Set GOKE_AGENTFLOW_TOKEN in your shell environment before running Claude Code.\nexport GOKE_AGENTFLOW_TOKEN="PASTE_TOKEN_HERE"\nclaude mcp add --transport http --scope user --header "Authorization: Bearer $GOKE_AGENTFLOW_TOKEN" goke-agentflow ${url}`;
   }, [newToken, tokenProvider]);
 
   const activeTasks = tasks.filter((task) => ["ready", "backlog", "in_progress", "blocked", "review_pending"].includes(task.status)).length;
@@ -294,8 +298,24 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
           <div className="panel-heading"><div><div className="eyebrow">CONNECT A CODING AGENT</div><h3>Give your coding agent the Goke task channel</h3></div><KeyRound size={18} /></div>
           <p className="muted">Create a project-only credential. It cannot access another workspace. Keep it in your local environment, never commit it to the repository.</p>
           {isAdmin && <div className="developer-connector-form"><label>Agent<select value={connectorProvider} onChange={(e) => setConnectorProvider(e.target.value as Provider)}><option value="opencode">OpenCode</option><option value="codex">Codex</option><option value="claude_code">Claude Code</option><option value="other">Other MCP client</option></select></label><label>Connection label<input value={connectorLabel} onChange={(e) => setConnectorLabel(e.target.value)} /></label><button className="button dark" disabled={saving} onClick={() => void connectAgent()}><KeyRound size={14} /> {saving ? "Creating…" : "Create project token"}</button></div>}
-          {newToken && <div className="developer-token-box"><div className="eyebrow">ONE-TIME TOKEN · SAVE IT NOW</div><code>{newToken}</code><button className="button ghost small" onClick={() => void copyText(newToken)}><Copy size={14} /> Copy token</button><p className="muted">This token is shown once. Goke stores only its SHA-256 hash. Revoke it from the project access panel when token management is available.</p><div className="developer-config"><div className="developer-config-heading"><strong>{statusLabel(tokenProvider)}</strong><button className="button ghost small" onClick={() => void copyText(config)}><Copy size={13} /> Copy setup</button></div><pre>{config}</pre></div></div>}
+          {newToken && <div className="developer-token-box"><div className="eyebrow">ONE-TIME TOKEN · SAVE IT NOW</div><code>{newToken}</code><button className="button ghost small" onClick={() => void copyText(newToken)}><Copy size={14} /> Copy token</button><p className="muted">This token is shown once. Goke stores only its SHA-256 hash. You can revoke this connector from the active access list below.</p><div className="developer-config"><div className="developer-config-heading"><strong>{statusLabel(tokenProvider)}</strong><button className="button ghost small" onClick={() => void copyText(config)}><Copy size={13} /> Copy setup</button></div><pre>{config}</pre></div></div>}
           <div className="developer-setup-note"><ShieldCheck size={15} /><span>Use <code>GOKE_AGENTFLOW_TOKEN</code> as a local environment variable. The MCP server exposes project context, task claim/progress/result, plan-change requests and external spend reporting.</span></div>
+        </section>
+
+        <section className="panel developer-connectors">
+          <div className="panel-heading"><div><div className="eyebrow">PROJECT ACCESS</div><h3>Connected coding agents</h3></div><span className="count-pill">{connectors.filter((item) => !item.revoked_at).length} active</span></div>
+          {connectors.length ? connectors.map((item) => <div className="developer-event" key={item.id}>
+            <span className="developer-event-icon"><KeyRound size={15} /></span>
+            <div className="grow"><strong>{item.label} · {statusLabel(item.provider)}</strong><small>{item.token_prefix}… · Created {dateLabel(item.created_at)} · {item.last_used_at ? "Last used " + dateLabel(item.last_used_at) : "Not used yet"}</small></div>
+            {item.revoked_at ? <span className="developer-status rejected">Revoked</span> : isAdmin && <button className="button danger-outline small" disabled={saving} onClick={async () => {
+              if (!window.confirm("Revoke this project token? The connected coding agent will lose access immediately.")) return;
+              setSaving(true);
+              const { data, error } = await supabase.functions.invoke("agentflow-developer-mcp", { body: { action: "revoke_token", organizationId, projectId: selectedProject.id, tokenId: item.id } });
+              if (error || data?.error) setNotice(data?.error || "Token could not be revoked.");
+              else { setNotice("Project token revoked."); await load(true); }
+              setSaving(false);
+            }}>Revoke</button>}
+          </div>) : <div className="developer-subempty">No coding-agent tokens have been created for this project.</div>}
         </section>
 
         <section className="panel developer-tasks">
