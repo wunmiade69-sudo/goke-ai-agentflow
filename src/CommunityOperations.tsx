@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react
 import { Activity, AlertCircle, Check, CheckCircle2, Clock3, FileText, Flag, Globe, LoaderCircle, Plus, RefreshCw, Search, Shield, ShieldAlert, ShieldCheck, Users, X } from 'lucide-react';
 import { supabase } from './lib/supabase';
 import './community-operations.css';
+import WhatsAppGroupsPanel from './WhatsAppGroupsPanel';
 
 type Space={id:string;channel_id:string;platform_space_id:string|null;space_type:string;display_name:string;status:string;tracking_enabled:boolean;last_event_at:string|null;created_at:string};
 type Policy={organization_id:string;community_id:string;enabled:boolean;track_members:boolean;welcome_new_members:boolean;publish_posts:boolean;reply_comments:boolean;detect_spam:boolean;delete_spam:boolean;restrict_members:boolean;create_campaigns:boolean;award_points:boolean;approval_required_actions:string[];updated_by?:string|null};
@@ -104,6 +105,7 @@ export default function CommunityOperations({organizationId,role,currentUserId}:
  return <div className="community-page">
   <div className="community-heading"><div><div className="eyebrow">COMMUNITY OPERATIONS</div><h1>Understand activity. Run better communities.</h1><p>Review observed member activity, configure safeguards, prepare campaigns and audit recorded actions.</p></div><button className="button ghost" onClick={()=>void load(true)} disabled={refreshing}><RefreshCw size={15} className={refreshing?'community-spin':''}/> Refresh data</button></div>
   {error&&<div className="notice error"><AlertCircle size={16}/><span>{error}</span></div>}
+  <WhatsAppGroupsPanel organizationId={organizationId} role={role} currentUserId={currentUserId} />
   {notice&&<div className="notice success"><CheckCircle2 size={16}/><span>{notice}</span><button className="community-close" onClick={()=>setNotice('')} aria-label="Close notice"><X size={14}/></button></div>}
   <div className="community-metrics">
    <div className="community-metric"><span>Connected communities</span><strong>{numberText(spaces.filter(x=>x.status==='active').length)}</strong><small>{spaces.length} registered</small><Globe size={19}/></div>
