@@ -212,8 +212,9 @@ async function callTool(name: string, args: any, ctx: any) {
       return { claimed: false, message: "This project is paused (" + project.status + "). A project owner must resolve the review, blocker or budget pause before another task can be claimed." };
     }
     const externalSpend = Number(project.reported_external_spend_usd ?? 0);
+    const gokeSpend = Number(project.goke_spend_usd ?? 0);
     const budgetLimit = Number(project.budget_limit_usd ?? 0);
-    if (budgetLimit > 0 && externalSpend >= budgetLimit) {
+    if (budgetLimit > 0 && externalSpend + gokeSpend >= budgetLimit) {
       await admin.from("developer_projects").update({ status: "budget_paused", updated_at: new Date().toISOString() }).eq("id", project.id);
       return { claimed: false, message: "The reported project budget has been reached. A project owner must review and increase the budget before work can continue." };
     }
@@ -325,8 +326,10 @@ async function callTool(name: string, args: any, ctx: any) {
     if (!Number.isFinite(amount) || amount < 0 || amount > 100000) throw new Error("amount_usd must be a non-negative amount.");
     const task = taskId ? await findTask() : null;
     const total = Number(project.reported_external_spend_usd ?? 0) + amount;
+    const gokeSpend = Number(project.goke_spend_usd ?? 0);
     const limit = Number(project.budget_limit_usd);
-    const over = total >= limit;
+    const combinedTotal = total + gokeSpend;
+    const over = combinedTotal >= limit;
     const { error } = await admin.from("developer_projects").update({
       reported_external_spend_usd: total, status: over ? "budget_paused" : project.status, updated_at: new Date().toISOString()
     }).eq("id", project.id);
@@ -336,7 +339,7 @@ async function callTool(name: string, args: any, ctx: any) {
     if (over) {
       await admin.from("developer_approvals").insert({ organization_id: project.organization_id, project_id: project.id, task_id: task?.id ?? null, approval_type: "budget_overrun", title: "Developer project budget reached", summary: "Reported external coding-agent spend has reached the project budget.", payload: { reported_total_usd: total, budget_limit_usd: limit }, risk_level: "high" });
     }
-    return { reported_total_usd: total, budget_limit_usd: limit, project_paused: over, cost_source: "agent_reported_not_provider_verified" };
+    return { reported_external_total_usd: total, goke_estimated_total_usd: gokeSpend, combined_reported_total_usd: combinedTotal, budget_limit_usd: limit, project_paused: over, cost_source: "external_agent_reported_goke_token_price_estimated" };
   }
   throw new Error("Unknown tool.");
 }
