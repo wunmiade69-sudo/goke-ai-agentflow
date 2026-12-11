@@ -1809,6 +1809,24 @@ async function telegramOperatorCommand(
   }
   return null;
 }
+function telegramNaturalOperatorCommand(value: string): { command: string; args: string } | null {
+  const textValue = value.trim();
+  if (/^(?:please\s+)?(?:show|check|get)\s+(?:the\s+)?community\s+(?:stats|summary|overview)$/i.test(textValue)) {
+    return { command: "community", args: "" };
+  }
+  let match = textValue.match(/^(?:please\s+)?(?:show|check|get)\s+(?:the\s+)?members\s+(?:in|of)\s+([^:]+)$/i);
+  if (match) return { command: "members", args: match[1].trim() };
+  match = textValue.match(/^(?:please\s+)?(?:create|add|make|prepare)\s+(?:a\s+)?(?:community\s+)?(?:task|challenge)\s+(?:in|for)\s+([^:]+)\s*:\s*(.+)$/i);
+  if (match) {
+    const parts = match[2].split("|").map((part) => part.trim());
+    if (parts.length < 3) return null;
+    const points = parts[2].replace(/\s*points?$/i, "").trim();
+    return { command: "create_task", args: match[1].trim() + " | " + parts[0] + " | " + parts[1] + " | " + points };
+  }
+  match = textValue.match(/^(?:please\s+)?(?:publish|post|send)\s+(?:this\s+)?(?:to|in)\s+(?:the\s+)?(?:telegram\s+)?(?:channel|group|community)\s+([^:]+)\s*:\s*([\s\S]+)$/i);
+  if (match) return { command: "publish_post", args: match[1].trim() + " | " + match[2].trim() };
+  return null;
+}
 async function processTelegramCommunityMessage(
   channel: Channel, token: string, message: any, community: TelegramCommunity, updateId: string
 ): Promise<boolean> {
@@ -1972,13 +1990,21 @@ async function handleTelegram(req: Request, url: URL): Promise<Response> {
         await sendTelegramCommunityMessage(token, message.chat.id, answer ?? "This operator command is not available.");
         return json({ ok: true });
       }
+      if (!command && typeof message.text === "string") {
+        const natural = telegramNaturalOperatorCommand(message.text);
+        if (natural) {
+          const answer = await telegramOperatorCommand(channel, senderId, natural.args, natural.command);
+          await sendTelegramCommunityMessage(token, message.chat.id, answer ?? "I couldn't prepare that community action.");
+          return json({ ok: true });
+        }
+      }
       if (command?.name === "help") {
         const settings = channel.settings && typeof channel.settings === "object" ? channel.settings as Record<string, unknown> : {};
         const allowed = Array.isArray(settings.operator_telegram_user_ids)
           ? settings.operator_telegram_user_ids.map((value: unknown) => safeString(value, 32)).filter(Boolean)
           : [];
         const help = allowed.includes(senderId)
-          ? "Goke Telegram operator help\n/community — connected communities and activity\n/members CHAT_ID — observed member activity\n/create_task CHAT_ID | title | description | points\n/publish_post CHAT_ID | text\n/approve_action ACTION_ID\n/review_submissions CHAT_ID\n/verify_submission SUBMISSION_ID\n/reject_submission SUBMISSION_ID | reason\n/moderation CHAT_ID\n/approve_moderation CASE_ID\n\nMembers can use /tasks, /leaderboard and /complete in their community."
+          ? "Goke Telegram operator help\n/community — connected communities and activity\n/members CHAT_ID — observed member activity\n/create_task CHAT_ID | title | description | points\n/publish_post CHAT_ID | text\n/approve_action ACTION_ID\n/review_submissions CHAT_ID\n/verify_submission SUBMISSION_ID\n/reject_submission SUBMISSION_ID | reason\n/moderation CHAT_ID\n/approve_moderation CASE_ID\n\nYou can also say: Create a task in CHAT_ID: title | instructions | points. Or: Publish this to Telegram channel CHAT_ID: your message.\nMembers can use /tasks, /leaderboard and /complete in their community."
           : "I am the business's Goke AI agent. Ask me a question, or use /whoami if you need the business owner to grant staff access.";
         await sendTelegramCommunityMessage(token, message.chat.id, help);
         return json({ ok: true });
