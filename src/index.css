@@ -761,3 +761,47 @@ label{color:#485b76;font-size:11px;font-weight:700}
 .capability-plan li svg{flex:0 0 auto;color:#218a70;margin-top:1px}
 @media(max-width:1050px){.capability-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:700px){.capability-grid,.capability-plan-grid{grid-template-columns:1fr}.capability-current{grid-template-columns:1fr}.capability-current-facts{min-width:0}}
+
+
+/* Shared responsive guardrails for every AgentFlow page and embedded studio. */
+html{min-width:320px;scroll-padding-top:80px}
+body,#root{width:100%;min-width:320px}
+body{overflow-x:clip}
+#root{min-height:100vh;min-height:100dvh}
+.app-shell{width:100%;min-width:0;min-height:100vh;min-height:100dvh;overflow-x:clip}
+.sidebar{min-width:0;min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;scrollbar-width:thin;padding-bottom:calc(16px + env(safe-area-inset-bottom))}
+.side-nav{min-width:0}
+.nav-item{min-width:0;min-height:44px}
+.nav-item span{min-width:0;overflow-wrap:anywhere}
+.sidebar-bottom{flex:0 0 auto;padding-bottom:2px}
+.main-area{min-width:0;flex:1 1 auto}
+.page-content{width:100%;min-width:0;max-width:1440px;overflow-x:clip}
+.page-content>*{min-width:0;max-width:100%}
+.page-content :is(.community-page,.community-missions-panel,.developer-studio,.whatsapp-groups-panel,.xeng-panel,.remote-control,.remote-dashboard){width:100%;min-width:0;max-width:100%}
+.skip-link{position:fixed;z-index:100;top:8px;left:8px;transform:translateY(-160%);padding:10px 14px;border-radius:8px;color:#fff;background:var(--rail);font-size:12px;font-weight:700;text-decoration:none}
+.skip-link:focus{transform:translateY(0);outline:3px solid var(--accent);outline-offset:2px}
+@media(max-width:800px){
+  .app-shell{width:100%;overflow-x:clip}
+  .sidebar{max-height:100vh;max-height:100dvh;padding-top:calc(16px + env(safe-area-inset-top));padding-bottom:calc(14px + env(safe-area-inset-bottom))}
+  .main-area{width:100%;max-width:100%;margin-left:0;flex:1 1 100%}
+  .page-content{width:100%;padding-bottom:calc(34px + env(safe-area-inset-bottom))}
+}
+@media(max-width:480px){
+  .topbar{gap:8px;padding-right:12px;padding-left:12px}
+  .topbar-left{min-width:0;gap:8px}
+  .breadcrumb{min-width:0;overflow-wrap:anywhere;line-height:1.4}
+  .topbar-right{flex:0 0 auto;gap:6px}
+  .page-content{padding-right:12px;padding-left:12px}
+  .panel,.community-panel,.community-missions-panel,.xeng-panel{min-width:0}
+  .card-actions,.heading-actions{flex-wrap:wrap}
+}
+@media(max-height:640px) and (max-width:800px){
+  .sidebar>.brand{padding-bottom:12px}
+  .business-switch{margin-bottom:14px}
+  .nav-caption{padding-bottom:5px}
+  .side-nav{gap:2px}
+  .nav-item{min-height:40px;padding-top:9px;padding-bottom:9px}
+}
+@supports not (overflow:clip){
+  body,.app-shell,.page-content{overflow-x:hidden}
+}
