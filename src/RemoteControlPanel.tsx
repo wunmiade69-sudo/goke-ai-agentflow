@@ -188,9 +188,8 @@ export default function RemoteControlPanel({
     } finally { setBusy(""); }
   }
 
-  const pairCommand = pairCode
-    ? "node tools/goke-remote-bridge/bridge.mjs pair --code '" + pairCode + "' --app-root '<GOKE_APP_FOLDER>' --workspace '<PROJECT_FOLDER>' --device-name '" + deviceName.replace(/'/g, "") + "'"
-    : "";
+  const safeDeviceName = deviceName.replace(/[^a-zA-Z0-9 _.-]/g, "").slice(0, 80) || "My workstation";
+  const pairCommand = "node tools/goke-remote-bridge/bridge.mjs pair --app-root '<GOKE_APP_FOLDER>' --workspace '<PROJECT_FOLDER>' --device-name '" + safeDeviceName + "'";
 
   if (!projectId) return <div className="remote-empty">Select a Developer Studio project before pairing a workstation.</div>;
 
@@ -252,8 +251,8 @@ export default function RemoteControlPanel({
           </div>}
           {pairCode && <div className="remote-setup-commands">
             <div className="remote-command-row"><small>1. Install the local bridge from your Goke repository root</small><code>npm --prefix tools/goke-remote-bridge install</code><button type="button" onClick={() => void copyText("npm --prefix tools/goke-remote-bridge install")}><Copy size={13}/></button></div>
-            <div className="remote-command-row"><small>2. Pair it with your selected coding project</small><code>{pairCommand}</code><button type="button" onClick={() => void copyText(pairCommand, "Pairing command copied.")}><Copy size={13}/></button></div>
-            <p>The Goke app folder must contain its local Supabase URL and publishable key in .env.local or .env. The workspace folder is the codebase OpenCode should control. The pairing code expires in five minutes.</p>
+            <div className="remote-command-row"><small>2. Run the pairing command. It will prompt you for the one-time code.</small><code>{pairCommand}</code><button type="button" onClick={() => void copyText(pairCommand, "Pairing command copied. Paste the one-time code only at the terminal prompt.")}><Copy size={13}/></button></div>
+            <p>When the terminal asks for the Goke pairing code, paste it there. The code is not written into shell history by this command. The Goke app folder must contain its local Supabase URL and publishable key in .env.local or .env. The workspace folder is the codebase OpenCode should control. The pairing code expires in five minutes.</p>
           </div>}
         </div>
       </section>
@@ -289,7 +288,7 @@ export default function RemoteControlPanel({
             </div>
             <div className="remote-output" aria-live="polite">
               {sessionEvents.map((item) => <article key={item.id} className={"remote-output-event " + (item.metadata?.stream === "assistant_text" ? "assistant" : "")}>
-                <small><span>{item.event_type.replaceAll(".", " ")}</span><time>{timeLabel(item.created_at)}</time></small>
+                <small><span>{item.event_type.replace(/\./g, " ")}</span><time>{timeLabel(item.created_at)}</time></small>
                 <p>{item.summary}</p>
               </article>)}
               {!sessionEvents.length && <div className="remote-empty compact">Live session activity will appear here when the bridge is online.</div>}
