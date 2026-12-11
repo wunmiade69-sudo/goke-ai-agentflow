@@ -648,7 +648,7 @@ async function callAnthropicChannel(key: string, model: string, system: string, 
 type TelegramOperatorContext = { prompt: string; directReply?: string };
 
 async function telegramOperatorTaskContext(
-  channel: Channel, message: string, conversationId: string, externalCustomerId: string, plan: any
+  channel: Channel, message: string, conversationId: string, externalCustomerId: string, plan: any, telegramChatType: string
 ): Promise<TelegramOperatorContext> {
   if (channel.channel_type !== "telegram") return { prompt: "" };
   const settings = channel.settings && typeof channel.settings === "object" ? channel.settings as Record<string, unknown> : {};
@@ -690,6 +690,13 @@ async function telegramOperatorTaskContext(
           directReply: "This Telegram account is not authorised for internal business tasks. Send /whoami and ask the business owner/admin to add your numeric Telegram ID under Authorized Telegram operator IDs in AgentFlow. No customer records or tasks were accessed or changed."
         }
       : { prompt: "" };
+  }
+
+  if (hasInternalActionIntent && telegramChatType !== "private") {
+    return {
+      prompt: "",
+      directReply: "For privacy, run staff commands in a private one-to-one chat with this bot. No customer records or business actions were accessed or changed."
+    };
   }
 
   const { data: rows } = await admin.from("agent_tools").select("tool_key,approval_required")
@@ -829,7 +836,7 @@ async function telegramOperatorTaskContext(
   return { prompt: operatorContext };
 }
 
-async function generateAgentReply(channel: Channel, message: string, conversationId: string, externalCustomerId = ""): Promise<{ reply: string; provider: string; model: string; inputTokens: number; outputTokens: number; sources?: ChannelGroundingSource[]; searchQueries?: string[]; searchProvider?: string } | { error: string }> {
+async function generateAgentReply(channel: Channel, message: string, conversationId: string, externalCustomerId = "", telegramChatType = ""): Promise<{ reply: string; provider: string; model: string; inputTokens: number; outputTokens: number; sources?: ChannelGroundingSource[]; searchQueries?: string[]; searchProvider?: string } | { error: string }> {
   const { data: agent } = await admin.from("agents").select("id,name,model_provider,model_name,system_prompt,welcome_message,status,settings")
     .eq("id", channel.agent_id).eq("organization_id", channel.organization_id).maybeSingle();
   if (!agent || agent.status !== "active") return { error: "This channel's AI agent is currently unavailable." };
@@ -852,7 +859,7 @@ async function generateAgentReply(channel: Channel, message: string, conversatio
     .select("max_input_tokens_per_request,max_output_tokens_per_request,max_provider_calls_per_response,max_output_tokens_per_response,max_agents,max_channels,max_tools_per_agent,allow_whatsapp,allow_follow_ups,allow_customer_creation,max_knowledge_sources,max_team_members,max_monthly_ai_requests,max_monthly_ai_tokens,max_monthly_estimated_spend_usd")
     .eq("plan_code", subscription.plan_code).maybeSingle();
   if (!plan) return { error: "The current plan has no AI usage allowance." };
-  const operatorTask = await telegramOperatorTaskContext(channel, message, conversationId, externalCustomerId, plan);
+  const operatorTask = await telegramOperatorTaskContext(channel, message, conversationId, externalCustomerId, plan, telegramChatType);
   if (operatorTask.directReply) {
     return { reply: operatorTask.directReply, provider, model: "agentflow-telegram-command", inputTokens: 0, outputTokens: 0 };
   }
@@ -1087,7 +1094,7 @@ async function deliverReply(channel: Channel, credentials: Record<string, unknow
 
 async function handleIncoming(input: {
   channel: Channel; provider: string; eventId: string; externalCustomerId: string;
-  externalConversationId: string; customerName?: string; phone?: string; message: string; target: string;
+  externalConversationId: string; telegramChatType?: string; customerName?: string; phone?: string; message: string; target: string;
 }): Promise<{ ok: boolean; duplicate?: boolean; error?: string }> {
   const { channel, provider, eventId, externalCustomerId, externalConversationId } = input;
   if (channel.status !== "connected") return { ok: true };
@@ -1135,7 +1142,7 @@ async function handleIncoming(input: {
   await admin.from("conversations").update({ last_message_at: new Date().toISOString(), status: "open" })
     .eq("id", conversationId).eq("organization_id", channel.organization_id);
 
-  const generated = await generateAgentReply(channel, message, conversationId, input.externalCustomerId);
+  const generated = await generateAgentReply(channel, message, conversationId, input.externalCustomerId, input.telegramChatType ?? "");
   if ("error" in generated) {
     const fallback = "Thanks for your message. " + generated.error;
     const { data: fallbackRow } = await admin.from("messages").insert({
@@ -1198,6 +1205,7 @@ async function handleTelegram(req: Request, url: URL): Promise<Response> {
     channel, provider: "telegram", eventId: String(update.update_id),
     externalCustomerId: "telegram:" + String(message.from.id),
     externalConversationId: "telegram:" + String(message.chat.id),
+    telegramChatType: safeString(message.chat.type, 20),
     customerName: [message.from.first_name, message.from.last_name].filter(Boolean).join(" "),
     message: String(message.text), target: String(message.chat.id)
   });
