@@ -61,7 +61,7 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
   const [connectors, setConnectors] = useState<Connector[]>([]);
   const [projectIntegrations, setProjectIntegrations] = useState<ProjectIntegration[]>([]);
   const [workspaceTab, setWorkspaceTab] = useState<"board" | "skills" | "connections">("board");
-  const [selectedSkills, setSelectedSkills] = useState<string[]>(["project-planning", "web-research", "supabase-engineering", "vercel-deployments", "cloudflare-engineering", "testing-qa", "security-review", "website-audit", "browser-automation", "github-workflows"]);
+  const [selectedSkills, setSelectedSkills] = useState<string[]>(["project-planning", "web-research", "supabase-engineering", "vercel-deployments", "cloudflare-engineering", "testing-qa", "security-review", "website-audit", "api-integrations", "cost-management", "browser-automation", "github-workflows"]);
   const [integrationBusy, setIntegrationBusy] = useState("");
   const [supabaseProjectRef, setSupabaseProjectRef] = useState("");
   const [selectedId, setSelectedId] = useState("");
