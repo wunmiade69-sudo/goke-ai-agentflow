@@ -264,29 +264,45 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
     if (!isAdmin || !selectedProject) return;
     const { error } = await supabase.from("developer_approvals").update({ status: decision, reviewed_by: userId, reviewed_at: new Date().toISOString() }).eq("id", item.id).eq("organization_id", organizationId);
     if (error) { setNotice(error.message); return; }
-    if (item.task_id) {
-      if (item.approval_type === "risky_code" || item.approval_type === "manual_review") {
-        await supabase.from("developer_tasks").update({ status: decision === "approved" ? "accepted" : decision === "rejected" ? "rejected" : "blocked", completed_at: decision === "approved" ? new Date().toISOString() : null, updated_at: new Date().toISOString() }).eq("id", item.task_id);
-      } else if (item.approval_type === "plan_change") {
-        const { data: task } = await supabase.from("developer_tasks").select("description").eq("id", item.task_id).eq("project_id", selectedProject.id).maybeSingle();
+    if (item.approval_type === "plan_change" && item.payload?.plan_submission === true) {
+      const taskIds = Array.isArray(item.payload.task_ids) ? item.payload.task_ids.filter((value: unknown) => typeof value === "string") : [];
+      if (taskIds.length) {
+        const nextTaskStatus = decision === "approved" ? "backlog" : decision === "rejected" ? "rejected" : "blocked";
+        await supabase.from("developer_tasks").update({ status: nextTaskStatus, updated_at: new Date().toISOString() })
+          .in("id", taskIds).eq("project_id", selectedProject.id).eq("organization_id", organizationId);
+        if (decision === "approved") {
+          const { data: plannedTasks } = await supabase.from("developer_tasks").select("id,dependency_task_ids")
+            .in("id", taskIds).eq("project_id", selectedProject.id).eq("organization_id", organizationId);
+          const readyIds = (plannedTasks ?? []).filter((task: any) => !Array.isArray(task.dependency_task_ids) || task.dependency_task_ids.length === 0).map((task: any) => task.id);
+          if (readyIds.length) await supabase.from("developer_tasks").update({ status: "ready", updated_at: new Date().toISOString() }).in("id", readyIds);
+        }
+      }
+      await supabase.from("developer_projects").update({ status: decision === "approved" ? "ready" : "blocked", updated_at: new Date().toISOString() }).eq("id", selectedProject.id);
+    } else {
+      if (item.task_id) {
+        if (item.approval_type === "risky_code" || item.approval_type === "manual_review") {
+          await supabase.from("developer_tasks").update({ status: decision === "approved" ? "accepted" : decision === "rejected" ? "rejected" : "blocked", completed_at: decision === "approved" ? new Date().toISOString() : null, updated_at: new Date().toISOString() }).eq("id", item.task_id);
+        } else if (item.approval_type === "plan_change") {
+          const { data: task } = await supabase.from("developer_tasks").select("description").eq("id", item.task_id).eq("project_id", selectedProject.id).maybeSingle();
+          const approvedChange = String(item.payload?.proposed_change ?? "").trim();
+          const revisedDescription = decision === "approved" && approvedChange
+            ? String(task?.description ?? "") + "\n\nOwner-approved plan change: " + approvedChange
+            : String(task?.description ?? "");
+          await supabase.from("developer_tasks").update({
+            status: decision === "approved" ? "ready" : "blocked",
+            ...(decision === "approved" && approvedChange ? { description: revisedDescription } : {}),
+            updated_at: new Date().toISOString()
+          }).eq("id", item.task_id);
+        }
+      } else if (item.approval_type === "plan_change" && decision === "approved") {
         const approvedChange = String(item.payload?.proposed_change ?? "").trim();
-        const revisedDescription = decision === "approved" && approvedChange
-          ? String(task?.description ?? "") + "\\n\\nOwner-approved plan change: " + approvedChange
-          : String(task?.description ?? "");
-        await supabase.from("developer_tasks").update({
-          status: decision === "approved" ? "ready" : "blocked",
-          ...(decision === "approved" && approvedChange ? { description: revisedDescription } : {}),
-          updated_at: new Date().toISOString()
-        }).eq("id", item.task_id);
+        if (approvedChange) {
+          const revisedInstructions = String(selectedProject.instructions ?? "") + "\n\nOwner-approved plan change: " + approvedChange;
+          await supabase.from("developer_projects").update({ instructions: revisedInstructions, updated_at: new Date().toISOString() }).eq("id", selectedProject.id);
+        }
       }
-    } else if (item.approval_type === "plan_change" && decision === "approved") {
-      const approvedChange = String(item.payload?.proposed_change ?? "").trim();
-      if (approvedChange) {
-        const revisedInstructions = String(selectedProject.instructions ?? "") + "\\n\\nOwner-approved plan change: " + approvedChange;
-        await supabase.from("developer_projects").update({ instructions: revisedInstructions, updated_at: new Date().toISOString() }).eq("id", selectedProject.id);
-      }
+      if (item.approval_type !== "budget_overrun") await supabase.from("developer_projects").update({ status: decision === "approved" ? "building" : "blocked", updated_at: new Date().toISOString() }).eq("id", selectedProject.id);
     }
-    if (item.approval_type !== "budget_overrun") await supabase.from("developer_projects").update({ status: decision === "approved" ? "building" : "blocked", updated_at: new Date().toISOString() }).eq("id", selectedProject.id);
     setNotice("Review decision saved."); await load(true);
   }
 
