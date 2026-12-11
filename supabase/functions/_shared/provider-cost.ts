@@ -1,0 +1,84 @@
+export type ProviderCostEstimate = {
+  usd: number | null;
+  source: string | null;
+};
+
+type ModelRate = {
+  inputUsdPerMillion: number;
+  outputUsdPerMillion: number;
+  source: string;
+};
+
+// Exact model IDs/families below are intentionally allowlisted. A model with
+// unknown pricing is rejected before a provider request can bypass the spend cap.
+const MODEL_RATES: Record<string, Record<string, ModelRate>> = {
+  google: {
+    "gemini-3.5-flash-lite": {
+      inputUsdPerMillion: 0.30,
+      outputUsdPerMillion: 2.50,
+      source: "https://ai.google.dev/gemini-api/docs/pricing"
+    },
+    "gemini-3.5-flash": {
+      inputUsdPerMillion: 1.50,
+      outputUsdPerMillion: 9.00,
+      source: "https://ai.google.dev/gemini-api/docs/pricing"
+    }
+  },
+  openai: {
+    "gpt-5.4-mini": {
+      inputUsdPerMillion: 0.75,
+      outputUsdPerMillion: 4.50,
+      source: "https://developers.openai.com/api/docs/models/gpt-5.4-mini"
+    }
+  },
+  anthropic: {
+    "claude-haiku-4-5": {
+      inputUsdPerMillion: 1.00,
+      outputUsdPerMillion: 5.00,
+      source: "https://platform.claude.com/docs/en/models/haiku-4-5/overview"
+    },
+    "claude-haiku-4-5-20251001": {
+      inputUsdPerMillion: 1.00,
+      outputUsdPerMillion: 5.00,
+      source: "https://platform.claude.com/docs/en/models/haiku-4-5/overview"
+    }
+  }
+};
+
+/**
+ * Estimate standard paid-tier text token costs in USD.
+ * Unknown provider/model combinations return null so a hard spend limit
+ * can fail closed instead of silently reserving zero or an unpriced amount.
+ */
+export function estimateProviderCost(
+  provider: string,
+  model: string,
+  inputTokens: number,
+  outputTokens: number
+): ProviderCostEstimate {
+  const normalizedProvider = provider.trim().toLowerCase();
+  const normalizedModel = model.trim().toLowerCase();
+
+  if (normalizedProvider === "openrouter") {
+    return { usd: 0, source: "https://openrouter.ai/collections/free-models/" };
+  }
+
+  const models = MODEL_RATES[normalizedProvider];
+  if (!models) return { usd: null, source: null };
+
+  const exactRate = models[normalizedModel];
+  const familyRate = normalizedProvider === "openai" && normalizedModel.startsWith("gpt-5.4-mini")
+    ? models["gpt-5.4-mini"]
+    : undefined;
+  const rate = exactRate ?? familyRate;
+  if (!rate) return { usd: null, source: null };
+
+  const safeInput = Number.isFinite(inputTokens) ? Math.max(0, inputTokens) : 0;
+  const safeOutput = Number.isFinite(outputTokens) ? Math.max(0, outputTokens) : 0;
+  const usd = (
+    safeInput * rate.inputUsdPerMillion +
+    safeOutput * rate.outputUsdPerMillion
+  ) / 1_000_000;
+
+  return { usd: Number(usd.toFixed(10)), source: rate.source };
+}
