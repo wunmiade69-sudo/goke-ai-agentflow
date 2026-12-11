@@ -666,7 +666,7 @@ async function telegramOperatorTaskContext(
     const tool = tools.get("search_customers") as any;
     if (!tool || tool.approval_required === true) return "Customer lookup is not enabled for this agent or plan. Do not claim records were searched.";
     const query = safeString(lookup[1], 100);
-    const escaped = query.replace(/[%_]/g, "\\async function generateAgentReply(");
+    const escaped = query.replace(/[%_]/g, "\\    const escaped = query.replace(/[%_]/g, "\\async function generateAgentReply(");");
     const [names, emails] = await Promise.all([
       admin.from("customers").select("full_name,email,phone").eq("organization_id", channel.organization_id).ilike("full_name", "%" + escaped + "%").limit(5),
       admin.from("customers").select("full_name,email,phone").eq("organization_id", channel.organization_id).ilike("email", "%" + escaped + "%").limit(5)
