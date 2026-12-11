@@ -175,7 +175,7 @@ export default function RemoteControlPanel() {
         <div>
           <strong>Security boundaries</strong>
           <p>The remote tunnel exposes your OpenCode server to the internet, so only enable it on a workstation you control and accept OpenCode's access warning deliberately. Treat the pairing URL like a password: it is one-use and short-lived. Goke does not receive or store the OpenCode session token, provider keys, terminal output or permission decisions.</p>
-          <p>When finished, stop the OpenCode background service on the workstation with <code>opencode service stop</code>. Do not use auto-approve for untrusted work.</p>
+          <p>When finished, disable remote access on the workstation with <code>opencode service set remote false</code>. To stop the OpenCode background service as well, run <code>opencode service stop</code>. Do not use auto-approve for untrusted work.</p>
         </div>
       </section>
 
