@@ -264,7 +264,11 @@ export default function XEngagementPanel({ organizationId, currentUserId, role }
       if (!result.ok) throw new Error("X mentions could not be synchronized.");
       setNotice(result.baselineEstablished
         ? "Initial mention baseline established. Future syncs will bring new mentions into this review inbox."
-        : "X mention sync completed. New items are ready for owner/admin review; no automatic replies were sent.");
+        : result.retryPending
+          ? "Some mentions could not be saved. The sync position was held so this page can be safely retried."
+          : result.moreAvailable
+            ? "This page was imported. Older mention pages remain; press Sync mentions again to continue without skipping events."
+            : "X mention sync completed. New items are ready for owner/admin review; no automatic replies were sent.");
       await loadChannels();
       await loadInbox(channelId);
     } catch (err) {
