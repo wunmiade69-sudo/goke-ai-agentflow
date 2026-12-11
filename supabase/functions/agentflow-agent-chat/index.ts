@@ -687,11 +687,11 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
       }
     }
 
-    const planAllowance = planResult.data ?? {
+    const planAllowance: Record<string, any> = planResult.data ?? {
       plan_code: activeSubscription.plan_code, max_monthly_ai_requests: null, max_monthly_ai_tokens: null,
       max_monthly_estimated_spend_usd: null, warning_thresholds: [50,80,90,100], enforcement_mode: 'off'
     };
-    const policy = policyResult.data ?? {
+    const policy: Record<string, any> = policyResult.data ?? {
       max_monthly_ai_requests: null, max_monthly_ai_tokens: null, max_monthly_estimated_spend_usd: null,
       warning_thresholds: planAllowance.warning_thresholds, enforcement_mode: 'off', alerts_enabled: true
     };
@@ -803,7 +803,7 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
       max_monthly_ai_requests: maxRequests,
       max_monthly_ai_tokens: maxTokens,
       max_monthly_estimated_spend_usd: maxSpend,
-      warning_thresholds: [...new Set(thresholds.map(Number))].sort((a:number,b:number)=>a-b),
+      warning_thresholds: Array.from(new Set<number>(thresholds.map((value: unknown) => Number(value)))).sort((a,b)=>a-b),
       enforcement_mode: mode,
       alerts_enabled: request.alertsEnabled !== false,
       updated_by: user.id,
@@ -851,7 +851,7 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
       max_monthly_ai_requests: maxRequests,
       max_monthly_ai_tokens: maxTokens,
       max_monthly_estimated_spend_usd: maxSpend,
-      warning_thresholds: [...new Set(thresholds.map(Number))].sort((a:number,b:number)=>a-b),
+      warning_thresholds: Array.from(new Set<number>(thresholds.map((value: unknown) => Number(value)))).sort((a,b)=>a-b),
       enforcement_mode: mode,
       max_requests_per_window: maxRequestsPerWindow,
       rate_window_minutes: rateWindowMinutes,
