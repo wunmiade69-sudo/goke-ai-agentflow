@@ -274,6 +274,28 @@ export default function XEngagementPanel({ organizationId, currentUserId, role }
     }
   }
 
+  async function updateCommunityStatus(status: "active" | "paused") {
+    if (!community) return;
+    setBusyAction("community-status");
+    setError("");
+    setNotice("");
+    const { data, error: updateError } = await supabase.from("community_spaces")
+      .update({ status, updated_at: new Date().toISOString() })
+      .eq("organization_id", organizationId)
+      .eq("id", community.id)
+      .select("id,channel_id,platform_space_id,display_name,status")
+      .single();
+    if (updateError || !data) {
+      setError("X community status could not be updated: " + (updateError?.message ?? "No updated community returned."));
+    } else {
+      setCommunity(data as XCommunity);
+      setNotice(status === "paused"
+        ? "X community paused. Mention sync and all public actions are disabled."
+        : "X community resumed. Owner-controlled actions remain subject to their individual permission switches.");
+    }
+    setBusyAction("");
+  }
+
   async function updatePermission(field: "enabled" | "reply_comments" | "publish_posts", value: boolean) {
     if (!community) return;
     setSavingPolicy(field);
@@ -420,6 +442,10 @@ export default function XEngagementPanel({ organizationId, currentUserId, role }
               <div className="xeng-permissions-copy">
                 <strong>Owner-controlled permissions</strong>
                 <span>These controls apply only to the selected X account. Enabling a permission does not send anything on its own.</span>
+                <button className="button ghost small" type="button" onClick={() => void updateCommunityStatus(community.status === "paused" ? "active" : "paused")} disabled={busyAction === "community-status"}>
+                  {busyAction === "community-status" ? <LoaderCircle className="xeng-spin" size={13}/> : <ShieldCheck size={13}/>}
+                  {community.status === "paused" ? "Resume community" : "Pause community"}
+                </button>
               </div>
               <label className="xeng-toggle">
                 <span><strong>Enable X community controls</strong><small>Master switch for this account's owner-controlled engagement tools.</small></span>
@@ -439,7 +465,7 @@ export default function XEngagementPanel({ organizationId, currentUserId, role }
           {!community && <div className="xeng-alert warning"><AlertCircle size={16}/><span>The X community record will be created the first time you synchronize mentions. Run Sync mentions to finish setup.</span></div>}
 
           <div className="xeng-section-title">
-            <div><strong>Recent mentions</strong><span>{mentions.length} inbox items loaded</span></div>
+            <div><strong>Recent mentions</strong><span>{mentions.length} inbox items loaded · up to 100 mentions fetched per sync page</span></div>
             <span className="xeng-human-badge"><ShieldCheck size={13}/> Human review only</span>
           </div>
 
