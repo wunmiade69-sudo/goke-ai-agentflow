@@ -4,6 +4,8 @@ import {
   normalizeSnapshot,
   normalizeWorkspacePath,
   redactSensitiveText,
+  requirePendingPermission,
+  requireWorkspaceSession,
   summarizeOpenCodeEvent
 } from "./bridge-core.mjs";
 
@@ -47,4 +49,21 @@ test("drops session events without a location unless the session was discovered 
   assert.equal(summarizeOpenCodeEvent(event, "/tmp/project"), null);
   assert.equal(summarizeOpenCodeEvent(event, "/tmp/project", new Set(["ses-known"])).session_id, "ses-known");
   assert.equal(summarizeOpenCodeEvent(event, "/tmp/project", new Set(["ses-other"])), null);
+});
+
+test("rejects remote commands for sessions outside the paired workspace", () => {
+  assert.equal(requireWorkspaceSession([{ id: "session-in-project" }], "session-in-project"), "session-in-project");
+  assert.throws(
+    () => requireWorkspaceSession([{ id: "session-in-project" }], "session-from-another-project"),
+    /does not belong to the paired workspace/
+  );
+  assert.throws(() => requireWorkspaceSession([], ""), /session ID is required/);
+});
+
+test("allows only still-pending permission requests for a workspace session", () => {
+  assert.equal(requirePendingPermission([{ id: "permission-1" }], "permission-1"), "permission-1");
+  assert.throws(
+    () => requirePendingPermission([{ id: "permission-1" }], "already-answered"),
+    /no longer pending in the paired workspace/
+  );
 });
