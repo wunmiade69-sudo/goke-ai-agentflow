@@ -4,6 +4,7 @@ import { supabase } from './lib/supabase';
 import './community-operations.css';
 import WhatsAppGroupsPanel from './WhatsAppGroupsPanel';
 import CommunityMissionsPanel from './CommunityMissionsPanel';
+import XEngagementPanel from './XEngagementPanel';
 
 
 type Space={id:string;channel_id:string;platform_space_id:string|null;space_type:string;display_name:string;status:string;tracking_enabled:boolean;last_event_at:string|null;created_at:string};
@@ -107,6 +108,7 @@ export default function CommunityOperations({organizationId,role,currentUserId}:
  return <div className="community-page">
   <div className="community-heading"><div><div className="eyebrow">COMMUNITY OPERATIONS</div><h1>Understand activity. Run better communities.</h1><p>Review observed member activity, configure safeguards, prepare campaigns and audit recorded actions.</p></div><button className="button ghost" onClick={()=>void load(true)} disabled={refreshing}><RefreshCw size={15} className={refreshing?'community-spin':''}/> Refresh data</button></div>
   {error&&<div className="notice error"><AlertCircle size={16}/><span>{error}</span></div>}
+  <XEngagementPanel organizationId={organizationId} role={role} currentUserId={currentUserId} />
   <WhatsAppGroupsPanel organizationId={organizationId} role={role} currentUserId={currentUserId} />
   <CommunityMissionsPanel organizationId={organizationId} role={role} currentUserId={currentUserId} />
   
@@ -121,7 +123,7 @@ export default function CommunityOperations({organizationId,role,currentUserId}:
    <div className="community-tabs" role="tablist" aria-label="Community sections">{([['overview','Overview'],['campaigns','Campaigns'],['reviews','Member reviews'],['moderation','Moderation & audit']] as const).map(([value,label])=><button key={value} role="tab" aria-selected={tab===value} className={tab===value?'active':''} onClick={()=>setTab(value)}>{label}</button>)}</div>
    <label className="community-select-label">Community<select value={communityId} onChange={e=>setCommunityId(e.target.value)}>{spaces.map(x=><option key={x.id} value={x.id}>{x.display_name} · {words(x.space_type)}</option>)}</select></label>
   </div>
-  {!spaces.length?<section className="panel"><div className="community-empty"><Users size={28}/><h2>No communities registered yet</h2><p>Connect the Telegram bot to a group or channel and grant its required administrator rights. A community appears here after the bot receives platform events. Only observed activity is counted.</p></div></section>:<>
+  {!spaces.length?<section className="panel"><div className="community-empty"><Users size={28}/><h2>No communities registered yet</h2><p>Connect a Telegram group or channel, an eligible WhatsApp Group, or an X account. A community appears here after the platform connection and first supported activity event.</p></div></section>:<>
    {tab==='overview'&&selected&&policy&&<div className="community-columns">
     <section className="panel community-panel"><div className="community-panel-heading"><div><div className="eyebrow">CONNECTED SPACE</div><h2>{selected.display_name}</h2><p>{words(selected.space_type)} · {selected.platform_space_id||'Platform ID not provided'}</p></div><span className={'community-status '+selected.status}>{words(selected.status)}</span></div>
      <div className="community-submetrics"><div><span>Observed members</span><strong>{numberText(members.filter(x=>x.community_id===communityId).length)}</strong></div><div><span>Joined in 30 days</span><strong>{numberText(events.filter(x=>x.community_id===communityId&&x.event_type==='member_joined'&&new Date(x.occurred_at).getTime()>=month).length)}</strong></div><div><span>Active in 7 days</span><strong>{numberText(members.filter(x=>x.community_id===communityId&&x.last_activity_at&&new Date(x.last_activity_at).getTime()>=week).length)}</strong></div></div>
@@ -169,6 +171,6 @@ export default function CommunityOperations({organizationId,role,currentUserId}:
     </section>
    </div>}
   </>}
-  <div className="community-footnote"><Shield size={14}/><span>Analytics reflect activity the platform delivers to Goke. Telegram bots cannot provide a complete list of silent members. Posts, deletion and restrictions are not performed merely because a dashboard permission is enabled.</span></div>
+  <div className="community-footnote"><Shield size={14}/><span>Analytics reflect activity the platform delivers to Goke. Telegram and X do not provide a complete member export through these integrations. Sensitive actions remain explicitly approved; Goke does not automatically hide, delete or restrict X content.</span></div>
  </div>;
 }
