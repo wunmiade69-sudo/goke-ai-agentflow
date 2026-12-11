@@ -336,15 +336,15 @@ async function callTool(name: string, args: any, ctx: any) {
     const amount = Number(args.amount_usd);
     if (!Number.isFinite(amount) || amount < 0 || amount > 100000) throw new Error("amount_usd must be a non-negative amount.");
     const task = taskId ? await findTask() : null;
-    const total = Number(project.reported_external_spend_usd ?? 0) + amount;
-    const gokeSpend = Number(project.goke_spend_usd ?? 0);
-    const limit = Number(project.budget_limit_usd);
-    const combinedTotal = total + gokeSpend;
-    const over = combinedTotal >= limit;
-    const { error } = await admin.from("developer_projects").update({
-      reported_external_spend_usd: total, status: over ? "budget_paused" : project.status, updated_at: new Date().toISOString()
-    }).eq("id", project.id);
-    if (error) throw new Error("Cost report could not be saved.");
+    const { data: spendResult, error: spendError } = await admin.rpc("agentflow_increment_developer_external_spend", {
+      p_project_id: project.id, p_organization_id: project.organization_id, p_amount_usd: amount
+    });
+    if (spendError || !spendResult) throw new Error("Cost report could not be saved.");
+    const total = Number(spendResult.reported_external_spend_usd ?? 0);
+    const gokeSpend = Number(spendResult.goke_spend_usd ?? 0);
+    const limit = Number(spendResult.budget_limit_usd ?? project.budget_limit_usd);
+    const combinedTotal = Number(spendResult.combined_spend_usd ?? total + gokeSpend);
+    const over = spendResult.project_status === "budget_paused";
     if (task && amount > 0) await admin.from("developer_tasks").update({ reported_external_cost_usd: Number(task.reported_external_cost_usd ?? 0) + amount, updated_at: new Date().toISOString() }).eq("id", task.id);
     await writeEvent(project, task?.id ?? null, "external_spend_reported", "Reported " + asText(args.provider, 80) + " spend: $" + amount.toFixed(4), "coding_agent", asText(token.label || token.provider, 80), { amount_usd: amount, provider: asText(args.provider, 80), total_reported_usd: total, budget_limit_usd: limit, note: asText(args.note, 500) });
     if (over) {
