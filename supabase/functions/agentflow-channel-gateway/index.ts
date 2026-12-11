@@ -1404,12 +1404,12 @@ async function telegramCommunityForPrivateCommand(channel: Channel, telegramUser
     const { data: selected } = await admin.from("community_spaces")
       .select("id,organization_id,channel_id,platform_space_id,space_type,display_name,status")
       .eq("id", context.community_id).eq("organization_id", channel.organization_id)
-      .eq("channel_id", channel.id).neq("status", "disconnected").maybeSingle();
+      .eq("channel_id", channel.id).eq("status", "active").maybeSingle();
     if (selected) return selected as TelegramCommunity;
   }
   const { data, error } = await admin.from("community_spaces")
     .select("id,organization_id,channel_id,platform_space_id,space_type,display_name,status")
-    .eq("channel_id", channel.id).neq("status", "disconnected")
+    .eq("channel_id", channel.id).eq("status", "active")
     .order("created_at", { ascending: false }).limit(2);
   if (error || !data?.length) return null;
   return data.length === 1 ? data[0] as TelegramCommunity : null;
@@ -1498,6 +1498,11 @@ async function telegramCommunityRewards(
   channel: Channel, community: TelegramCommunity, token: string,
   chatId: string | number
 ): Promise<void> {
+  const policy = await getTelegramCommunityPolicy(community.id);
+  if (!policy?.enabled || policy.award_points !== true) {
+    await sendTelegramCommunityMessage(token, chatId, "Reward redemptions are currently disabled by the community owner. Check back later.");
+    return;
+  }
   const { data: rewards, error } = await admin.from("community_rewards")
     .select("id,title,description,points_cost,fulfillment_type,inventory_limit,max_per_member")
     .eq("organization_id", channel.organization_id).eq("community_id", community.id)
@@ -1556,6 +1561,7 @@ async function telegramRedeemReward(
       : reason === "member_limit_reached" ? "You have already reached the redemption limit for this reward."
       : reason === "reward_unavailable" ? "This reward is no longer available."
       : reason === "rewards_disabled" ? "Reward redemption is currently disabled by the community owner."
+      : reason === "community_unavailable" ? "This community is not currently accepting points or redemptions."
       : "The redemption could not be completed. Please try again.";
     await answerTelegramCallback(token, String(callback.id), message);
     return;
@@ -2146,7 +2152,7 @@ async function handleTelegram(req: Request, url: URL): Promise<Response> {
           const { data: community } = await admin.from("community_spaces")
             .select("id,organization_id,channel_id,platform_space_id,space_type,display_name,status")
             .eq("id", communityId).eq("organization_id", channel.organization_id)
-            .eq("channel_id", channel.id).neq("status", "disconnected").maybeSingle();
+            .eq("channel_id", channel.id).eq("status", "active").maybeSingle();
           if (!community) {
             await sendTelegramCommunityMessage(token, message.chat.id, "That community link is no longer active. Ask the community owner for a fresh link.");
             return json({ ok: true });
