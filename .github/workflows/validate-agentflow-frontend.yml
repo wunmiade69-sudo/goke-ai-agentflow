@@ -46,8 +46,9 @@ jobs:
       - name: Verify OpenCode SDK and local bridge tests
         run: |
           node --check tools/goke-remote-bridge/bridge.mjs
+          cd tools/goke-remote-bridge
           node --input-type=module -e "import { OpenCode } from '@opencode/client'; import { Service } from '@opencode/client/service'; if (!OpenCode?.make || !Service?.discover || !Service?.headers) process.exit(1)"
-          npm --prefix tools/goke-remote-bridge test
+          npm test
 
       - name: Run TypeScript and Vite production build
         run: npm run build
