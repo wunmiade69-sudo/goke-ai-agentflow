@@ -182,6 +182,42 @@ grant all on public.developer_projects, public.developer_tasks, public.developer
 grant select on public.developer_project_events to authenticated;
 grant all on public.developer_projects, public.developer_tasks, public.developer_project_events, public.developer_approvals, public.developer_agent_tokens, public.developer_project_integrations to service_role;
 
+-- Attribute Goke model costs to a project and pause further claims at its budget limit.
+create or replace function public.agentflow_add_developer_goke_spend(
+  p_project_id uuid,
+  p_organization_id uuid,
+  p_amount_usd numeric
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $
+begin
+  if p_amount_usd is null or p_amount_usd < 0 then
+    raise exception 'A non-negative project cost is required.';
+  end if;
+  if coalesce(auth.role(), '') <> 'service_role' then
+    raise exception 'Only the service role can attribute Developer Studio AI spend.';
+  end if;
+
+  update public.developer_projects
+  set goke_spend_usd = coalesce(goke_spend_usd, 0) + p_amount_usd,
+      status = case
+        when coalesce(goke_spend_usd, 0) + coalesce(reported_external_spend_usd, 0) + p_amount_usd >= budget_limit_usd
+          then 'budget_paused'
+        else status
+      end,
+      updated_at = now()
+  where id = p_project_id and organization_id = p_organization_id;
+
+  return found;
+end;
+$;
+revoke all on function public.agentflow_add_developer_goke_spend(uuid, uuid, numeric) from public, anon, authenticated;
+grant execute on function public.agentflow_add_developer_goke_spend(uuid, uuid, numeric) to service_role;
+
+
 -- Automatically release the next dependent task when all prerequisites are accepted.
 create or replace function public.agentflow_promote_developer_tasks()
 returns trigger
