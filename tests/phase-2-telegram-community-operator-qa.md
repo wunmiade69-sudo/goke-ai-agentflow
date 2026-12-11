@@ -22,6 +22,8 @@ Run in a Preview deployment using a dedicated test Telegram bot, test group and 
 
 ## 3. Member task participation
 - [ ] An authorised owner sends /create_task CHAT_ID | title | description | points in a private bot chat.
+- [ ] An authorised owner can use natural language: “Create a task in CHAT_ID: title | instructions | points”. Confirm it creates the same pending draft and never publishes immediately.
+- [ ] An authorised owner can target a community by its exact display name as well as its Telegram chat ID.
 - [ ] Confirm a pending campaign, task and pending_approval action job are created, and no public post is sent yet.
 - [ ] The owner sends /approve_action ACTION_ID. Confirm Telegram sendMessage succeeds, the action becomes succeeded and the campaign becomes active.
 - [ ] A member sends /tasks and receives active tasks with Join buttons.
