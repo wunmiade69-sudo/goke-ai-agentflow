@@ -1,0 +1,15 @@
+{
+  "id": "/",
+  "name": "Goke AI AgentFlow",
+  "short_name": "Goke AgentFlow",
+  "description": "Manage AI agents and securely access your OpenCode development workspace from your phone.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f5f8fc",
+  "theme_color": "#071630",
+  "icons": [
+    { "src": "/agentflow-pwa.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
