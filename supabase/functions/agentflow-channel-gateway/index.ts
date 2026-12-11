@@ -1118,7 +1118,20 @@ async function handleIncoming(input: {
   const message = safeString(input.message, 4000);
   if (!message) return { ok: true };
   const isNew = await claimEvent(channel.id, provider, channel.id + ":" + eventId);
-  if (!isNew) return { ok: true, duplicate: true };
+  if (!isNew) {
+    if (!input.manualReviewOnly) return { ok: true, duplicate: true };
+    // X recovery: an event claim can exist even when the inbound row failed to save.
+    // Retry only when the actual inbox message is still missing.
+    const { data: savedInbound } = await admin.from("messages")
+      .select("id")
+      .eq("organization_id", channel.organization_id)
+      .eq("provider", provider)
+      .eq("direction", "inbound")
+      .filter("metadata->>external_event_id", "eq", eventId)
+      .limit(1)
+      .maybeSingle();
+    if (savedInbound) return { ok: true, duplicate: true };
+  }
 
   let customerId: string | null = null;
   const { data: oldCustomer } = await admin.from("customers").select("id")
@@ -3276,39 +3289,62 @@ async function xSync(req: Request): Promise<Response> {
     }
     const users = new Map<string, any>((data.includes?.users ?? []).map((u: any) => [String(u.id), u] as [string, any]));
     let processed = 0; let skipped = 0; let failed = 0;
+    let firstFailedId = "";
     for (const post of [...posts].reverse()) {
       const textBody = String(post.text ?? "");
       if (String(post.author_id) === userId || !post.id || !textBody.trim()) {
         skipped++;
         continue;
       }
+      const tweetId = String(post.id);
       const author: any = users.get(String(post.author_id));
       const result = await handleIncoming({
-        channel, provider: "x", eventId: String(post.id),
+        channel, provider: "x", eventId: tweetId,
         externalCustomerId: "x:" + String(post.author_id),
         externalConversationId: "x:" + String(post.conversation_id ?? post.id),
         customerName: safeString(author?.name ?? author?.username ?? "X customer", 160),
-        message: textBody, target: String(post.id), manualReviewOnly: true
+        message: textBody, target: tweetId, manualReviewOnly: true
       });
+      if (!result.ok && !result.duplicate) {
+        failed++;
+        if (!firstFailedId) firstFailedId = tweetId;
+        continue;
+      }
       const recorded = await admin.rpc("agentflow_record_x_community_mention", {
         p_organization_id: channel.organization_id,
         p_community_id: community.id,
         p_external_member_id: String(post.author_id),
         p_username: safeString(author?.username, 100),
         p_display_name: safeString(author?.name ?? author?.username ?? "X user", 160),
-        p_tweet_id: String(post.id),
+        p_tweet_id: tweetId,
         p_content: textBody,
         p_occurred_at: post.created_at ? new Date(post.created_at).toISOString() : new Date().toISOString()
       });
-      if ((result.ok || result.duplicate) && !recorded.error && recorded.data?.ok === true) processed++;
-      else failed++;
+      if (recorded.error || recorded.data?.ok !== true) {
+        failed++;
+        if (!firstFailedId) firstFailedId = tweetId;
+      } else {
+        processed++;
+      }
     }
-    const latest = posts.reduce((max: string, item: any) => {
+    const isNewerId = (candidate: string, current: string) =>
+      candidate.length > current.length || (candidate.length === current.length && candidate > current);
+    const newestSeen = posts.reduce((max: string, item: any) => {
       const candidate = String(item.id ?? "");
-      return candidate.length > max.length || (candidate.length === max.length && candidate > max) ? candidate : max;
+      return isNewerId(candidate, max) ? candidate : max;
     }, sinceId);
+    // If any event failed, keep the watermark before the earliest failure so it is fetched again.
+    // Successfully handled later events are harmlessly deduplicated on the retry.
+    const safeWatermark = firstFailedId
+      ? posts.reduce((max: string, item: any) => {
+          const candidate = String(item.id ?? "");
+          const olderThanFailure = candidate.length < firstFailedId.length
+            || (candidate.length === firstFailedId.length && candidate < firstFailedId);
+          return olderThanFailure && isNewerId(candidate, max) ? candidate : max;
+        }, sinceId)
+      : newestSeen;
     await admin.from("channels").update({
-      settings: { ...settings, x_last_seen_tweet_id: latest, x_last_sync_at: new Date().toISOString() },
+      settings: { ...settings, x_last_seen_tweet_id: safeWatermark || null, x_last_sync_at: new Date().toISOString() },
       updated_at: new Date().toISOString()
     }).eq("id", channel.id);
     return json({ ok: true, fetched: posts.length, processed, skipped, failed, account: "@" + username });
