@@ -543,7 +543,6 @@ async function main(req: Request) {
     await writeEvent(project, null, "connector_revoked", "A project coding-agent connector was revoked.", "user", user.email ?? "Project admin", { token_id: tokenId });
     return json({ ok: true, revoked: true });
   }
-  if (body?.action === "list_tokens" || body?.action === "revoke_token") return await manageConnectorTokens(req, body);
   const rpc = body as JsonRpc;
   if (rpc.jsonrpc !== "2.0" || typeof rpc.method !== "string") return json({ error: "A valid JSON-RPC 2.0 request is required." }, 400);
   if (rpc.method === "notifications/initialized" || rpc.method.startsWith("notifications/")) return new Response(null, { status: 202, headers: cors });
