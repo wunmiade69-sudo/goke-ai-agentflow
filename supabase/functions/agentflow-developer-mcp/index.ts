@@ -235,7 +235,7 @@ async function callTool(name: string, args: any, ctx: any) {
       const description = asText(item?.description, 4000);
       const criteria = Array.isArray(item?.acceptance_criteria) ? item.acceptance_criteria.map((v: unknown) => asText(v, 600)).filter(Boolean).slice(0, 12) : [];
       if (title.length < 2 || description.length < 10 || !criteria.length) throw new Error("Every plan task needs a title, detailed description and acceptance criteria.");
-      const dependencies = Array.isArray(item?.depends_on) ? item.depends_on.map((v: unknown) => Number(v)).filter((v: number) => Number.isInteger(v) && v >= 0 && v < items.length && v !== index).map((v: number) => ids[v]) : [];
+      const dependencies = Array.isArray(item?.depends_on) ? item.depends_on.map((v: unknown) => Number(v)).filter((v: number) => Number.isInteger(v) && v >= 0 && v < index).map((v: number) => ids[v]) : [];
       return {
         id: ids[index], organization_id: project.organization_id, project_id: project.id,
         phase: Math.max(1, Math.min(100, Math.round(Number(item?.phase ?? 1)))),
