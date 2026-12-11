@@ -12,6 +12,10 @@ if (!SUPABASE_URL || !SERVICE_KEY) throw new Error("Supabase server credentials 
 const admin = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { autoRefreshToken: false, persistSession: false } });
 const GRAPH_VERSION = "v27.0";
 const BASE_URL = SUPABASE_URL.replace(/\/$/, "") + "/functions/v1/agentflow-channel-gateway";
+const TELEGRAM_COMMUNITY_UPDATES = [
+  "message", "edited_message", "channel_post", "edited_channel_post",
+  "my_chat_member", "chat_member", "chat_join_request", "callback_query", "message_reaction"
+];
 
 type Channel = {
   id: string; organization_id: string; agent_id: string; channel_type: string;
@@ -440,7 +444,7 @@ async function configureChannel(req: Request): Promise<Response> {
       const webhookUrl = BASE_URL + "/telegram?channel_id=" + saved.id;
       await telegramApi(String(credentials.bot_token), "setWebhook", {
         url: webhookUrl, secret_token: credentials.webhook_secret,
-        allowed_updates: ["message"], drop_pending_updates: false
+        allowed_updates: TELEGRAM_COMMUNITY_UPDATES, drop_pending_updates: false
       });
       await admin.from("channels").update({ status: "connected", connected_at: new Date().toISOString() }).eq("id", saved.id);
       responseDetails = { ...responseDetails, webhookUrl, status: "connected" };
@@ -1581,7 +1585,7 @@ async function channelStatus(req: Request): Promise<Response> {
       const actualUrl = safeString(info.url, 2000);
       let repaired = false;
       if (repairWebhook && actualUrl !== expectedUrl) {
-        await telegramApi(token, "setWebhook", { url: expectedUrl, secret_token: webhookSecret, allowed_updates: ["message"], drop_pending_updates: false });
+        await telegramApi(token, "setWebhook", { url: expectedUrl, secret_token: webhookSecret, allowed_updates: TELEGRAM_COMMUNITY_UPDATES, drop_pending_updates: false });
         repaired = true;
       }
       const refreshed = repaired ? await telegramApi(token, "getWebhookInfo") : info;
