@@ -55,6 +55,9 @@ jobs:
         run: npm install --no-package-lock --no-audit --no-fund
 
 
+      - name: Check responsive layout regression guards
+        run: npm run test:layout
+
       - name: Install OpenCode workstation bridge dependency
         run: npm install --prefix tools/goke-remote-bridge --no-audit --no-fund
 

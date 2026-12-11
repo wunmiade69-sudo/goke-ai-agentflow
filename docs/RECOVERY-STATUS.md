@@ -1,23 +1,37 @@
-# Source recovery status
+# Source and production recovery status
 
-## Included
+**Last verified:** 11 December 2026
 
-- Saved React/Vite frontend snapshot from the project Phase 5 source archive.
-- Four current active Supabase Edge Function source exports (agent chat, channel gateway, Flutterwave billing and Flutterwave webhook).
-- Ten archived migration SQL files, with production registry comparison in `supabase/migrations/PRODUCTION-APPLIED-MIGRATIONS.md`.
-- Supporting channel client and AI identity/conversation-style modules.
-- Historical release notes, configuration and QA documents.
+## Repository access and source
 
-## Not confirmed/recovered
+The private GitHub repository is currently accessible through the connected GitHub integration:
 
-1. **Exact latest frontend source:** Vercel confirms the production app was built from Git commit `60e9ac6f4e18800b9fbc5a3566480a27732d3cbb` (`Billing contrast patch`). The saved frontend snapshot predates or is otherwise not proven to include every change in that commit. GitHub repository `wunmiade69-sudo/goke-ai-agentflow` returned 404 through the current connector, and installed-repository search returned no matching repository.
-2. **All migration SQL:** production has 22 migrations registered, but the saved archive preserved only a subset of exact SQL files. See the inventory for precise gaps.
-3. **Secrets and production data:** intentionally excluded.
+- Repository: `wunmiade69-sudo/goke-ai-agentflow`
+- Main branch currently includes the merge of Phase 6 X Community Engagement (PR #20).
+- A new responsive-layout/Phase 1–6 closure branch is being developed separately so the fix can be reviewed and previewed before release.
 
-## To recover the exact missing repository files
+The current repository contains the React 19 + TypeScript + Vite frontend, active Edge Function source files, channel clients, developer tooling, migrations retained in Git, QA documents and workflows.
 
-Authorize the ChatGPT Codex Connector for the private repository, then the current frontend files, original migration directory, lockfile and any other project source can be retrieved from the existing repository:
+## Production facts verified
 
-https://github.com/apps/chatgpt-codex-connector/installations/select_target
+Supabase project `wfspgiuhyiopuduylrpf` was reachable and reported 29 applied migrations. Active functions were:
 
-Select the account/installation that owns `wunmiade69-sudo/goke-ai-agentflow` and grant the connector access to that repository. This source export did not change the repository, Supabase production project or Vercel deployment.
+- `agentflow-agent-chat` v40
+- `agentflow-channel-gateway` v16
+- `agentflow-community-operations` v2
+- `agentflow-developer-mcp` v2
+- `agentflow-remote-bridge` v1
+- `flutterwave-billing` v11
+- `flutterwave-webhook` v8
+
+The live plan allowances are finite with hard-block enforcement. The current Phase 6 X migration is present in GitHub main but is not in the production migration registry.
+
+## Remaining source/database reconciliation
+
+The production migration history is ahead of the retained migration files for several earlier billing, usage-control and channel migrations. Similar filenames or earlier archived SQL are not assumed byte-for-byte identical to the SQL already applied in production.
+
+Use the migration inventory to identify which production versions have source files and which need exact recovery. Never replay an already-applied migration or use the current partial migration directory as a database reset/rebuild source.
+
+## Secrets and user data
+
+Production secrets and customer records are intentionally not copied into source archives or generated source bundles. Keep provider keys, OAuth secrets, bot tokens, service-role keys and customer records in their existing secret-managed services.

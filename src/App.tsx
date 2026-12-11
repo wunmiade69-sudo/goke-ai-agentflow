@@ -31,6 +31,16 @@ const planToolLimits: Record<string, number> = { starter: 1, growth: 2, business
 type Conversation = { id: string; subject: string | null; status: string; last_message_at: string | null; created_at: string; agent_id: string; channel_id?: string | null };
 type Approval = { id: string; action_summary: string; tool_key: string; status: string; created_at: string; agent_id: string };
 type Usage = { id: string; event_type: string; quantity: number; unit: string; created_at: string };
+type PlatformProfitReport = {
+  periodStart: string; periodEnd: string; grossReceiptsByCurrency: { currency: string; paymentCount: number; grossAmount: number }[];
+  grossUsdReceipts: number; confirmedPaymentCount: number; failedCheckoutCount: number; aiCalls: number;
+  inputTokens: number; outputTokens: number; totalTokens: number; estimatedAiProviderCostUsd: number;
+  aiCallsWithoutKnownPrice: number; usdContributionBeforeProcessorFeesHostingAndTaxes: number; contributionNote: string;
+  providerCosts: { provider: string; model: string; successfulCalls: number; inputTokens: number; outputTokens: number; totalTokens: number; unknownPriceCalls: number; estimatedCostUsd: number }[];
+  activeSubscriptionsByPlan: { planCode: string; currency: string; activeSubscriptions: number }[];
+  trialCreditsIssued: number; trialCreditValueUsd: number;
+  unitEconomicsByPlan: { planCode: string; monthlyPriceUsd: number; aiCostCapUsd: number; regularContributionBeforePaymentFeesUsd: number; welcomeFirstPaymentUsd: number; firstPaymentContributionBeforeFeesUsd: number; regularContributionIfMerchantAbsorbsLocalCardFeeUsd: number; regularContributionIfMerchantAbsorbsInternationalCardFeeUsd: number; firstPaymentContributionIfMerchantAbsorbsLocalCardFeeUsd: number; firstPaymentContributionIfMerchantAbsorbsInternationalCardFeeUsd: number }[];
+};
 type UsageSummary = {
   monthStart: string; monthEnd?: string; billingPeriodStart?: string; billingPeriodEnd?: string; planCode?: string;
   subscriptionStatus?: string; trialCreditUsd?: number | null; trialStartedAt?: string | null; trialExpiresAt?: string | null;
@@ -279,6 +289,9 @@ export default function App() {
   const [taskFilter, setTaskFilter] = useState('all');
   const [usage, setUsage] = useState<Usage[]>([]);
   const [monthlyUsage, setMonthlyUsage] = useState<UsageSummary | null>(null);
+  const [platformProfitReport, setPlatformProfitReport] = useState<PlatformProfitReport | null>(null);
+  const [platformProfitLoading, setPlatformProfitLoading] = useState(false);
+  const [platformProfitError, setPlatformProfitError] = useState('');
   const [monthlyUsageLoading, setMonthlyUsageLoading] = useState(false);
   const [usagePolicyDraft, setUsagePolicyDraft] = useState<UsageAllowanceDraft>({ maxMonthlyAiRequests: '', maxMonthlyAiTokens: '', maxMonthlyEstimatedSpendUsd: '', warningThresholds: '50,80,90,100', enforcementMode: 'off' });
   const [usagePolicyAlertsEnabled, setUsagePolicyAlertsEnabled] = useState(true);
@@ -343,6 +356,20 @@ export default function App() {
   const [chatIsSearchRequest, setChatIsSearchRequest] = useState(false);
   const [chatBusy, setChatBusy] = useState(false);
   const [mobileMenu, setMobileMenu] = useState(false);
+
+  useEffect(() => {
+    if (!mobileMenu) return;
+    const previousBodyOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMobileMenu(false);
+    };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.body.style.overflow = previousBodyOverflow;
+      window.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [mobileMenu]);
 
   useEffect(() => {
     let alive = true;
@@ -432,6 +459,27 @@ export default function App() {
       }
     }
     setMonthlyUsageLoading(false);
+    if (data && !invokeError && !data.error && (data as UsageSummary).isPlatformAdmin) {
+      void loadPlatformProfitReport();
+    } else {
+      setPlatformProfitReport(null);
+      setPlatformProfitError('');
+    }
+  }
+
+  async function loadPlatformProfitReport() {
+    setPlatformProfitLoading(true);
+    setPlatformProfitError('');
+    const { data, error: invokeError } = await supabase.functions.invoke('agentflow-agent-chat', {
+      body: { action: 'platform_profit_summary' }
+    });
+    if (invokeError || data?.error || !data?.report) {
+      setPlatformProfitReport(null);
+      setPlatformProfitError(data?.error || 'Platform financial reporting is not available right now.');
+    } else {
+      setPlatformProfitReport(data.report as PlatformProfitReport);
+    }
+    setPlatformProfitLoading(false);
   }
 
   async function saveUsagePolicy(event: FormEvent<HTMLFormElement>) {
@@ -1475,9 +1523,50 @@ export default function App() {
           </div>)}
         </section> : null}
 
+        {monthlyUsage?.isPlatformAdmin && <section className="panel platform-finance-panel">
+          <PanelTitle eyebrow="PLATFORM FINANCES" title="Subscription revenue and cost overview" action={<button className="button ghost small" onClick={() => void loadPlatformProfitReport()} disabled={platformProfitLoading}><RefreshCw size={13} className={platformProfitLoading ? 'spin' : ''} /> Refresh finances</button>} />
+          {platformProfitLoading ? <div className="quiet-state">Loading verified payment and usage totals…</div>
+            : platformProfitError ? <Notice kind="info">{platformProfitError}</Notice>
+            : platformProfitReport ? <>
+              <p className="connection-note">Reporting period {dateLabel(platformProfitReport.periodStart)} – {dateLabel(platformProfitReport.periodEnd)}. Values below are sourced from confirmed payments and recorded AI usage.</p>
+              <div className="platform-finance-stats">
+                <div className="platform-finance-stat"><span>Confirmed USD receipts</span><strong>${Number(platformProfitReport.grossUsdReceipts ?? 0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}</strong><small>{Number(platformProfitReport.confirmedPaymentCount ?? 0).toLocaleString()} successful payments</small></div>
+                <div className="platform-finance-stat"><span>Estimated AI provider cost</span><strong>${Number(platformProfitReport.estimatedAiProviderCostUsd ?? 0).toFixed(4)}</strong><small>{Number(platformProfitReport.aiCalls ?? 0).toLocaleString()} recorded AI calls</small></div>
+                <div className="platform-finance-stat"><span>Contribution before other costs</span><strong>${Number(platformProfitReport.usdContributionBeforeProcessorFeesHostingAndTaxes ?? 0).toFixed(2)}</strong><small>USD receipts less estimated AI cost only</small></div>
+                <div className="platform-finance-stat"><span>Trial credits issued</span><strong>${Number(platformProfitReport.trialCreditValueUsd ?? 0).toFixed(2)}</strong><small>{Number(platformProfitReport.trialCreditsIssued ?? 0).toLocaleString()} trial grants · tracked separately</small></div>
+              </div>
+              {platformProfitReport.grossReceiptsByCurrency?.length ? <div className="platform-finance-block">
+                <h4>Confirmed receipts by currency</h4>
+                <div className="platform-finance-table-wrap"><table className="platform-finance-table"><thead><tr><th>Currency</th><th>Payments</th><th>Gross receipts</th></tr></thead><tbody>
+                  {platformProfitReport.grossReceiptsByCurrency.map((item) => <tr key={item.currency}><td>{item.currency}</td><td>{Number(item.paymentCount).toLocaleString()}</td><td>{Number(item.grossAmount).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}</td></tr>)}
+                </tbody></table></div>
+              </div> : null}
+              {platformProfitReport.unitEconomicsByPlan?.length ? <div className="platform-finance-block">
+                <h4>Plan-level unit economics (USD)</h4>
+                <div className="platform-finance-table-wrap"><table className="platform-finance-table"><thead><tr><th>Plan</th><th>Monthly price</th><th>AI cap</th><th>Contribution before fees</th><th>Local-card scenario</th><th>International-card scenario</th></tr></thead><tbody>
+                  {platformProfitReport.unitEconomicsByPlan.map((item) => <tr key={item.planCode}><td>{pretty(item.planCode)}</td><td>${Number(item.monthlyPriceUsd).toFixed(2)}</td><td>${Number(item.aiCostCapUsd).toFixed(2)}</td><td>${Number(item.regularContributionBeforePaymentFeesUsd).toFixed(2)}</td><td>${Number(item.regularContributionIfMerchantAbsorbsLocalCardFeeUsd).toFixed(2)}</td><td>${Number(item.regularContributionIfMerchantAbsorbsInternationalCardFeeUsd).toFixed(2)}</td></tr>)}
+                </tbody></table></div>
+              </div> : null}
+              {platformProfitReport.providerCosts?.length ? <div className="platform-finance-block">
+                <h4>AI cost by provider and model</h4>
+                <div className="platform-finance-table-wrap"><table className="platform-finance-table"><thead><tr><th>Provider / model</th><th>Calls</th><th>Tokens</th><th>Estimated cost</th><th>Unpriced calls</th></tr></thead><tbody>
+                  {platformProfitReport.providerCosts.map((item) => <tr key={item.provider + ':' + item.model}><td>{pretty(item.provider)} · {item.model}</td><td>{Number(item.successfulCalls).toLocaleString()}</td><td>{Number(item.totalTokens).toLocaleString()}</td><td>${Number(item.estimatedCostUsd).toFixed(4)}</td><td>{Number(item.unknownPriceCalls).toLocaleString()}</td></tr>)}
+                </tbody></table></div>
+              </div> : null}
+              {platformProfitReport.activeSubscriptionsByPlan?.length ? <div className="platform-finance-block">
+                <h4>Active subscriptions</h4>
+                <div className="platform-finance-table-wrap"><table className="platform-finance-table"><thead><tr><th>Plan</th><th>Currency</th><th>Active</th></tr></thead><tbody>
+                  {platformProfitReport.activeSubscriptionsByPlan.map((item, index) => <tr key={item.planCode + ':' + item.currency + ':' + index}><td>{pretty(item.planCode)}</td><td>{item.currency}</td><td>{Number(item.activeSubscriptions).toLocaleString()}</td></tr>)}
+                </tbody></table></div>
+              </div> : null}
+              {Number(platformProfitReport.aiCallsWithoutKnownPrice ?? 0) > 0 && <Notice kind="info">{Number(platformProfitReport.aiCallsWithoutKnownPrice).toLocaleString()} AI calls have no known provider price and are not included in the estimated AI cost total.</Notice>}
+              <Notice kind="info">This is not net profit. {platformProfitReport.contributionNote} Trial-credit value is reported separately and is not deducted from this contribution figure. Processor fees in the plan table are illustrative scenarios, not settled fee records. The combined 30% cost ceiling is not yet enforced.</Notice>
+            </> : <Notice kind="info">No platform finance data is available for this period.</Notice>}
+        </section>}
+
         {monthlyUsage?.isPlatformAdmin && <section className="panel">
           <PanelTitle eyebrow="PLATFORM ADMINISTRATION" title="Default allowances by plan" />
-          <Notice kind="info">All three plans currently have unlimited usage and enforcement off. Set allowances here when the commercial limits have been approved. These defaults apply to all organizations on that plan; a business can choose a lower limit, never a higher one.</Notice>
+          <Notice kind="info">These are the active plan-wide defaults loaded from the backend. Each organisation inherits the published request, token and estimated AI-spending limits; its own policy may lower, but cannot raise, those limits. Actual provider invoices may differ from the model-price estimates.</Notice>
           <div className="plan-allowance-grid">{(monthlyUsage.planAllowances ?? []).map((plan) => {
             const draft = planAllowanceDrafts[plan.plan_code] ?? { maxMonthlyAiRequests: '', maxMonthlyAiTokens: '', maxMonthlyEstimatedSpendUsd: '', warningThresholds: '50,80,90,100', enforcementMode: 'off' as const };
             return <form className="plan-allowance-card" key={plan.plan_code} onSubmit={(event) => { event.preventDefault(); void savePlanAllowance(plan.plan_code); }}>
@@ -1500,9 +1589,10 @@ export default function App() {
   }
 
   return <div className="app-shell">
-    <aside className={'sidebar ' + (mobileMenu ? 'mobile-open' : '')}><Brand /><div className="business-switch"><div className="business-avatar">{initials(org.name)}</div><div className="business-copy"><strong>{org.name}</strong><small>{pretty(role)} · Business</small></div><ChevronDown size={14} /></div><div className="nav-caption">YOUR BUSINESS</div><nav className="side-nav">{navigation.filter((item) => item.id !== 'community' || role === 'owner' || role === 'admin').map((item) => <button className={'nav-item ' + (page === item.id ? 'active' : '')} key={item.id} onClick={() => { setPage(item.id); setMobileMenu(false); }}><item.icon size={17} /><span>{item.label}</span>{item.id === 'approvals' && pendingApprovals > 0 && <b>{pendingApprovals}</b>}</button>)}</nav><div className="sidebar-bottom"><div className="plan-card"><Sparkles size={16} /><div><strong>{pretty(subscription?.plan_code ?? 'starter')} plan</strong><small>{statusLabel(subscription?.status ?? 'trial')}</small></div><ArrowUpRight size={14} /></div><div className="profile-row"><div className="profile-avatar">{initials(session.user.email ?? 'User')}</div><div className="profile-copy"><strong>{session.user.email}</strong><small>Business account</small></div><button className="icon-button inverse" onClick={() => void signOut()}><LogOut size={15} /></button></div></div></aside>
-    {mobileMenu && <button className="mobile-scrim" aria-label="Close menu" onClick={() => setMobileMenu(false)} />}
-    <main className="main-area"><header className="topbar"><div className="topbar-left"><button className="mobile-menu" aria-label="Open navigation menu" aria-expanded={mobileMenu} onClick={() => setMobileMenu(true)}><Menu size={19} /></button><div className="breadcrumb">Business <span>/</span> {pageTitle[page]}</div></div><div className="topbar-right"><span className="live-indicator"><i className={'status-dot ' + (health?.status === 'ok' ? 'online' : '')} />{health?.status === 'ok' ? 'AgentFlow ready' : 'AgentFlow checking'}</span><button className="icon-button" onClick={() => void loadBusinessAccount()} title="Refresh business account"><RefreshCw size={16} /></button><div className="topbar-avatar">{initials(session.user.email ?? 'User')}</div></div></header><div className="page-content">{error && <div className="notice error global-error"><AlertCircle size={16} /><span>{error}</span><button className="notice-close" onClick={() => setError('')}><X size={14} /></button></div>}{renderPage()}</div></main>
+    <a className="skip-link" href="#page-content">Skip to content</a>
+    <aside id="agentflow-navigation" aria-label="Main navigation" className={'sidebar ' + (mobileMenu ? 'mobile-open' : '')}><Brand /><div className="business-switch"><div className="business-avatar">{initials(org.name)}</div><div className="business-copy"><strong>{org.name}</strong><small>{pretty(role)} · Business</small></div><ChevronDown size={14} /></div><div className="nav-caption">YOUR BUSINESS</div><nav className="side-nav">{navigation.filter((item) => item.id !== 'community' || role === 'owner' || role === 'admin').map((item) => <button className={'nav-item ' + (page === item.id ? 'active' : '')} key={item.id} onClick={() => { setPage(item.id); setMobileMenu(false); }}><item.icon size={17} /><span>{item.label}</span>{item.id === 'approvals' && pendingApprovals > 0 && <b>{pendingApprovals}</b>}</button>)}</nav><div className="sidebar-bottom"><div className="plan-card"><Sparkles size={16} /><div><strong>{pretty(subscription?.plan_code ?? 'starter')} plan</strong><small>{statusLabel(subscription?.status ?? 'trial')}</small></div><ArrowUpRight size={14} /></div><div className="profile-row"><div className="profile-avatar">{initials(session.user.email ?? 'User')}</div><div className="profile-copy"><strong>{session.user.email}</strong><small>Business account</small></div><button className="icon-button inverse" onClick={() => void signOut()}><LogOut size={15} /></button></div></div></aside>
+    {mobileMenu && <button className="mobile-scrim" aria-label="Close navigation menu" onClick={() => setMobileMenu(false)} />}
+    <main className="main-area"><header className="topbar"><div className="topbar-left"><button className="mobile-menu" aria-label="Open navigation menu" aria-controls="agentflow-navigation" aria-expanded={mobileMenu} onClick={() => setMobileMenu(true)}><Menu size={19} /></button><div className="breadcrumb">Business <span>/</span> {pageTitle[page]}</div></div><div className="topbar-right"><span className="live-indicator"><i className={'status-dot ' + (health?.status === 'ok' ? 'online' : '')} />{health?.status === 'ok' ? 'AgentFlow ready' : 'AgentFlow checking'}</span><button className="icon-button" onClick={() => void loadBusinessAccount()} title="Refresh business account"><RefreshCw size={16} /></button><div className="topbar-avatar">{initials(session.user.email ?? 'User')}</div></div></header><div id="page-content" className="page-content">{error && <div className="notice error global-error"><AlertCircle size={16} /><span>{error}</span><button className="notice-close" onClick={() => setError('')}><X size={14} /></button></div>}{renderPage()}</div></main>
 
     {agentModal && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setAgentModal(false); }}><section className="modal-card"><div className="modal-heading"><div><div className="eyebrow">{editingAgent ? 'AGENT SETTINGS' : 'NEW AGENT'}</div><h2>{editingAgent ? 'Edit your agent' : 'Create an agent'}</h2></div><button className="icon-button" onClick={() => setAgentModal(false)}><X size={17} /></button></div><form className="form-stack" onSubmit={saveAgent}><label>Agent name<input value={agentDraft.name} onChange={(e) => setAgentDraft({ ...agentDraft, name: e.target.value })} placeholder="e.g. Customer Support" minLength={2} required /></label><label>Description<input value={agentDraft.description} onChange={(e) => setAgentDraft({ ...agentDraft, description: e.target.value })} placeholder="What should this agent own?" /></label><div className="form-grid"><label>What should this agent help with?<select value={agentDraft.agent_type} onChange={(e) => setAgentDraft({ ...agentDraft, agent_type: e.target.value })}><option value="customer_support">Customer support</option><option value="sales">Sales</option><option value="operations">Operations</option><option value="custom">Custom</option></select></label><label>Launch status<select value={agentDraft.status} onChange={(e) => setAgentDraft({ ...agentDraft, status: e.target.value })}><option value="draft">Draft</option><option value="active">Active</option><option value="paused">Paused</option></select></label></div><div className="form-grid"><label>AI service<select value={agentDraft.model_provider} onChange={(e) => { const provider = e.target.value as ProviderKey; const available = (health?.providerStatus?.[provider]?.models ?? []).filter((model) => provider !== 'google' || !/^gemini-2\.5-/i.test(model)); const preferred = provider === 'openai' ? available.find((model) => /gpt-5\.4-mini|mini/i.test(model)) : provider === 'anthropic' ? available.find((model) => /haiku/i.test(model)) : available.find((model) => model === 'gemini-3.5-flash-lite') ?? available.find((model) => /flash/i.test(model)); const suggested = preferred ?? available[0] ?? defaultModelForProvider(provider); setAgentDraft({ ...agentDraft, model_provider: provider, model_name: available.includes(agentDraft.model_name) ? agentDraft.model_name : suggested }); }}><option value="google">Google Gemini · Starter</option>{allowedModelProvidersForPlan(subscription?.plan_code).includes('openai') ? <option value="openai">OpenAI ChatGPT · Growth</option> : <option value="openai" disabled>OpenAI ChatGPT · Upgrade to Growth</option>}{allowedModelProvidersForPlan(subscription?.plan_code).includes('anthropic') ? <option value="anthropic">Anthropic Claude · Business</option> : <option value="anthropic" disabled>Anthropic Claude · Upgrade to Business</option>}</select><small className="field-help">Your plan controls which primary AI services you can assign. Existing agents keep their current provider until you upgrade or change them.</small></label><label>AI model{(() => { const available = (health?.providerStatus?.[agentDraft.model_provider as ProviderKey]?.models ?? []).filter((model) => agentDraft.model_provider !== 'google' || !/^gemini-2\.5-/i.test(model)); const options = agentDraft.model_name && !available.includes(agentDraft.model_name) ? [agentDraft.model_name, ...available] : available; return options.length ? <select value={agentDraft.model_name} onChange={(e) => setAgentDraft({ ...agentDraft, model_name: e.target.value })} required>{options.map((model) => <option key={model} value={model}>{model}{model === agentDraft.model_name && !available.includes(model) ? ' · Current model' : ''}</option>)}</select> : <input value={agentDraft.model_name} onChange={(e) => setAgentDraft({ ...agentDraft, model_name: e.target.value })} required />; })()}<small className="field-help">{health?.providerStatus?.[agentDraft.model_provider as ProviderKey]?.state === 'connected' ? 'Choose from models returned by this provider. If none are listed, enter a model ID manually.' : 'Connect this provider to load its available models. You can still enter a model ID manually.'}</small></label></div><label>How much can this agent do?<select value={agentDraft.autonomy_level} onChange={(e) => setAgentDraft({ ...agentDraft, autonomy_level: e.target.value })}><option value="guarded">Guarded — ask before most actions</option><option value="balanced">Balanced — approval for sensitive actions</option><option value="high">High — broader autonomy within tool permissions</option></select></label><label>Instructions for this agent<textarea rows={5} value={agentDraft.system_prompt} onChange={(e) => setAgentDraft({ ...agentDraft, system_prompt: e.target.value })} required /></label><label>Welcome message<input value={agentDraft.welcome_message} onChange={(e) => setAgentDraft({ ...agentDraft, welcome_message: e.target.value })} /></label><div className="agent-controls-panel"><div><div className="eyebrow">CONVERSATION MEMORY</div><strong>Remember recent conversation context</strong><p className="muted">When enabled, the agent can refer to recent messages in this same conversation. It cannot use memory to bypass permissions.</p></div><label className="switch-row"><span>Use conversation memory</span><input type="checkbox" checked={memoryEnabled} onChange={(e) => setMemoryEnabled(e.target.checked)} /></label>{memoryEnabled && <label>Recent messages to remember<select value={memoryTurns} onChange={(e) => setMemoryTurns(e.target.value)}><option value="6">6 messages</option><option value="12">12 messages</option><option value="20">20 messages</option></select></label>}</div><div className="agent-controls-panel"><div><div className="eyebrow">INTERNET ACCESS</div><strong>Control web search for this agent</strong><p className="muted">Choose when this agent may search public websites. Grounded searches count toward the organisation’s AI usage allowance and hard spending cap. This permission does not grant business-action access.</p></div><label>Web browsing permission<select value={webBrowsingMode} onChange={(e) => setWebBrowsingMode(e.target.value as 'off' | 'when_requested' | 'automatic')}><option value="off">Off — never search</option><option value="when_requested">When asked — search only on explicit request</option><option value="automatic">Automatic — search for current information</option></select><small className="field-help">Works with any AI provider included in your plan. Uses free public search sources, with source links when available. Public sources may occasionally throttle requests. Existing customer, task and approval permissions stay separate.</small></label></div><div className="agent-controls-panel"><div><div className="eyebrow">AGENT SKILLS</div><strong>Choose the skills this agent should use</strong><p className="muted">Skills guide how the agent reads knowledge, plans work and researches the web. They do not grant permission to change business records. Website reviews use public information here; authenticated browser checks need a connected browser MCP tool.</p></div>
           <label className="tool-toggle-row"><span><strong>Read documents and business knowledge</strong><small>Summarise relevant FAQs, saved documents and policies; identify source titles.</small></span><input type="checkbox" checked={agentSkillFlags.document_reading} onChange={(e) => setAgentSkillFlags({ ...agentSkillFlags, document_reading: e.target.checked })} /></label>

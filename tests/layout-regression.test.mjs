@@ -1,0 +1,74 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+
+const [app, globalCss, communityCss, missionsCss, developerCss, remoteCss, whatsappCss, xCss] = await Promise.all([
+  readFile(new URL("../src/App.tsx", import.meta.url), "utf8"),
+  readFile(new URL("../src/index.css", import.meta.url), "utf8"),
+  readFile(new URL("../src/community-operations.css", import.meta.url), "utf8"),
+  readFile(new URL("../src/community-missions.css", import.meta.url), "utf8"),
+  readFile(new URL("../src/developer-studio.css", import.meta.url), "utf8"),
+  readFile(new URL("../src/remote-control.css", import.meta.url), "utf8"),
+  readFile(new URL("../src/whatsapp-groups.css", import.meta.url), "utf8"),
+  readFile(new URL("../src/x-engagement.css", import.meta.url), "utf8"),
+]);
+
+test("mobile navigation is independently scrollable on short and long screens", () => {
+  const hardening = globalCss.split("Shared responsive guardrails for every AgentFlow page")[1] ?? "";
+  assert.match(hardening, /\.sidebar\{[^}]*overflow-y:auto/);
+  assert.match(hardening, /\.sidebar\{[^}]*min-height:0/);
+  assert.match(hardening, /overscroll-behavior:contain/);
+  assert.match(hardening, /-webkit-overflow-scrolling:touch/);
+  assert.match(hardening, /max-height:100dvh/);
+  assert.match(hardening, /@media\(max-height:640px\) and \(max-width:800px\)/);
+});
+
+test("mobile drawer prevents background scrolling and closes on Escape", () => {
+  assert.match(app, /document\.body\.style\.overflow = 'hidden'/);
+  assert.match(app, /window\.addEventListener\('keydown', closeOnEscape\)/);
+  assert.match(app, /event\.key === 'Escape'/);
+  assert.match(app, /window\.removeEventListener\('keydown', closeOnEscape\)/);
+  assert.match(app, /document\.body\.style\.overflow = previousBodyOverflow/);
+});
+
+test("navigation and main content expose accessible skip and control targets", () => {
+  assert.match(app, /className="skip-link" href="#page-content"/);
+  assert.match(app, /id="page-content" className="page-content"/);
+  assert.match(app, /id="agentflow-navigation" aria-label="Main navigation"/);
+  assert.match(app, /aria-controls="agentflow-navigation" aria-expanded=\{mobileMenu\}/);
+});
+
+test("application shell and pages guard against horizontal collapse", () => {
+  const hardening = globalCss.split("Shared responsive guardrails for every AgentFlow page")[1] ?? "";
+  assert.match(hardening, /\.app-shell\{[^}]*overflow-x:clip/);
+  assert.match(hardening, /\.main-area\{[^}]*min-width:0/);
+  assert.match(hardening, /\.page-content\{[^}]*min-width:0/);
+  assert.match(hardening, /overflow-wrap:anywhere/);
+  assert.match(hardening, /env\(safe-area-inset-bottom\)/);
+});
+
+test("feature panels retain responsive breakpoints", () => {
+  for (const [name, css] of [
+    ["Community Operations", communityCss],
+    ["Community Missions", missionsCss],
+    ["Developer Studio", developerCss],
+    ["Remote Control", remoteCss],
+    ["WhatsApp Groups", whatsappCss],
+    ["X Engagement", xCss],
+  ]) {
+    assert.match(css, /@media\s*\(/, `${name} needs at least one responsive breakpoint`);
+  }
+});
+
+test("plan allowance admin panel does not claim all plans are unlimited", () => {
+  assert.doesNotMatch(app, /All three plans currently have unlimited usage and enforcement off/i);
+  assert.match(app, /active plan-wide defaults loaded from the backend/i);
+});
+
+test("platform finance summary labels contribution as non-net-profit and keeps wide tables scrollable", () => {
+  assert.match(app, /platform_profit_summary/);
+  assert.match(app, /This is not net profit/);
+  assert.match(app, /combined 30% cost ceiling is not yet enforced/);
+  assert.match(globalCss, /\.platform-finance-table-wrap\{[^}]*overflow-x:auto/);
+  assert.match(globalCss, /@media\(max-width:520px\)\{\.platform-finance-stats\{grid-template-columns:1fr/);
+});
