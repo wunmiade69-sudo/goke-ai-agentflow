@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react
 import { Activity, AlertTriangle, ArrowRight, BookOpen, Check, CheckCircle2, Clock3, Copy, ExternalLink, GitBranch, KeyRound, Link2, Plus, Puzzle, RefreshCw, Server, ShieldAlert, ShieldCheck, Sparkles, Terminal, X, XCircle } from "lucide-react";
 import { supabase } from "./lib/supabase";
 import "./developer-studio.css";
+import { developerSkillLibrary, developerSkillMarkdown } from "../supabase/functions/agentflow-developer-mcp/developer-skill-library";
+import { developerConnectorCatalog } from "./developer-connector-catalog";
 
 type Project = {
   id: string; organization_id: string; name: string; repository_url: string; default_branch: string;
@@ -48,6 +50,10 @@ const DEVELOPER_CONNECTORS = [
   { key: "openai-developer-plugin", name: "OpenAI Developers plugin", type: "plugin", endpoint: "https://developers.openai.com/learn/developers-codex-plugin", auth: "Client install", description: "OpenAI API setup guidance, docs and Agents SDK workflows for supported coding clients." }
 ];
 
+const ALL_DEVELOPER_SKILLS = [...DEVELOPER_SKILLS, ...developerSkillLibrary];
+const ALL_DEVELOPER_CONNECTORS = [...DEVELOPER_CONNECTORS, ...developerConnectorCatalog];
+
+
 const endpoint = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/agentflow-developer-mcp`;
 const statusLabel = (value: string) => value.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 const dateLabel = (value: string) => new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }).format(new Date(value));
@@ -83,8 +89,12 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
   const [newTaskTitle, setNewTaskTitle] = useState("");
   const [newTaskDescription, setNewTaskDescription] = useState("");
   const [budgetDraft, setBudgetDraft] = useState("");
+  const [skillSearch, setSkillSearch] = useState("");
+  const [connectorSearch, setConnectorSearch] = useState("");
 
   const selectedProject = useMemo(() => projects.find((item) => item.id === selectedId) ?? null, [projects, selectedId]);
+  const visibleSkills = useMemo(() => ALL_DEVELOPER_SKILLS.filter((skill) => (skill.name + " " + skill.category + " " + skill.description).toLowerCase().includes(skillSearch.trim().toLowerCase())), [skillSearch]);
+  const visibleConnectors = useMemo(() => ALL_DEVELOPER_CONNECTORS.filter((item) => (item.name + " " + item.type + " " + item.description).toLowerCase().includes(connectorSearch.trim().toLowerCase())), [connectorSearch]);
   const isAdmin = role === "owner" || role === "admin";
   useEffect(() => {
     if (selectedProject) setSelectedSkills(Array.isArray(selectedProject.enabled_skills) ? selectedProject.enabled_skills : ["project-planning", "web-research", "testing-qa", "security-review"]);
@@ -213,7 +223,29 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
     setSaving(false);
   }
 
-  async function toggleIntegration(item: typeof DEVELOPER_CONNECTORS[number]) {
+  function downloadTextFile(filename: string, text: string, mimeType: string) {
+    const blob = new Blob([text], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url; anchor.download = filename;
+    document.body.appendChild(anchor); anchor.click(); anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  function downloadSkill(skill: typeof ALL_DEVELOPER_SKILLS[number]) {
+    downloadTextFile(skill.slug + ".md", developerSkillMarkdown(skill), "text/markdown;charset=utf-8");
+  }
+  function downloadConnectorSetup(item: typeof ALL_DEVELOPER_CONNECTORS[number]) {
+    const setup = {
+      name: item.name, key: item.key, type: item.type, documentation_or_endpoint: item.endpoint,
+      authentication: item.auth, project_scope: selectedProject?.name ?? null,
+      credential_policy: "Store credentials in the provider's OAuth flow or local secret manager. Never commit API keys or paste private keys into this template.",
+      status: "setup_template_only",
+      note: "Downloading this template does not connect or authenticate the service."
+    };
+    downloadTextFile(item.key + "-setup.json", JSON.stringify(setup, null, 2), "application/json;charset=utf-8");
+  }
+
+  async function toggleIntegration(item: typeof ALL_DEVELOPER_CONNECTORS[number]) {
     if (!selectedProject || !isAdmin) return;
     setIntegrationBusy(item.key); setNotice("");
     if (item.key === "supabase-mcp" && !/^[a-z0-9]{20}$/.test(supabaseProjectRef.trim())) { setNotice("Enter the 20-character Supabase project ref to scope this connector."); setIntegrationBusy(""); return; }
@@ -387,7 +419,7 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
         <section className="developer-skill-selection">
           <div className="eyebrow">PROJECT SKILLS</div>
           <p className="muted">Select the guidance connected coding agents can load for this project.</p>
-          <div className="developer-skill-picks">{DEVELOPER_SKILLS.map((skill) => <label key={skill.slug}><input type="checkbox" checked={selectedSkills.includes(skill.slug)} onChange={(event) => setSelectedSkills((current) => event.target.checked ? [...current, skill.slug] : current.filter((name) => name !== skill.slug))} /><span><strong>{skill.name}</strong><small>{skill.description}</small></span></label>)}</div>
+          <div className="developer-skill-picks">{ALL_DEVELOPER_SKILLS.map((skill) => <label key={skill.slug}><input type="checkbox" checked={selectedSkills.includes(skill.slug)} onChange={(event) => setSelectedSkills((current) => event.target.checked ? [...current, skill.slug] : current.filter((name) => name !== skill.slug))} /><span><strong>{skill.name}</strong><small>{skill.description}</small></span></label>)}</div>
         </section>
         <div className="notice info"><ShieldCheck size={15} /> Goke will generate phases, task dependencies and acceptance criteria using your existing AgentFlow AI allowance. It will not grant the coding agent access to other projects.</div>
         <button className="button primary" disabled={saving}>{saving ? "Creating project and generating plan…" : "Create project and generate plan"} <ArrowRight size={15} /></button>
@@ -400,17 +432,20 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
       <button className={workspaceTab === "connections" ? "active" : ""} onClick={() => setWorkspaceTab("connections")}><Link2 size={14}/> MCP & plugins</button>
     </div>
     {workspaceTab === "skills" && <section className="panel developer-catalog">
-      <div className="panel-heading"><div><div className="eyebrow">ON-DEMAND CAPABILITIES</div><h3>Developer skills library</h3></div><span className="count-pill">{DEVELOPER_SKILLS.length} skills</span></div>
-      <p className="muted">Full skill instructions load only when a coding task calls for them, reducing unnecessary context and model cost.</p>
-      <div className="developer-skill-grid">{DEVELOPER_SKILLS.map((skill) => <article key={skill.slug} className="developer-skill-card"><div className="developer-skill-icon"><BookOpen size={17}/></div><span className="eyebrow">{skill.category}</span><strong>{skill.name}</strong><p>{skill.description}</p><span className={"developer-status " + ((selectedProject?.enabled_skills ?? selectedSkills).includes(skill.slug) ? "connected" : "paused")}>{(selectedProject?.enabled_skills ?? selectedSkills).includes(skill.slug) ? "Enabled for selected project" : "Available in catalog"}</span></article>)}</div>
-      {selectedProject && <div className="developer-skill-manage"><div><strong>Project skill access</strong><p className="muted">Choose the guidance connected coding agents may load in this project.</p></div><div className="developer-skill-picks">{DEVELOPER_SKILLS.map((skill) => <label key={skill.slug}><input type="checkbox" checked={selectedSkills.includes(skill.slug)} onChange={(event) => setSelectedSkills((current) => event.target.checked ? [...current, skill.slug] : current.filter((name) => name !== skill.slug))}/><span><strong>{skill.name}</strong><small>{skill.description}</small></span></label>)}</div><button className="button primary small" disabled={saving || !isAdmin} onClick={() => void saveProjectSkills()}>{saving ? "Saving…" : "Save project skills"} <Check size={13}/></button></div>}
+      <div className="panel-heading"><div><div className="eyebrow">ON-DEMAND CAPABILITIES</div><h3>Developer skills library</h3></div><span className="count-pill">{ALL_DEVELOPER_SKILLS.length} skills</span></div>
+      <p className="muted">Download individual Markdown skills for OpenCode, Codex or Claude Code. Enable only the guidance needed by each project; skills do not grant account or production permissions.</p>
+      <label className="developer-supabase-project-ref">Search skills<input value={skillSearch} onChange={(event) => setSkillSearch(event.target.value)} placeholder="Search e-commerce, fintech, game development, security…" /></label>
+      <div className="developer-skill-grid">{visibleSkills.map((skill) => <article key={skill.slug} className="developer-skill-card"><div className="developer-skill-icon"><BookOpen size={17}/></div><span className="eyebrow">{skill.category}</span><strong>{skill.name}</strong><p>{skill.description}</p><span className={"developer-status " + ((selectedProject?.enabled_skills ?? selectedSkills).includes(skill.slug) ? "connected" : "paused")}>{(selectedProject?.enabled_skills ?? selectedSkills).includes(skill.slug) ? "Enabled for selected project" : "Available in catalog"}</span><button className="button ghost small" onClick={() => downloadSkill(skill)}><BookOpen size={13}/> Download .md</button></article>)}</div>
+      {!visibleSkills.length && <div className="developer-subempty">No skills match this search.</div>}
+      {selectedProject && <div className="developer-skill-manage"><div><strong>Project skill access</strong><p className="muted">Choose the guidance connected coding agents may load in this project.</p></div><div className="developer-skill-picks">{ALL_DEVELOPER_SKILLS.map((skill) => <label key={skill.slug}><input type="checkbox" checked={selectedSkills.includes(skill.slug)} onChange={(event) => setSelectedSkills((current) => event.target.checked ? [...current, skill.slug] : current.filter((name) => name !== skill.slug))}/><span><strong>{skill.name}</strong><small>{skill.description}</small></span></label>)}</div><button className="button primary small" disabled={saving || !isAdmin} onClick={() => void saveProjectSkills()}>{saving ? "Saving…" : "Save project skills"} <Check size={13}/></button></div>}
       <div className="notice info"><ShieldCheck size={15}/> Runtime access still follows plan limits, enabled project skills, explicit tool permissions and connected provider accounts.</div>
     </section>}
     {workspaceTab === "connections" && <section className="panel developer-catalog">
       <div className="panel-heading"><div><div className="eyebrow">CONNECTIVITY HUB</div><h3>MCP servers, plugins and platform tools</h3></div><span className="count-pill">{projectIntegrations.filter((item) => item.status !== "disabled").length} configured</span></div>
       <p className="muted">Goke stores connection metadata only. OAuth tokens and API credentials remain in the coding-agent client or vendor secret manager.</p>
       <label className="developer-supabase-project-ref">Target Supabase project ref<input value={supabaseProjectRef} onChange={(event) => setSupabaseProjectRef(event.target.value.trim())} placeholder="20-character Supabase project ref" maxLength={20}/></label>
-      <div className="developer-connector-grid">{DEVELOPER_CONNECTORS.map((item) => {
+      <label className="developer-supabase-project-ref">Search integrations and build tools<input value={connectorSearch} onChange={(event) => setConnectorSearch(event.target.value)} placeholder="Search analytics, flights, payments, movie data, wallets, security…" /></label>
+      <div className="developer-connector-grid">{visibleConnectors.map((item) => {
         const existing = projectIntegrations.find((row) => row.integration_key === item.key && row.status !== "disabled");
         const integrationUrl = item.key === "supabase-mcp" ? item.endpoint.replace("YOUR_SUPABASE_PROJECT_REF", supabaseProjectRef || "YOUR_SUPABASE_PROJECT_REF") : item.endpoint;
         return <article key={item.key} className="developer-connector-card">
@@ -419,10 +454,11 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
           {integrationUrl.startsWith("https://") && !integrationUrl.includes("YOUR_BROWSERBASE_API_KEY")
             ? <a href={integrationUrl} target="_blank" rel="noreferrer">{integrationUrl} <ExternalLink size={12}/></a>
             : <div className="developer-local-command"><small>{item.auth === "Local stdio" ? "Run in your coding-agent client" : "Configure with a local secret"}</small><code>{integrationUrl}</code></div>}
-          <div className="developer-connector-actions"><button className="button ghost small" onClick={() => void copyText(integrationUrl)}><Copy size={13}/> Copy endpoint</button>{isAdmin && <button className="button ghost small" disabled={integrationBusy === item.key} onClick={() => void toggleIntegration(item)}>{integrationBusy === item.key ? "Saving…" : existing ? "Disable" : "Add to project"}</button>}</div>
+          <div className="developer-connector-actions"><button className="button ghost small" onClick={() => downloadConnectorSetup(item)}><BookOpen size={13}/> Download setup</button><button className="button ghost small" onClick={() => void copyText(integrationUrl)}><Copy size={13}/> Copy link</button>{isAdmin && <button className="button ghost small" disabled={integrationBusy === item.key} onClick={() => void toggleIntegration(item)}>{integrationBusy === item.key ? "Saving…" : existing ? "Disable" : "Add to project"}</button>}</div>
         </article>;
       })}</div>
-      <div className="notice info"><ShieldAlert size={15}/> Start with project-scoped, read-only database access and narrow OAuth scopes. Keep write operations approval-gated. Production migrations, secrets, billing, DNS and deployments require human review.</div>
+      {!visibleConnectors.length && <div className="developer-subempty">No integrations match this search.</div>}
+      <div className="notice info"><ShieldAlert size={15}/> This directory provides connector documentation and safe setup templates. “Add to project” records the selected integration; it does not sign in or establish live API access. Complete vendor OAuth/API-key setup before use. Keep secrets in a secret manager, use least privilege and require approval for payments, bookings, wallet signatures, production changes and destructive actions.</div>
     </section>}
     {workspaceTab === "board" && (!projects.length ? <section className="panel developer-empty"><div className="developer-empty-icon"><Terminal size={24} /></div><h3>Your first build workspace starts here.</h3><p>Create a project, give Goke the brief and let it produce a task plan. Then connect OpenCode, Codex or Claude Code from inside that project.</p>{isAdmin && <button className="button primary" onClick={() => setFormOpen(true)}><Plus size={15} /> Create first project</button>}</section> :
     <div className="developer-layout">
