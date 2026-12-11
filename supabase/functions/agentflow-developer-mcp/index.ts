@@ -103,6 +103,9 @@ async function loadToken(req: Request) {
   return project ? { token: data, project } : null;
 }
 const toolDefinitions = [
+  { name: "list_skills", description: "List Goke Developer Studio skills and descriptions. Use the catalog to choose relevant skills before planning or implementation.", inputSchema: { type: "object", properties: {}, additionalProperties: false } },
+  { name: "load_skill", description: "Load the full instructions for one Goke skill when its topic matches the current task.", inputSchema: { type: "object", properties: { skill_name: { type: "string" } }, required: ["skill_name"], additionalProperties: false } },
+  { name: "research_web", description: "Search current public web information for project planning and implementation. Returns source URLs and snippets; verify important details against official documentation.", inputSchema: { type: "object", properties: { query: { type: "string" } }, required: ["query"], additionalProperties: false } },
   { name: "get_project_context", description: "Get the Goke-owned project brief, repository, instructions, budget rules and current build status. Call this before starting work.", inputSchema: { type: "object", properties: {}, additionalProperties: false } },
   { name: "list_project_tasks", description: "List the current tasks and their dependencies/status for this project.", inputSchema: { type: "object", properties: { status: { type: "string", description: "Optional status filter." } }, additionalProperties: false } },
   { name: "claim_next_task", description: "Claim one ready task whose dependencies are accepted. Pass a task_id to claim a specific task.", inputSchema: { type: "object", properties: { task_id: { type: "string" }, agent_name: { type: "string" }, session_id: { type: "string" } }, additionalProperties: false } },
@@ -117,6 +120,33 @@ function toolText(value: unknown) {
 async function callTool(name: string, args: any, ctx: any) {
   const project = ctx.project;
   const token = ctx.token;
+  if (name === "list_skills") return { skills: Object.entries(skillLibrary).map(([slug, skill]) => ({ slug, name: skill.name, description: skill.description })) };
+  if (name === "load_skill") {
+    const slug = asText(args.skill_name, 100);
+    const skill = skillLibrary[slug];
+    if (!skill) throw new Error("Unknown skill. Call list_skills to see the available catalog.");
+    const enabled = Array.isArray(project.enabled_skills) ? project.enabled_skills : [];
+    if (!enabled.includes(slug)) throw new Error("This skill is not enabled for the project. Ask the project owner to enable it in Developer Studio.");
+    return { slug, name: skill.name, instructions: skill.instructions };
+  }
+  if (name === "research_web") {
+    const query = asText(args.query, 400);
+    if (query.length < 3) throw new Error("Provide a specific research query.");
+    const url = "https://html.duckduckgo.com/html/?q=" + encodeURIComponent(query);
+    const response = await fetch(url, { headers: { "User-Agent": "GokeAgentFlowResearch/1.0 (+https://agentflow-paxibot.vercel.app)" }, signal: AbortSignal.timeout(12000) });
+    if (!response.ok) throw new Error("Public web search is temporarily unavailable (HTTP " + response.status + ").");
+    const html = await response.text();
+    const decode = (value: string) => value.replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#x27;|&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+    const matches = Array.from(html.matchAll(/<a[^>]*class=["'][^"']*result__a[^"']*["'][^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)).slice(0, 8);
+    const results = matches.map((match: any) => {
+      let href = match[1];
+      try { const parsed = new URL(href, "https://duckduckgo.com"); const redirect = parsed.searchParams.get("uddg"); if (redirect) href = decodeURIComponent(redirect); } catch {}
+      return { title: decode(match[2]), url: href };
+    }).filter((item: any) => /^https:\/\//i.test(item.url) && item.title);
+    if (!results.length) throw new Error("DuckDuckGo returned no parseable results. Try a more specific query or consult official vendor docs directly.");
+    const snippets = Array.from(html.matchAll(/<a[^>]*class=["'][^"']*result__snippet[^"']*["'][^>]*>([\s\S]*?)<\/a>/gi)).slice(0, 8).map((match: any) => decode(match[1]));
+    return { provider: "DuckDuckGo public search", query, results: results.map((item: any, index: number) => ({ ...item, snippet: snippets[index] ?? "" })), limitation: "Public HTML search may be throttled or change markup. Confirm technical decisions against the cited vendor documentation." };
+  }
   const taskId = asText(args.task_id, 64);
   const findTask = async () => {
     if (!taskId) throw new Error("task_id is required.");
@@ -128,7 +158,7 @@ async function callTool(name: string, args: any, ctx: any) {
   if (name === "get_project_context") {
     const { data: tasks } = await admin.from("developer_tasks").select("id,title,phase,status,priority,progress_percent,acceptance_criteria,dependency_task_ids")
       .eq("project_id", project.id).eq("organization_id", project.organization_id).order("phase").order("created_at");
-    return { project: { id: project.id, name: project.name, repository_url: project.repository_url, default_branch: project.default_branch, brief: project.brief, instructions: project.instructions, status: project.status, budget_limit_usd: Number(project.budget_limit_usd), reported_external_spend_usd: Number(project.reported_external_spend_usd), require_human_merge: project.require_human_merge }, tasks: tasks ?? [], rules: ["Work only in this project's repository and scope.", "Read the brief, instructions and acceptance criteria before each task.", "Never expose or commit secrets.", "Do not change scope without request_plan_change and explicit human approval.", "Do not merge or deploy. Human approval is required for production changes.", "Report progress and costs honestly; do not invent test results."] };
+    return { project: { id: project.id, name: project.name, repository_url: project.repository_url, default_branch: project.default_branch, brief: project.brief, instructions: project.instructions, status: project.status, budget_limit_usd: Number(project.budget_limit_usd), reported_external_spend_usd: Number(project.reported_external_spend_usd), require_human_merge: project.require_human_merge, enabled_skills: project.enabled_skills ?? [] }, tasks: tasks ?? [], available_skills: Object.entries(skillLibrary).map(([slug, skill]) => ({ slug, name: skill.name, description: skill.description, enabled: (project.enabled_skills ?? []).includes(slug) })), rules: ["Work only in this project's repository and scope.", "Read the brief, instructions and acceptance criteria before each task.", "Never expose or commit secrets.", "Do not change scope without request_plan_change and explicit human approval.", "Do not merge or deploy. Human approval is required for production changes.", "Report progress and costs honestly; do not invent test results."] };
   }
   if (name === "list_project_tasks") {
     let query = admin.from("developer_tasks").select("*").eq("project_id", project.id).eq("organization_id", project.organization_id).order("phase").order("created_at");
@@ -148,6 +178,13 @@ async function callTool(name: string, args: any, ctx: any) {
     if (budgetLimit > 0 && externalSpend >= budgetLimit) {
       await admin.from("developer_projects").update({ status: "budget_paused", updated_at: new Date().toISOString() }).eq("id", project.id);
       return { claimed: false, message: "The reported project budget has been reached. A project owner must review and increase the budget before work can continue." };
+    }
+    if (["awaiting_review", "budget_paused", "blocked", "completed", "archived"].includes(String(project.status))) {
+      return { claimed: false, message: "This project is paused (" + String(project.status) + "). Human review or an owner update is required before more work can be claimed." };
+    }
+    if (Number(project.reported_external_spend_usd ?? 0) >= Number(project.budget_limit_usd)) {
+      await admin.from("developer_projects").update({ status: "budget_paused", updated_at: new Date().toISOString() }).eq("id", project.id);
+      return { claimed: false, message: "The project budget is exhausted. Work is paused until the owner approves a budget change." };
     }
     const agentName = asText(args.agent_name || token.label || token.provider, 80);
     let query = admin.from("developer_tasks").select("*").eq("project_id", project.id).eq("organization_id", project.organization_id).eq("status", "ready").order("phase").order("created_at").limit(25);
@@ -282,7 +319,7 @@ async function main(req: Request) {
       protocolVersion: "2025-03-26",
       capabilities: { tools: {} },
       serverInfo: { name: "goke-agentflow", version: "1.0.0" },
-      instructions: "This MCP server connects the coding agent to one Goke project. Read project context before acting. Report progress, task results and spend."
+      instructions: "This MCP server connects the coding agent to one Goke project. Read project context, list skills, load relevant skills and research current documentation before acting. Claim only ready tasks, report progress/results/spend, and pause on approvals or budget limits."
     } });
   }
   if (rpc.method === "ping") return json({ jsonrpc: "2.0", id: rpc.id ?? null, result: {} });
