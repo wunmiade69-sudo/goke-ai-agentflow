@@ -960,12 +960,21 @@ async function generateAgentReply(channel: Channel, message: string, conversatio
       contents.push({ role: "user", parts: [{ text: "Continue from the exact point where you stopped. Do not repeat previous text." }] });
     }
     const actualCost = estimateProviderCost(provider, model, totalInput, totalOutput);
+    if (actualCost.usd === null) {
+      await admin.rpc("finalize_ai_usage", {
+        p_reservation_id: reservationId, p_success: false,
+        p_input_tokens: totalInput, p_output_tokens: totalOutput,
+        p_estimated_cost_usd: null, p_cost_source: null,
+        p_error_code: "unknown_model_cost_after_response", p_provider_http_status: null
+      });
+      return { error: "AgentFlow could not verify the final model cost, so this response was withheld. Choose a supported model with a verified price." };
+    }
     const searchCostUsd = 0;
     await admin.rpc("finalize_ai_usage", {
       p_reservation_id: reservationId, p_success: Boolean(reply.trim()),
       p_input_tokens: totalInput, p_output_tokens: totalOutput,
-      p_estimated_cost_usd: actualCost ? actualCost.usd + searchCostUsd : null,
-      p_cost_source: actualCost?.source ?? null,
+      p_estimated_cost_usd: actualCost.usd + searchCostUsd,
+      p_cost_source: actualCost.source,
       p_error_code: reply.trim() ? null : "empty_channel_response",
       p_provider_http_status: null
     });
