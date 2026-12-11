@@ -9,6 +9,9 @@ on:
       - main
     paths:
       - "src/**"
+      - "tools/**"
+      - "supabase/functions/**"
+      - "supabase/migrations/**"
       - "reference-modules/**"
       - "package.json"
       - "tsconfig*.json"
@@ -35,6 +38,16 @@ jobs:
 
       - name: Install frontend dependencies
         run: npm install --no-package-lock --no-audit --no-fund
+
+
+      - name: Install OpenCode workstation bridge dependency
+        run: npm install --prefix tools/goke-remote-bridge --no-audit --no-fund
+
+      - name: Verify OpenCode SDK and local bridge tests
+        run: |
+          node --check tools/goke-remote-bridge/bridge.mjs
+          node --input-type=module -e "import { OpenCode } from '@opencode/client'; import { Service } from '@opencode/client/service'; if (!OpenCode?.make || !Service?.discover || !Service?.headers) process.exit(1)"
+          npm --prefix tools/goke-remote-bridge test
 
       - name: Run TypeScript and Vite production build
         run: npm run build
