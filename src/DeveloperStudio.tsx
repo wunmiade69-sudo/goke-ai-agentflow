@@ -138,7 +138,11 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
       if (insertError || !saved) throw new Error("The plan was generated, but one task could not be saved. Refresh and check the saved tasks before retrying.");
       ids.push(saved.id);
     }
-    await supabase.from("developer_projects").update({ status: "ready", updated_at: new Date().toISOString() }).eq("id", project.id);
+    const { data: latestProject } = await supabase.from("developer_projects").select("status,budget_limit_usd,goke_spend_usd,reported_external_spend_usd")
+      .eq("id", project.id).eq("organization_id", organizationId).maybeSingle();
+    const totalSpend = Number(latestProject?.goke_spend_usd ?? 0) + Number(latestProject?.reported_external_spend_usd ?? 0);
+    const projectStatus = latestProject?.status === "budget_paused" || totalSpend >= Number(latestProject?.budget_limit_usd ?? project.budget_limit_usd) ? "budget_paused" : "ready";
+    await supabase.from("developer_projects").update({ status: projectStatus, updated_at: new Date().toISOString() }).eq("id", project.id);
     return { count: planned.length, summary: String(parsed.summary ?? "") };
   }
 
@@ -213,7 +217,22 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
       if (item.approval_type === "risky_code" || item.approval_type === "manual_review") {
         await supabase.from("developer_tasks").update({ status: decision === "approved" ? "accepted" : decision === "rejected" ? "rejected" : "blocked", completed_at: decision === "approved" ? new Date().toISOString() : null, updated_at: new Date().toISOString() }).eq("id", item.task_id);
       } else if (item.approval_type === "plan_change") {
-        await supabase.from("developer_tasks").update({ status: decision === "approved" ? "ready" : "blocked", updated_at: new Date().toISOString() }).eq("id", item.task_id);
+        const { data: task } = await supabase.from("developer_tasks").select("description").eq("id", item.task_id).eq("project_id", selectedProject.id).maybeSingle();
+        const approvedChange = String(item.payload?.proposed_change ?? "").trim();
+        const revisedDescription = decision === "approved" && approvedChange
+          ? String(task?.description ?? "") + "\\n\\nOwner-approved plan change: " + approvedChange
+          : String(task?.description ?? "");
+        await supabase.from("developer_tasks").update({
+          status: decision === "approved" ? "ready" : "blocked",
+          ...(decision === "approved" && approvedChange ? { description: revisedDescription } : {}),
+          updated_at: new Date().toISOString()
+        }).eq("id", item.task_id);
+      }
+    } else if (item.approval_type === "plan_change" && decision === "approved") {
+      const approvedChange = String(item.payload?.proposed_change ?? "").trim();
+      if (approvedChange) {
+        const revisedInstructions = String(selectedProject.instructions ?? "") + "\\n\\nOwner-approved plan change: " + approvedChange;
+        await supabase.from("developer_projects").update({ instructions: revisedInstructions, updated_at: new Date().toISOString() }).eq("id", selectedProject.id);
       }
     }
     if (item.approval_type !== "budget_overrun") await supabase.from("developer_projects").update({ status: decision === "approved" ? "building" : "blocked", updated_at: new Date().toISOString() }).eq("id", selectedProject.id);
@@ -296,7 +315,7 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
             <div><span>Budget remaining</span><strong>${Math.max(0, budgetLimit - totalSpend).toFixed(2)}</strong></div>
           </div>
           {isAdmin && <form className="developer-budget-form" onSubmit={saveBudget}><label>Project budget (USD)<input type="number" min="0.01" step="0.01" value={budgetDraft || String(selectedProject.budget_limit_usd)} onChange={(e) => setBudgetDraft(e.target.value)} /></label><button className="button ghost small">Update budget</button></form>}
-          <small className="developer-footnote">Goke AI spend uses the recorded model token-price estimate. External coding-agent spend is reported by the connected agent and is not provider-verified without a billing integration. Both amounts count toward the project budget; the budget pause prevents new task claims.</small>
+          <small className="developer-footnote">Goke AI spend uses recorded model token-price estimates where pricing is available. External coding-agent spend is reported by the connected agent and is not provider-verified without a billing integration. Both count toward the project budget; a budget pause prevents new task claims.</small>
         </section>
 
         <section className="panel developer-connect">
