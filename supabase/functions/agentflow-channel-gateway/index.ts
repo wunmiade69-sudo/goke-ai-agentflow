@@ -2307,7 +2307,7 @@ async function handleWhatsAppGroups(req: Request): Promise<Response> {
 
     const groupId = safeString(body.groupId, 240);
     if (!groupId) return json({ error: "A valid WhatsApp group ID is required." }, 400, origin);
-    const { data: community } = await admin.from("community_spaces").select(WHATSAPP_GROUP_SPACE_SELECT + ",space_type")
+    const { data: community } = await admin.from("community_spaces").select(WHATSAPP_GROUP_SPACE_SELECT)
       .eq("organization_id", channel.organization_id).eq("channel_id", channel.id)
       .eq("space_type", "whatsapp_group").eq("platform_space_id", groupId).maybeSingle();
     if (!community) return json({ error: "The group is not registered to this WhatsApp channel. Refresh the group list first." }, 404, origin);
