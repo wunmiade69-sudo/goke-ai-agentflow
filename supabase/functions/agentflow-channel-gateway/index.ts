@@ -1132,7 +1132,7 @@ async function handleIncoming(input: {
   else {
     const { data: created, error } = await admin.from("conversations").insert({
       organization_id: channel.organization_id, agent_id: channel.agent_id, channel_id: channel.id,
-      customer_id: input.whatsappRecipientType === "group" ? null : customerId, external_conversation_id: externalConversationId,
+      customer_id: customerId, external_conversation_id: externalConversationId,
       status: "open", subject: message.slice(0, 90), metadata: { source: provider },
       last_message_at: new Date().toISOString()
     }).select("id").single();
@@ -2164,6 +2164,20 @@ async function handleWhatsAppGroupMetadata(channel: Channel, field: string, valu
     const groupId = safeString(group.group_id ?? group.groupId, 240);
     const requestId = safeString(group.request_id ?? group.requestId, 240);
     const eventType = safeString(group.type, 80);
+    if (!groupId && requestId && (eventType === "group_create" || safeString(group.status, 40) === "failed")) {
+      const { data: pending } = await admin.from("community_spaces").select("id,settings")
+        .eq("channel_id", channel.id).eq("space_type", "whatsapp_group")
+        .contains("settings", { meta_request_id: requestId }).limit(1).maybeSingle();
+      if (pending) {
+        const oldSettings = pending.settings && typeof pending.settings === "object" ? pending.settings : {};
+        await admin.from("community_spaces").update({
+          status: "error",
+          settings: { ...oldSettings, last_lifecycle_event: eventType, meta_error: group.errors ?? null },
+          updated_at: new Date().toISOString()
+        }).eq("id", pending.id);
+      }
+      continue;
+    }
     if (!groupId) continue;
     const community = await ensureWhatsAppGroup(channel, groupId, {
       ...group, deleted: eventType === "group_delete",
