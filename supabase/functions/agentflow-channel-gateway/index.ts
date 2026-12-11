@@ -1556,6 +1556,7 @@ async function telegramOperatorCommand(
     lines.push("\nUse /create_task CHAT_ID | title | description | points");
     lines.push("Use /publish_post CHAT_ID | message");
     lines.push("Use /approve_action ACTION_ID to publish a draft.");
+    lines.push("Use /review_submissions CHAT_ID, /verify_submission ID or /reject_submission ID | reason.");
     lines.push("Activity counts include members observed by the bot after it was connected.");
     return lines.join("\n");
   }
@@ -1827,7 +1828,8 @@ async function processTelegramCommunityMessage(
     const mentioned = Boolean(botUsername && safeString(message.text, 4000).toLowerCase().includes("@" + botUsername));
     const repliedToBot = message.reply_to_message?.from?.is_bot === true;
     const repliedToPost = message.reply_to_message?.is_automatic_forward === true;
-    if (mentioned || repliedToBot || repliedToPost) {
+    const communityPolicy = await getTelegramCommunityPolicy(community.id);
+    if ((mentioned || repliedToBot || repliedToPost) && communityPolicy?.reply_comments !== false) {
       const cleanText = safeString(message.text, 4000).split(botUsername ? "@" + botUsername : "\u0000").join("").trim();
       if (cleanText) {
         const result = await handleIncoming({
@@ -1941,7 +1943,7 @@ async function handleTelegram(req: Request, url: URL): Promise<Response> {
 
     if (chatType === "private") {
       const senderId = String(message.from.id);
-      const operatorCommands = ["community", "members", "create_task", "publish_post", "approve_action", "moderation", "approve_moderation"];
+      const operatorCommands = ["community", "members", "create_task", "publish_post", "approve_action", "review_submissions", "verify_submission", "reject_submission", "moderation", "approve_moderation"];
       if (command?.name === "whoami") {
         await sendTelegramCommunityMessage(token, message.chat.id,
           "Your Telegram numeric user ID is " + senderId + ". Give it to the business owner/admin to add under Authorized Telegram operator IDs in AgentFlow.");
@@ -1958,7 +1960,7 @@ async function handleTelegram(req: Request, url: URL): Promise<Response> {
           ? settings.operator_telegram_user_ids.map((value: unknown) => safeString(value, 32)).filter(Boolean)
           : [];
         const help = allowed.includes(senderId)
-          ? "Goke Telegram operator help\n/community — connected communities and activity\n/members CHAT_ID — observed member activity\n/create_task CHAT_ID | title | description | points\n/publish_post CHAT_ID | text\n/approve_action ACTION_ID\n/moderation CHAT_ID\n/approve_moderation CASE_ID\n\nMembers can use /tasks, /leaderboard and /complete in their community."
+          ? "Goke Telegram operator help\n/community — connected communities and activity\n/members CHAT_ID — observed member activity\n/create_task CHAT_ID | title | description | points\n/publish_post CHAT_ID | text\n/approve_action ACTION_ID\n/review_submissions CHAT_ID\n/verify_submission SUBMISSION_ID\n/reject_submission SUBMISSION_ID | reason\n/moderation CHAT_ID\n/approve_moderation CASE_ID\n\nMembers can use /tasks, /leaderboard and /complete in their community."
           : "I am the business's Goke AI agent. Ask me a question, or use /whoami if you need the business owner to grant staff access.";
         await sendTelegramCommunityMessage(token, message.chat.id, help);
         return json({ ok: true });
