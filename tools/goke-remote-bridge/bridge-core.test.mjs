@@ -41,3 +41,10 @@ test("normalizes bounded session and approval snapshots", () => {
   assert.equal(result.pending_permissions.length, 1);
   assert.equal(result.workspace_label, "local-dev");
 });
+
+test("drops session events without a location unless the session was discovered in the paired workspace", () => {
+  const event = { id: "evt-3", type: "session.execution.started", data: { sessionID: "ses-known" } };
+  assert.equal(summarizeOpenCodeEvent(event, "/tmp/project"), null);
+  assert.equal(summarizeOpenCodeEvent(event, "/tmp/project", new Set(["ses-known"])).session_id, "ses-known");
+  assert.equal(summarizeOpenCodeEvent(event, "/tmp/project", new Set(["ses-other"])), null);
+});
