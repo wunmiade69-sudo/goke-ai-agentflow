@@ -195,7 +195,7 @@ async function executeCommand(client, workspace, command) {
       await client.session.permission.reply({
         sessionID,
         requestID: String(payload.request_id),
-        response: payload.response
+        decision: payload.response
       });
       return { summary: payload.response === "once" ? "Permission approved once." : "Permission rejected." };
     }
@@ -219,13 +219,18 @@ async function start(args) {
   let eventBuffer = [];
   let lastSnapshot = null;
   let lastSnapshotAt = 0;
-  const stop = () => { stopped = true; };
+  let activeEventController: AbortController | null = null;
+  const stop = () => {
+    stopped = true;
+    activeEventController?.abort();
+  };
   process.once("SIGINT", stop);
   process.once("SIGTERM", stop);
 
   async function streamEvents() {
     while (!stopped) {
       const controller = new AbortController();
+      activeEventController = controller;
       try {
         for await (const event of client.event.subscribe({ types: EVENT_TYPES, signal: controller.signal })) {
           const safe = summarizeOpenCodeEvent(event, workspace);
@@ -237,6 +242,7 @@ async function start(args) {
         if (!stopped) console.error("OpenCode event stream disconnected; reconnecting.");
       } finally {
         controller.abort();
+        if (activeEventController === controller) activeEventController = null;
       }
       if (!stopped) await new Promise((resolve) => setTimeout(resolve, 2500));
     }
