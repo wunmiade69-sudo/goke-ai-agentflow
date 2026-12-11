@@ -403,12 +403,6 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
         </button>)}
       </aside>
       {selectedProject && <div className="developer-main">
-        <nav className="developer-workspace-tabs" aria-label="Developer project sections">
-          <button className={workspaceTab === "board" ? "active" : ""} onClick={() => setWorkspaceTab("board")}><Activity size={14} /> Project board</button>
-          <button className={workspaceTab === "skills" ? "active" : ""} onClick={() => setWorkspaceTab("skills")}><BookOpen size={14} /> Skills</button>
-          <button className={workspaceTab === "connections" ? "active" : ""} onClick={() => setWorkspaceTab("connections")}><Puzzle size={14} /> Integrations</button>
-        </nav>
-        {workspaceTab === "board" && <>
         <section className="panel developer-project-summary">
           <div className="developer-summary-top"><div><div className="eyebrow">SELECTED PROJECT</div><h2>{selectedProject.name}</h2><a href={selectedProject.repository_url} target="_blank" rel="noreferrer">{selectedProject.repository_url}</a></div><span className={"developer-status " + selectedProject.status}>{statusLabel(selectedProject.status)}</span></div>
           <p>{selectedProject.brief}</p>
@@ -465,32 +459,6 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
           <div className="panel-heading"><div><div className="eyebrow">LIVE ACTIVITY</div><h3>What the coding agents are doing</h3></div><span className="live-indicator"><i className="status-dot online" /> Refreshes every 12 seconds</span></div>
           {events.length ? events.map((event) => <div className="developer-event" key={event.id}><span className="developer-event-icon"><Activity size={15} /></span><div><strong>{event.summary}</strong><small>{event.actor_label} · {dateLabel(event.created_at)}</small></div></div>) : <div className="developer-subempty">Agent claims, progress, results, blockers and spend reports will appear here.</div>}
         </section>
-        </>}
-        {workspaceTab === "skills" && <section className="panel developer-skills-panel">
-          <div className="panel-heading"><div><div className="eyebrow">PROJECT CAPABILITIES</div><h3>Enable Goke skills for this workspace</h3><p className="muted">Only selected skills are exposed to connected coding agents through Goke MCP.</p></div><BookOpen size={18} /></div>
-          <div className="developer-skill-grid">
-            {DEVELOPER_SKILLS.map((skill) => <label className="developer-skill-card" key={skill.slug}>
-              <input type="checkbox" checked={selectedSkills.includes(skill.slug)} onChange={(event) => setSelectedSkills((current) => event.target.checked ? [...current, skill.slug] : current.filter((slug) => slug !== skill.slug))} />
-              <span><small>{skill.category}</small><strong>{skill.name}</strong><em>{skill.description}</em></span>
-            </label>)}
-          </div>
-          <div className="developer-skill-footer"><span>{selectedSkills.length} skills enabled</span><button className="button primary" disabled={saving} onClick={() => void saveProjectSkills()}>{saving ? "Saving…" : "Save skill permissions"}</button></div>
-        </section>}
-        {workspaceTab === "connections" && <section className="panel developer-integrations-panel">
-          <div className="panel-heading"><div><div className="eyebrow">TOOLS & DOCUMENTATION</div><h3>Connect your development stack</h3><p className="muted">Add official MCP endpoints and skill sources. Provider sign-in occurs inside your coding-agent client; Goke stores the endpoint and status, not third-party secrets.</p></div><Globe2 size={18} /></div>
-          <div className="developer-integration-grid">
-            {DEVELOPER_CONNECTORS.map((item) => {
-              const saved = projectIntegrations.find((row) => row.integration_key === item.key && row.status !== "disabled");
-              const configured = Boolean(saved);
-              return <article className="developer-integration-card" key={item.key}>
-                <div className="developer-integration-top"><span className="developer-integration-icon">{item.type === "mcp" ? <Puzzle size={17} /> : item.type === "plugin" ? <Zap size={17} /> : <BookOpen size={17} />}</span><span className={"developer-status " + (configured ? "ready" : "blocked")}>{configured ? statusLabel(saved?.status ?? "configured") : "Not added"}</span></div>
-                <strong>{item.name}</strong><p>{item.description}</p>{item.key === "supabase-mcp" && <label>Target Supabase project ref<input value={supabaseProjectRef} onChange={(event) => setSupabaseProjectRef(event.target.value.trim())} placeholder="20-character project ref" maxLength={20} /></label>}<code>{item.key === "supabase-mcp" ? item.endpoint.replace("YOUR_SUPABASE_PROJECT_REF", supabaseProjectRef || "YOUR_SUPABASE_PROJECT_REF") : item.endpoint}</code><small>Auth: {item.auth}</small>
-                {isAdmin && <button className={"button small " + (configured ? "ghost" : "dark")} disabled={integrationBusy === item.key} onClick={() => void toggleIntegration(item)}>{integrationBusy === item.key ? "Saving…" : configured ? "Disable for this project" : "Add integration"}</button>}
-              </article>;
-            })}
-          </div>
-          <div className="developer-setup-note"><ShieldCheck size={15} /><span>Start database connectors in read-only, project-scoped mode. Never give agents broad account access or place third-party tokens in repository files. Review provider permissions before authorising any changes.</span></div>
-        </section>}
       </div>}
     </div>)}
     {workspaceTab === "board" && <div className="developer-policy"><ShieldCheck size={15} /><span>Goke may accept a low-risk task result when the coding agent reports passing tests and provides commit + pull-request evidence. Risky files, failed tests, missing evidence and plan changes pause for human review. Task acceptance never merges code or deploys to production.</span></div>}
