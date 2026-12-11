@@ -1,4 +1,5 @@
 import { withSupabase } from 'npm:@supabase/server';
+import { estimateProviderCost } from '../_shared/provider-cost.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -92,36 +93,6 @@ class ProviderHttpError extends Error {
     this.provider = provider;
     this.httpStatus = httpStatus;
   }
-}
-
-function estimateProviderCost(provider: string, model: string, inputTokens: number, outputTokens: number): { usd: number | null; source: string | null } {
-  const normalized = model.toLowerCase();
-  if (provider === 'openrouter') return { usd: 0, source: 'https://openrouter.ai/collections/free-models/' };
-  let inputUsdPerMillion: number | null = null;
-  let outputUsdPerMillion: number | null = null;
-  let sourceUrl: string | null = null;
-
-  if (provider === 'openai' && normalized.startsWith('gpt-4.1-mini')) {
-    // OpenAI API standard pricing: $0.40 input and $1.60 output per 1M tokens.
-    inputUsdPerMillion = 0.40;
-    outputUsdPerMillion = 1.60;
-    sourceUrl = 'https://developers.openai.com/api/docs/pricing';
-  } else if (provider === 'google' && normalized === 'gemini-3.5-flash-lite') {
-    // Google Gemini Developer API Standard paid-tier rates; free-tier users may incur less.
-    inputUsdPerMillion = 0.30;
-    outputUsdPerMillion = 2.50;
-    sourceUrl = 'https://ai.google.dev/gemini-api/docs/pricing';
-  } else if (provider === 'google' && normalized === 'gemini-3.5-flash') {
-    inputUsdPerMillion = 1.50;
-    outputUsdPerMillion = 9.00;
-    sourceUrl = 'https://ai.google.dev/gemini-api/docs/pricing';
-  }
-
-  if (inputUsdPerMillion === null || outputUsdPerMillion === null) {
-    return { usd: null, source: null };
-  }
-  const usd = (Math.max(0, inputTokens) * inputUsdPerMillion + Math.max(0, outputTokens) * outputUsdPerMillion) / 1_000_000;
-  return { usd: Number(usd.toFixed(10)), source: sourceUrl };
 }
 
 async function recordFailedAttempt(
@@ -1265,8 +1236,8 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
     + maxOutputTokensPerResponse * Math.max(0, maxProviderCallsPerResponse - 1);
   const projectedTokens = projectedInputTokenTotal + maxOutputTokensPerResponse;
   const projectedCost = estimateProviderCost(provider, effectiveModelName, projectedInputTokenTotal, maxOutputTokensPerResponse);
-  if (webBrowsingRequested && projectedCost.usd === null) {
-    return json({ ok: false, error: 'Web browsing is paused for this model because its AI cost cannot be estimated safely against your business spending cap. Select a supported model with a verified token price or contact your administrator.', code: 'web_browsing_cost_unknown', conversationId }, 409);
+  if (projectedCost.usd === null) {
+    return json({ ok: false, error: 'This model does not have a verified API price in AgentFlow, so the request was not sent. Select a supported model to keep your business spending cap accurate.', code: 'model_cost_unknown', conversationId }, 409);
   }
   // Public search adapters used here require no API key and have no per-query API fee.
   // Reserve only the model cost; retain the normal hard AI-spend ceiling.
