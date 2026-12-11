@@ -209,7 +209,7 @@ export default function CommunityMissionsPanel({ organizationId, currentUserId, 
     const pointsCost = Number(rewardDraft.pointsCost);
     const maxPerMember = Number(rewardDraft.maxPerMember);
     const inventoryLimit = rewardDraft.inventoryLimit.trim() ? Number(rewardDraft.inventoryLimit) : null;
-    if (title.length < 3 || !Number.isInteger(pointsCost) || pointsCost < 1 || pointsCost > 100000000 ||
+    if (title.length < 3 || !Number.isInteger(pointsCost) || pointsCost < 1 || pointsCost > 1000000 ||
         !Number.isInteger(maxPerMember) || maxPerMember < 1 || maxPerMember > 100 ||
         (inventoryLimit !== null && (!Number.isInteger(inventoryLimit) || inventoryLimit < 1))) {
       setError("Check the reward name, points cost, stock and per-member limit.");
@@ -350,7 +350,7 @@ export default function CommunityMissionsPanel({ organizationId, currentUserId, 
         {rewardFormOpen && <form className="cm-form" onSubmit={createReward}>
           <div className="cm-form-grid">
             <label>Reward name<input value={rewardDraft.title} onChange={(e) => setRewardDraft({ ...rewardDraft, title: e.target.value })} maxLength={160} minLength={3} required placeholder="e.g. Premium membership"/></label>
-            <label>Points cost<input type="number" min="1" max="100000000" step="1" value={rewardDraft.pointsCost} onChange={(e) => setRewardDraft({ ...rewardDraft, pointsCost: e.target.value })} required/></label>
+            <label>Points cost<input type="number" min="1" max="1000000" step="1" value={rewardDraft.pointsCost} onChange={(e) => setRewardDraft({ ...rewardDraft, pointsCost: e.target.value })} required/></label>
             <label>Stock limit (blank = unlimited)<input type="number" min="1" step="1" value={rewardDraft.inventoryLimit} onChange={(e) => setRewardDraft({ ...rewardDraft, inventoryLimit: e.target.value })} placeholder="Unlimited"/></label>
             <label>Maximum per participant<input type="number" min="1" max="100" step="1" value={rewardDraft.maxPerMember} onChange={(e) => setRewardDraft({ ...rewardDraft, maxPerMember: e.target.value })} required/></label>
             <label>Fulfilment type<select value={rewardDraft.fulfillmentType} onChange={(e) => setRewardDraft({ ...rewardDraft, fulfillmentType: e.target.value })}><option value="manual">Manual fulfilment</option><option value="digital">Digital delivery</option><option value="physical">Physical delivery</option></select></label>
