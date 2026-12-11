@@ -211,7 +211,7 @@ async function callTool(name: string, args: any, ctx: any) {
   if (name === "get_project_context") {
     const { data: tasks } = await admin.from("developer_tasks").select("id,title,phase,status,priority,progress_percent,acceptance_criteria,dependency_task_ids")
       .eq("project_id", project.id).eq("organization_id", project.organization_id).order("phase").order("created_at");
-    return { project: { id: project.id, name: project.name, repository_url: project.repository_url, default_branch: project.default_branch, brief: project.brief, instructions: project.instructions, status: project.status, budget_limit_usd: Number(project.budget_limit_usd), reported_external_spend_usd: Number(project.reported_external_spend_usd), require_human_merge: project.require_human_merge, enabled_skills: project.enabled_skills ?? [] }, tasks: tasks ?? [], available_skills: Object.entries(skillLibrary).map(([slug, skill]) => ({ slug, name: skill.name, description: skill.description, enabled: (project.enabled_skills ?? []).includes(slug) })), rules: [
+    return { project: { id: project.id, name: project.name, repository_url: project.repository_url, default_branch: project.default_branch, brief: project.brief, instructions: project.instructions, status: project.status, budget_limit_usd: Number(project.budget_limit_usd), goke_spend_usd: Number(project.goke_spend_usd ?? 0), reported_external_spend_usd: Number(project.reported_external_spend_usd), combined_spend_usd: Number(project.goke_spend_usd ?? 0) + Number(project.reported_external_spend_usd ?? 0), remaining_budget_usd: Math.max(0, Number(project.budget_limit_usd) - Number(project.goke_spend_usd ?? 0) - Number(project.reported_external_spend_usd ?? 0)), auto_accept_safe_results: project.auto_accept_safe_results === true, require_human_merge: project.require_human_merge, enabled_skills: project.enabled_skills ?? [] }, tasks: tasks ?? [], available_skills: Object.entries(skillLibrary).map(([slug, skill]) => ({ slug, name: skill.name, description: skill.description, enabled: (project.enabled_skills ?? []).includes(slug) })), rules: [
         "Work only in this project's repository and scope.",
         "Read the brief, permanent instructions and acceptance criteria before each task.",
         "Inspect AGENTS.md, CLAUDE.md, README, CONTRIBUTING and existing code/test conventions before editing when present.",
@@ -343,7 +343,7 @@ async function callTool(name: string, args: any, ctx: any) {
     const testSummary = asText(args.test_summary, 3000);
     const evidenceMissing = !validCommitSha || !validPullRequest || !changedFiles.length || (testsPassed && !testSummary);
     const risks = [...suppliedRisks, ...(sensitivePath ? ["sensitive_or_production_path"] : []), ...(!testsPassed ? ["tests_not_passed"] : []), ...(!validCommitSha ? ["invalid_commit_sha"] : []), ...(!validPullRequest ? ["pull_request_not_in_project_repository"] : []), ...(evidenceMissing ? ["missing_or_incomplete_completion_evidence"] : [])];
-    const requiresHuman = risks.length > 0;
+    const requiresHuman = risks.length > 0 || project.auto_accept_safe_results !== true;
     const status = requiresHuman ? "needs_human_review" : "accepted";
     const { data: updated, error } = await admin.from("developer_tasks").update({
       status, progress_percent: testsPassed ? 100 : task.progress_percent, branch_name: branchName || null,
