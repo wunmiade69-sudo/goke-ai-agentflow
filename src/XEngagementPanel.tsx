@@ -112,8 +112,8 @@ export default function XEngagementPanel({ organizationId, currentUserId, role }
     [channels, channelId]
   );
   const accountName = xUsername(selectedChannel);
-  const canReply = policy?.enabled === true && policy.reply_comments === true;
-  const canPublish = policy?.enabled === true && policy.publish_posts === true;
+  const canReply = community?.status === "active" && policy?.enabled === true && policy.reply_comments === true;
+  const canPublish = community?.status === "active" && policy?.enabled === true && policy.publish_posts === true;
 
   async function loadChannels() {
     setLoading(true);
@@ -274,7 +274,7 @@ export default function XEngagementPanel({ organizationId, currentUserId, role }
     }
   }
 
-  async function updatePermission(field: "reply_comments" | "publish_posts", value: boolean) {
+  async function updatePermission(field: "enabled" | "reply_comments" | "publish_posts", value: boolean) {
     if (!community) return;
     setSavingPolicy(field);
     setError("");
@@ -282,7 +282,7 @@ export default function XEngagementPanel({ organizationId, currentUserId, role }
     const next: XPolicy & { organization_id: string; community_id: string; updated_by: string } = {
       organization_id: organizationId,
       community_id: community.id,
-      enabled: policy?.enabled ?? true,
+      enabled: field === "enabled" ? value : policy?.enabled ?? true,
       track_members: policy?.track_members ?? true,
       publish_posts: field === "publish_posts" ? value : policy?.publish_posts ?? false,
       reply_comments: field === "reply_comments" ? value : policy?.reply_comments ?? false,
@@ -406,13 +406,14 @@ export default function XEngagementPanel({ organizationId, currentUserId, role }
               </select>
             </label>
             <button className="button ghost small" onClick={() => void refreshAll()} disabled={loading || inboxLoading}><RefreshCw size={14}/> Refresh</button>
-            <button className="button primary small" onClick={() => void syncMentions()} disabled={!selectedChannel || selectedChannel.status !== "connected" || busyAction === "sync"}>
+            <button className="button primary small" onClick={() => void syncMentions()} disabled={!selectedChannel || selectedChannel.status !== "connected" || community?.status === "paused" || community?.status === "disconnected" || busyAction === "sync"}>
               {busyAction === "sync" ? <LoaderCircle className="xeng-spin" size={14}/> : <RefreshCw size={14}/>}
               Sync mentions
             </button>
           </div>
 
           {selectedChannel?.status !== "connected" && <div className="xeng-alert warning"><AlertCircle size={16}/><span>This X channel is not connected. Reconnect it in Channels before synchronizing or publishing.</span></div>}
+          {(community?.status === "paused" || community?.status === "disconnected") && <div className="xeng-alert warning"><AlertCircle size={16}/><span>This X community is paused or disconnected. Resume it in Community Operations before syncing or sending content.</span></div>}
 
           {community && (
             <div className="xeng-permissions">
@@ -420,6 +421,10 @@ export default function XEngagementPanel({ organizationId, currentUserId, role }
                 <strong>Owner-controlled permissions</strong>
                 <span>These controls apply only to the selected X account. Enabling a permission does not send anything on its own.</span>
               </div>
+              <label className="xeng-toggle">
+                <span><strong>Enable X community controls</strong><small>Master switch for this account's owner-controlled engagement tools.</small></span>
+                <input type="checkbox" checked={policy?.enabled === true} disabled={savingPolicy === "enabled"} onChange={(event) => void updatePermission("enabled", event.target.checked)}/>
+              </label>
               <label className="xeng-toggle">
                 <span><strong>Allow manual replies</strong><small>Each reply requires a typed message and explicit opt-in confirmation.</small></span>
                 <input type="checkbox" checked={canReply} disabled={savingPolicy === "reply_comments"} onChange={(event) => void updatePermission("reply_comments", event.target.checked)}/>
