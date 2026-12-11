@@ -172,7 +172,7 @@ export default function WhatsAppGroupsPanel({ organizationId, role, currentUserI
     finally { setBusy(false); }
   }
 
-  async function savePolicyFor(group: Group, current: GroupPolicy, key: "publish_posts" | "reply_comments", value: boolean) {
+  async function savePolicyFor(group: Group, current: GroupPolicy, key: "track_members" | "publish_posts" | "reply_comments", value: boolean) {
     if (busy) return;
     setBusy(true); setError(""); setNotice("");
     const next = { ...current, [key]: value, organization_id: organizationId, updated_by: currentUserId, updated_at: new Date().toISOString() };
@@ -226,6 +226,7 @@ export default function WhatsAppGroupsPanel({ organizationId, role, currentUserI
             {inviteLink && <div className="wa-invite-link"><Link2 size={14}/><a href={inviteLink} target="_blank" rel="noreferrer">Open invite link</a><button className="button ghost tiny" onClick={() => { void navigator.clipboard.writeText(inviteLink).then(() => setNotice("Invite link copied.")); }}><Copy size={13}/> Copy</button></div>}
             <div className="wa-group-actions">{group.platform_space_id && <button className="button ghost small" onClick={() => void getInviteLink(group)} disabled={busy}><Link2 size={13}/> Get invite</button>}{group.platform_space_id && inviteLink && <button className="button ghost small" onClick={() => void getInviteLink(group, true)} disabled={busy}>Reset invite</button>}</div>
             <div className="wa-group-policy">
+              <label><input type="checkbox" checked={groupPolicy.track_members} disabled={busy || group.status !== "active"} onChange={(e) => void savePolicyFor(group, groupPolicy, "track_members", e.target.checked)}/> Track observed participants and activity</label>
               <label><input type="checkbox" checked={groupPolicy.publish_posts} disabled={busy || group.status !== "active"} onChange={(e) => void savePolicyFor(group, groupPolicy, "publish_posts", e.target.checked)}/> Allow owner/admin group posting</label>
               <label><input type="checkbox" checked={groupPolicy.reply_comments} disabled={busy || group.status !== "active"} onChange={(e) => void savePolicyFor(group, groupPolicy, "reply_comments", e.target.checked)}/> Let the agent reply to direct mentions and replies</label>
             </div>
