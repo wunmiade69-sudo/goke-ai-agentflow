@@ -11,6 +11,7 @@ if (!SUPABASE_URL || !SERVICE_KEY) throw new Error("Supabase server credentials 
 
 const admin = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { autoRefreshToken: false, persistSession: false } });
 const GRAPH_VERSION = "v27.0";
+const WHATSAPP_GROUP_WEBHOOK_FIELDS = ["group_lifecycle_update", "group_participants_update", "group_settings_update", "group_status_update"] as const;
 const BASE_URL = SUPABASE_URL.replace(/\/$/, "") + "/functions/v1/agentflow-channel-gateway";
 const TELEGRAM_COMMUNITY_UPDATES = [
   "message", "edited_message", "channel_post", "edited_channel_post",
@@ -329,7 +330,7 @@ async function configureChannel(req: Request): Promise<Response> {
     return json({ error: "Your plan's channel allowance has been reached." }, 403, req.headers.get("origin") || "*");
   }
 
-  const settings: Record<string, unknown> = {};
+  const settings: Record<string, unknown> = type === "whatsapp" ? { ...(existing?.settings ?? {}) } : {};
   let publicIdentifier = existing?.public_identifier ?? null;
   let webhookSecretHash: string | null = existing?.webhook_secret_hash ?? null;
   let credentials: Record<string, unknown> = {};
@@ -401,7 +402,7 @@ async function configureChannel(req: Request): Promise<Response> {
       webhookUrl: BASE_URL + "/whatsapp?channel_id=" + (existing?.id ?? "PENDING_CHANNEL_ID"),
       verifyToken,
       graphApiVersion: GRAPH_VERSION,
-      webhookFields: ["messages"]
+      webhookFields: ["messages", ...WHATSAPP_GROUP_WEBHOOK_FIELDS]
     };
   }
 
@@ -1064,7 +1065,7 @@ async function generateAgentReply(channel: Channel, message: string, conversatio
   }
 }
 
-async function deliverReply(channel: Channel, credentials: Record<string, unknown> | null, target: string, reply: string): Promise<{ status: string; providerMessageId?: string }> {
+async function deliverReply(channel: Channel, credentials: Record<string, unknown> | null, target: string, reply: string, whatsappRecipientType: "individual" | "group" = "individual"): Promise<{ status: string; providerMessageId?: string }> {
   if (channel.channel_type === "website") return { status: "sent" };
   if (!credentials) return { status: "failed" };
   try {
@@ -1085,7 +1086,7 @@ async function deliverReply(channel: Channel, credentials: Record<string, unknow
       const phone = String(credentials.phone_number_id);
       const token = String(credentials.access_token);
       const data = await graphApi("https://graph.facebook.com/" + GRAPH_VERSION + "/" + phone + "/messages", token, "POST", {
-        messaging_product: "whatsapp", recipient_type: "individual", to: target,
+        messaging_product: "whatsapp", recipient_type: whatsappRecipientType, to: target,
         type: "text", text: { preview_url: false, body: reply.slice(0, 4000) }
       });
       return { status: "sent", providerMessageId: String(data.messages?.[0]?.id ?? "") };
@@ -1099,6 +1100,7 @@ async function deliverReply(channel: Channel, credentials: Record<string, unknow
 async function handleIncoming(input: {
   channel: Channel; provider: string; eventId: string; externalCustomerId: string;
   externalConversationId: string; telegramChatType?: string; customerName?: string; phone?: string; message: string; target: string;
+  whatsappRecipientType?: "individual" | "group";
 }): Promise<{ ok: boolean; duplicate?: boolean; error?: string }> {
   const { channel, provider, eventId, externalCustomerId, externalConversationId } = input;
   if (channel.status !== "connected") return { ok: true };
@@ -1130,7 +1132,7 @@ async function handleIncoming(input: {
   else {
     const { data: created, error } = await admin.from("conversations").insert({
       organization_id: channel.organization_id, agent_id: channel.agent_id, channel_id: channel.id,
-      customer_id: customerId, external_conversation_id: externalConversationId,
+      customer_id: input.whatsappRecipientType === "group" ? null : customerId, external_conversation_id: externalConversationId,
       status: "open", subject: message.slice(0, 90), metadata: { source: provider },
       last_message_at: new Date().toISOString()
     }).select("id").single();
@@ -1156,7 +1158,7 @@ async function handleIncoming(input: {
     }).select("id").single();
     if (fallbackRow) {
       const creds = await getCredentials(channel.id);
-      const delivery = await deliverReply(channel, creds, input.target, fallback);
+      const delivery = await deliverReply(channel, creds, input.target, fallback, input.whatsappRecipientType ?? "individual");
       await admin.from("messages").update({ delivery_status: delivery.status }).eq("id", fallbackRow.id);
     }
     return { ok: false, error: generated.error };
@@ -1177,7 +1179,7 @@ async function handleIncoming(input: {
   if (outboundError || !outbound) return { ok: false, error: "AI reply could not be stored." };
 
   const creds = await getCredentials(channel.id);
-  const delivery = await deliverReply(channel, creds, input.target, generated.reply);
+  const delivery = await deliverReply(channel, creds, input.target, generated.reply, input.whatsappRecipientType ?? "individual");
   await admin.from("messages").update({
     delivery_status: delivery.status,
     metadata: {
@@ -2069,6 +2071,265 @@ async function handleTelegram(req: Request, url: URL): Promise<Response> {
   }
   return json({ ok: true });
 }
+
+type WhatsAppGroupSpace = {
+  id: string; organization_id: string; channel_id: string; platform_space_id: string | null;
+  display_name: string; status: string; settings: Record<string, unknown> | null;
+};
+const WHATSAPP_GROUP_SPACE_SELECT = "id,organization_id,channel_id,platform_space_id,display_name,status,settings";
+
+async function ensureWhatsAppGroup(channel: Channel, groupId: string, details: Record<string, unknown> = {}, requestId = ""): Promise<WhatsAppGroupSpace | null> {
+  if (!groupId || groupId.length > 240) return null;
+  const { data: existing } = await admin.from("community_spaces").select(WHATSAPP_GROUP_SPACE_SELECT).eq("channel_id", channel.id).eq("platform_space_id", groupId).maybeSingle();
+  let pending: any = null;
+  if (!existing && requestId) {
+    const { data } = await admin.from("community_spaces").select(WHATSAPP_GROUP_SPACE_SELECT)
+      .eq("channel_id", channel.id).eq("space_type", "whatsapp_group").contains("settings", { meta_request_id: requestId }).limit(1).maybeSingle();
+    pending = data;
+  }
+  const previous = (existing ?? pending) as WhatsAppGroupSpace | null;
+  const oldSettings = previous?.settings && typeof previous.settings === "object" ? previous.settings : {};
+  const subject = safeString(details.subject ?? details.name ?? previous?.display_name ?? "WhatsApp group", 160) || "WhatsApp group";
+  const eventStatus = safeString(details.status, 40);
+  const status = details.deleted === true || details.type === "group_delete" || eventStatus === "deleted"
+    ? "disconnected" : eventStatus === "failed" || details.type === "group_suspend" ? "error" : "active";
+  const settings: Record<string, unknown> = {
+    ...oldSettings, provider: "meta_whatsapp_groups",
+    ...(requestId ? { meta_request_id: requestId } : {}),
+    ...(typeof details.description === "string" ? { description: details.description.slice(0, 2048) } : {}),
+    ...(typeof details.invite_link === "string" && details.invite_link.startsWith("https://chat.whatsapp.com/") ? { invite_link: details.invite_link } : {}),
+    ...(details.join_approval_mode ? { join_approval_mode: safeString(details.join_approval_mode, 40) } : {}),
+    ...(details.type ? { last_lifecycle_event: safeString(details.type, 80) } : {}),
+    last_webhook_at: new Date().toISOString()
+  };
+  let data: any = null;
+  let error: any = null;
+  if (pending) {
+    const updated = await admin.from("community_spaces").update({
+      platform_space_id: groupId, display_name: subject, status, settings,
+      last_event_at: new Date().toISOString(), updated_at: new Date().toISOString()
+    }).eq("id", pending.id).select(WHATSAPP_GROUP_SPACE_SELECT).single();
+    data = updated.data; error = updated.error;
+  } else {
+    const saved = await admin.from("community_spaces").upsert({
+      organization_id: channel.organization_id, channel_id: channel.id, platform_space_id: groupId,
+      space_type: "whatsapp_group", display_name: subject, status, tracking_enabled: true,
+      settings, last_event_at: new Date().toISOString()
+    }, { onConflict: "channel_id,platform_space_id" }).select(WHATSAPP_GROUP_SPACE_SELECT).single();
+    data = saved.data; error = saved.error;
+  }
+  if (error || !data) {
+    console.error("WhatsApp group registration failed:", error?.message ?? "unknown");
+    return previous;
+  }
+  await admin.from("community_channel_policies").upsert({
+    organization_id: channel.organization_id, community_id: data.id,
+    enabled: true, track_members: true, welcome_new_members: false,
+    publish_posts: false, reply_comments: false, detect_spam: true,
+    delete_spam: false, restrict_members: false, create_campaigns: false,
+    award_points: false,
+    approval_required_actions: ["publish_post", "reply_comment", "delete_spam", "restrict_member", "create_campaign", "award_reward"]
+  }, { onConflict: "community_id", ignoreDuplicates: true });
+  return data as WhatsAppGroupSpace;
+}
+
+async function recordWhatsAppGroupMember(channel: Channel, community: WhatsAppGroupSpace, participant: any, membershipStatus: "member" | "left" | "observed", eventId: string, activity = false): Promise<void> {
+  const externalId = safeString(participant?.wa_id ?? participant?.user_id ?? participant?.recipient_user_id ?? participant?.recipientUserId ?? participant?.input ?? participant?.id, 200);
+  if (!externalId) return;
+  const profile = participant?.customer_profile ?? participant?.customerProfile ?? participant?.profile ?? {};
+  const displayName = safeString(profile?.name ?? participant?.name, 160) || null;
+  const username = safeString(profile?.username ?? participant?.username, 100) || null;
+  const { data: prior } = await admin.from("community_members").select("id,activity_count,first_seen_at").eq("community_id", community.id).eq("external_member_id", externalId).maybeSingle();
+  const now = new Date().toISOString();
+  const { data: member, error } = await admin.from("community_members").upsert({
+    organization_id: channel.organization_id, community_id: community.id,
+    external_member_id: externalId, display_name: displayName, username,
+    membership_status: membershipStatus, first_seen_at: prior?.first_seen_at ?? now, last_seen_at: now,
+    ...(activity ? { last_activity_at: now } : {}),
+    activity_count: Number(prior?.activity_count ?? 0) + (activity ? 1 : 0),
+    metadata: { source: "meta_whatsapp_groups" }, updated_at: now
+  }, { onConflict: "community_id,external_member_id" }).select("id").single();
+  if (error || !member || !eventId) return;
+  const eventType = activity ? "message_observed" : membershipStatus === "member" ? "member_joined" : membershipStatus === "left" ? "member_left" : "other";
+  await admin.from("community_member_events").upsert({
+    organization_id: channel.organization_id, community_id: community.id, member_id: member.id,
+    platform_event_id: eventId.slice(0, 240), event_type: eventType,
+    source: "platform_webhook", metadata: { provider: "whatsapp", external_member_id: externalId }
+  }, { onConflict: "community_id,platform_event_id", ignoreDuplicates: true });
+}
+
+async function handleWhatsAppGroupMetadata(channel: Channel, field: string, value: any): Promise<void> {
+  const groups = Array.isArray(value.groups) ? value.groups : [];
+  for (const group of groups) {
+    const groupId = safeString(group.group_id ?? group.groupId, 240);
+    const requestId = safeString(group.request_id ?? group.requestId, 240);
+    const eventType = safeString(group.type, 80);
+    if (!groupId) continue;
+    const community = await ensureWhatsAppGroup(channel, groupId, {
+      ...group, deleted: eventType === "group_delete",
+      status: group.status ?? (eventType === "group_delete" ? "deleted" : undefined)
+    }, requestId);
+    if (!community) continue;
+    const eventId = safeString(group.dedupe_key ?? group.event_id ?? group.timestamp, 180) || [field, eventType, requestId, groupId].join(":");
+    const eventKind = field === "group_participants_update" ? (eventType.includes("add") ? "member_joined" : eventType.includes("remove") ? "member_left" : "other") : "other";
+    await admin.from("community_member_events").upsert({
+      organization_id: channel.organization_id, community_id: community.id,
+      platform_event_id: ("wa-group:" + eventId).slice(0, 240), event_type: eventKind,
+      source: "platform_webhook",
+      occurred_at: group.timestamp ? new Date(Number(group.timestamp) * 1000).toISOString() : new Date().toISOString(),
+      metadata: { provider: "whatsapp", field, event_type: eventType, request_id: requestId || null }
+    }, { onConflict: "community_id,platform_event_id", ignoreDuplicates: true });
+    if (field !== "group_participants_update") continue;
+    const added = Array.isArray(group.added_participants) ? group.added_participants : Array.isArray(group.addedParticipants) ? group.addedParticipants : [];
+    const removed = Array.isArray(group.removed_participants) ? group.removed_participants : Array.isArray(group.removedParticipants) ? group.removedParticipants : [];
+    const eventStatus = safeString(group.status, 40);
+    const adding = eventType.includes("add") || eventStatus === "added";
+    const one = group.wa_id || group.waId || group.input || group.recipient_user_id || group.recipientUserId ? [group] : [];
+    for (const participant of [...added, ...one]) {
+      const key = safeString(participant.wa_id ?? participant.waId ?? participant.input ?? participant.recipient_user_id ?? participant.recipientUserId, 180);
+      await recordWhatsAppGroupMember(channel, community, participant, adding ? "member" : "observed", "wa-group-member:" + eventId + ":" + key);
+    }
+    for (const participant of removed) {
+      const key = safeString(participant.wa_id ?? participant.waId ?? participant.input ?? participant.recipient_user_id ?? participant.recipientUserId, 180);
+      await recordWhatsAppGroupMember(channel, community, participant, "left", "wa-group-member:" + eventId + ":" + key);
+    }
+  }
+}
+
+async function handleWhatsAppGroups(req: Request): Promise<Response> {
+  const user = await authenticate(req);
+  if (!user) return json({ error: "Sign in to manage WhatsApp groups." }, 401);
+  let body: any;
+  try { body = await req.json(); } catch { return json({ error: "Invalid JSON body." }, 400); }
+  const action = safeString(body.action, 40).toLowerCase();
+  const channelId = safeString(body.channelId, 64);
+  const origin = req.headers.get("origin") || "*";
+  if (!/^[0-9a-f-]{36}$/i.test(channelId)) return json({ error: "A valid WhatsApp channel is required." }, 400, origin);
+  const channel = await getChannel(channelId);
+  if (!channel || channel.channel_type !== "whatsapp") return json({ error: "WhatsApp channel not found." }, 404, origin);
+  const { data: membership } = await admin.from("organization_members").select("role,status")
+    .eq("organization_id", channel.organization_id).eq("user_id", user.id).maybeSingle();
+  if (!membership || membership.status !== "active" || !["owner", "admin"].includes(membership.role)) {
+    return json({ error: "Only an active business owner or admin can manage WhatsApp groups." }, 403, origin);
+  }
+  const { data: subscription } = await admin.from("subscriptions").select("plan_code,status,current_period_end")
+    .eq("organization_id", channel.organization_id).maybeSingle();
+  if (!subscription || !["active", "trial"].includes(subscription.status)
+      || (subscription.current_period_end && new Date(subscription.current_period_end).getTime() < Date.now())) {
+    return json({ error: "An active subscription or trial is required." }, 402, origin);
+  }
+  const { data: plan } = await admin.from("plan_usage_allowances").select("allow_whatsapp").eq("plan_code", subscription.plan_code).maybeSingle();
+  if (!plan?.allow_whatsapp) return json({ error: "WhatsApp integration is not included in this plan. Upgrade to Growth or Business.", code: "whatsapp_plan_required" }, 403, origin);
+  if (channel.status !== "connected") return json({ error: "Complete WhatsApp Cloud API webhook verification before enabling groups." }, 409, origin);
+  const credentials = await getCredentials(channel.id);
+  const phoneNumberId = safeString(credentials?.phone_number_id, 100);
+  const accessToken = safeString(credentials?.access_token, 4000);
+  if (!credentials || !phoneNumberId || !accessToken) return json({ error: "WhatsApp credentials are missing from encrypted storage. Reconnect this channel." }, 409, origin);
+  const settings = channel.settings && typeof channel.settings === "object" ? channel.settings : {};
+
+  if (action === "enable") {
+    if (body.confirmedOBA !== true || body.confirmedCloudApi !== true) return json({ error: "Confirm that this business is an Official Business Account using the WhatsApp Cloud API number before enabling Groups API." }, 400, origin);
+    const requiredWebhookFields = ["messages", ...WHATSAPP_GROUP_WEBHOOK_FIELDS];
+    const { error } = await admin.from("channels").update({
+      settings: { ...settings, whatsapp_groups_enabled: true, whatsapp_groups_eligibility_confirmed_by: user.id,
+        whatsapp_groups_eligibility_confirmed_at: new Date().toISOString(), whatsapp_groups_webhook_fields: requiredWebhookFields,
+        whatsapp_groups_webhooks_configured: false },
+      updated_at: new Date().toISOString()
+    }).eq("id", channel.id).eq("organization_id", channel.organization_id);
+    if (error) return json({ error: "WhatsApp Groups API could not be enabled for this channel." }, 500, origin);
+    return json({ ok: true, enabled: true, message: "Eligibility acknowledgement saved. Subscribe the listed fields in Meta for Developers; Meta still enforces OBA and API eligibility.", requiredWebhookFields }, 200, origin);
+  }
+  if (settings.whatsapp_groups_enabled !== true) return json({ error: "Enable WhatsApp Groups API and confirm OBA/Cloud API eligibility first." }, 403, origin);
+
+  try {
+    if (action === "list") {
+      const response = await graphApi("https://graph.facebook.com/" + GRAPH_VERSION + "/" + phoneNumberId + "/groups?limit=100", accessToken);
+      const rows = Array.isArray(response.data) ? response.data : [];
+      let synced = 0;
+      for (const group of rows) {
+        const groupId = safeString(group.id ?? group.group_id, 240);
+        if (!groupId) continue;
+        await ensureWhatsAppGroup(channel, groupId, { subject: group.subject ?? group.name ?? "WhatsApp group", description: group.description ?? "", status: group.status ?? "active", join_approval_mode: group.join_approval_mode });
+        synced++;
+      }
+      return json({ ok: true, synced, groups: rows.map((group: any) => ({ id: safeString(group.id ?? group.group_id, 240), subject: safeString(group.subject ?? group.name, 160), status: safeString(group.status, 40) || "active" })) }, 200, origin);
+    }
+    if (action === "create") {
+      const subject = safeString(body.subject, 128), description = safeString(body.description, 2048);
+      const joinApprovalMode = body.joinApprovalMode === "approval_required" ? "approval_required" : "auto_approve";
+      if (!subject) return json({ error: "Enter a group name (maximum 128 characters)." }, 400, origin);
+      const response = await graphApi("https://graph.facebook.com/" + GRAPH_VERSION + "/" + phoneNumberId + "/groups", accessToken, "POST", {
+        messaging_product: "whatsapp", subject, description, join_approval_mode: joinApprovalMode
+      });
+      const requestId = safeString(response.request_id ?? response.requestId, 240);
+      if (!requestId) return json({ error: "Meta did not return a group request ID. Check the Meta group lifecycle webhook." }, 502, origin);
+      const { error } = await admin.from("community_spaces").insert({
+        organization_id: channel.organization_id, channel_id: channel.id, platform_space_id: null,
+        space_type: "whatsapp_group", display_name: subject, status: "pending_setup", tracking_enabled: true,
+        settings: { provider: "meta_whatsapp_groups", meta_request_id: requestId, description, join_approval_mode: joinApprovalMode, created_by: user.id, created_at: new Date().toISOString() }
+      });
+      if (error) return json({ error: "Meta accepted the creation request, but AgentFlow could not save its pending group record. Refresh the group list and check the webhook." }, 500, origin);
+      return json({ ok: true, requestId, status: "pending_setup", message: "Meta accepted the group creation request. The group ID and invite link arrive through group_lifecycle_update." }, 200, origin);
+    }
+
+    const groupId = safeString(body.groupId, 240);
+    if (!groupId) return json({ error: "A valid WhatsApp group ID is required." }, 400, origin);
+    const { data: community } = await admin.from("community_spaces").select(WHATSAPP_GROUP_SPACE_SELECT + ",space_type")
+      .eq("organization_id", channel.organization_id).eq("channel_id", channel.id)
+      .eq("space_type", "whatsapp_group").eq("platform_space_id", groupId).maybeSingle();
+    if (!community) return json({ error: "The group is not registered to this WhatsApp channel. Refresh the group list first." }, 404, origin);
+
+    if (action === "invite_link" || action === "reset_invite_link") {
+      const method = action === "reset_invite_link" ? "POST" : "GET";
+      const result = await graphApi("https://graph.facebook.com/" + GRAPH_VERSION + "/" + groupId + "/invite_link", accessToken, method);
+      const inviteLink = safeString(result.invite_link ?? result.inviteLink, 1000);
+      if (!inviteLink.startsWith("https://chat.whatsapp.com/")) return json({ error: "Meta did not return a valid group invite link. Wait for the lifecycle webhook and retry." }, 502, origin);
+      const oldSettings = community.settings && typeof community.settings === "object" ? community.settings : {};
+      await admin.from("community_spaces").update({ settings: { ...oldSettings, invite_link: inviteLink, invite_link_updated_at: new Date().toISOString() }, updated_at: new Date().toISOString() }).eq("id", community.id);
+      return json({ ok: true, inviteLink, reset: action === "reset_invite_link" }, 200, origin);
+    }
+
+    if (action === "send_message") {
+      const message = safeString(body.message, 4000), idempotencyKey = safeString(body.idempotencyKey, 200) || crypto.randomUUID();
+      if (!message) return json({ error: "Enter a message to send to this group." }, 400, origin);
+      const { data: policy } = await admin.from("community_channel_policies").select("enabled,publish_posts")
+        .eq("organization_id", channel.organization_id).eq("community_id", community.id).maybeSingle();
+      if (!policy?.enabled || policy.publish_posts !== true) return json({ error: "Enable this group's posting permission in Community Operations before sending." }, 403, origin);
+      if (community.status !== "active") return json({ error: "This group is not active yet. Wait for Meta's group lifecycle update." }, 409, origin);
+      const { count: participantCount } = await admin.from("community_members").select("id", { count: "exact", head: true })
+        .eq("organization_id", channel.organization_id).eq("community_id", community.id).in("membership_status", ["member", "administrator"]);
+      if (!participantCount) return json({ error: "Wait until at least one participant has joined before sending the first message." }, 409, origin);
+      const { data: priorJob } = await admin.from("community_action_jobs").select("id,status,platform_result")
+        .eq("organization_id", channel.organization_id).eq("idempotency_key", idempotencyKey).maybeSingle();
+      if (priorJob) return json({ ok: priorJob.status === "succeeded", duplicate: true, jobId: priorJob.id, status: priorJob.status, result: priorJob.platform_result }, 200, origin);
+      const { data: job, error: jobError } = await admin.from("community_action_jobs").insert({
+        organization_id: channel.organization_id, community_id: community.id, requested_by: user.id,
+        action_type: "publish_post", payload: { message, provider: "whatsapp", group_id: groupId },
+        status: "processing", approval_required: true, approved_by: user.id,
+        approved_at: new Date().toISOString(), idempotency_key: idempotencyKey
+      }).select("id").single();
+      if (jobError || !job) return json({ error: "The message action could not be recorded before delivery." }, 500, origin);
+      try {
+        const result = await graphApi("https://graph.facebook.com/" + GRAPH_VERSION + "/" + phoneNumberId + "/messages", accessToken, "POST", {
+          messaging_product: "whatsapp", recipient_type: "group", to: groupId, type: "text",
+          text: { preview_url: false, body: message }
+        });
+        const providerMessageId = safeString(result.messages?.[0]?.id, 240);
+        await admin.from("community_action_jobs").update({ status: "succeeded", executed_at: new Date().toISOString(), platform_result: { provider: "whatsapp", provider_message_id: providerMessageId } }).eq("id", job.id);
+        return json({ ok: true, jobId: job.id, providerMessageId, status: "sent" }, 200, origin);
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : "WhatsApp group message delivery failed.";
+        await admin.from("community_action_jobs").update({ status: "failed", error_message: detail.slice(0, 500), executed_at: new Date().toISOString() }).eq("id", job.id);
+        return json({ error: "WhatsApp did not send the group message: " + detail.slice(0, 240), jobId: job.id }, 502, origin);
+      }
+    }
+    return json({ error: "Unsupported WhatsApp Groups API action." }, 400, origin);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : "WhatsApp Groups API request failed.";
+    return json({ error: detail.slice(0, 400) }, 502, origin);
+  }
+}
+
 async function handleWhatsApp(req: Request, url: URL): Promise<Response> {
   const channelId = safeString(url.searchParams.get("channel_id"), 64);
   if (!/^[0-9a-f-]{36}$/i.test(channelId)) return text("Missing channel_id", 400);
@@ -2108,12 +2369,67 @@ async function handleWhatsApp(req: Request, url: URL): Promise<Response> {
         await admin.from("messages").update({ delivery_status: newStatus })
           .eq("direction", "outbound").contains("metadata", { source_channel_id: channelId, provider_message_id: String(status.id) });
       }
+      if ((WHATSAPP_GROUP_WEBHOOK_FIELDS as readonly string[]).includes(String(change.field ?? ""))) {
+        await handleWhatsAppGroupMetadata(channel, String(change.field), value);
+      }
       for (const msg of Array.isArray(value.messages) ? value.messages : []) {
         if (String(value.metadata?.phone_number_id ?? "") !== String(credentials.phone_number_id)) continue;
         const textBody = msg.text?.body ?? msg.button?.text ?? msg.interactive?.button_reply?.title ?? msg.interactive?.list_reply?.title ?? "";
         const safeBody = String(textBody || (msg.type ? "Customer sent a " + msg.type + " message. Please ask them to send text." : "")).slice(0, 4000);
         if (!msg.id || !msg.from || !safeBody) continue;
         const profile = value.contacts?.find((c: any) => String(c.wa_id) === String(msg.from));
+        const groupId = safeString(msg.group_id ?? msg.groupId, 240);
+        if (groupId) {
+          const community = await ensureWhatsAppGroup(channel, groupId, { subject: safeString(msg.group_subject, 160) || "WhatsApp group" });
+          if (!community) continue;
+          const { data: policy } = await admin.from("community_channel_policies").select("enabled,track_members,reply_comments")
+            .eq("organization_id", channel.organization_id).eq("community_id", community.id).maybeSingle();
+          if (policy?.enabled && policy.track_members) {
+            await recordWhatsAppGroupMember(channel, community, {
+              wa_id: String(msg.from), customer_profile: profile?.profile,
+              recipient_user_id: msg.from_user_id ?? msg.recipient_user_id
+            }, "member", "wa-group-message:" + String(msg.id), true);
+          }
+          if (!policy?.enabled || policy.reply_comments !== true) continue;
+          const { data: agent } = await admin.from("agents").select("name,settings").eq("id", channel.agent_id).eq("organization_id", channel.organization_id).maybeSingle();
+          const agentSettings = agent?.settings && typeof agent.settings === "object" ? agent.settings as Record<string, unknown> : {};
+          const identity = agentSettings.customer_identity && typeof agentSettings.customer_identity === "object" ? agentSettings.customer_identity as Record<string, unknown> : {};
+          const publicName = safeString(identity.public_name ?? agentSettings.public_name ?? agent?.name ?? "", 100);
+          const escapedName = publicName.replace(/[.*+?^|()[\]\\]/g, "\\      for (const msg of Array.isArray(value.messages) ? value.messages : []) {
+        if (String(value.metadata?.phone_number_id ?? "") !== String(credentials.phone_number_id)) continue;
+        const textBody = msg.text?.body ?? msg.button?.text ?? msg.interactive?.button_reply?.title ?? msg.interactive?.list_reply?.title ?? "";
+        const safeBody = String(textBody || (msg.type ? "Customer sent a " + msg.type + " message. Please ask them to send text." : "")).slice(0, 4000);
+        if (!msg.id || !msg.from || !safeBody) continue;
+        const profile = value.contacts?.find((c: any) => String(c.wa_id) === String(msg.from));
+        await handleIncoming({
+          channel, provider: "whatsapp", eventId: String(msg.id),
+          externalCustomerId: "whatsapp:" + String(msg.from),
+          externalConversationId: "whatsapp:" + String(msg.from),
+          customerName: safeString(profile?.profile?.name, 160),
+          phone: String(msg.from), message: safeBody, target: String(msg.from)
+        });
+      }").replaceAll("$", "\\$");
+          const explicitMention = escapedName.length >= 3 && new RegExp("(?:^|\\s)@?" + escapedName + "(?:\\b|$)", "i").test(safeBody);
+          const contextId = safeString(msg.context?.id, 240);
+          let isReplyToAgent = false;
+          if (contextId) {
+            const { data: priorAgentMessage } = await admin.from("messages").select("id")
+              .eq("organization_id", channel.organization_id).eq("direction", "outbound")
+              .contains("metadata", { source_channel_id: channel.id, provider_message_id: contextId })
+              .limit(1).maybeSingle();
+            isReplyToAgent = Boolean(priorAgentMessage);
+          }
+          if (!explicitMention && !isReplyToAgent) continue;
+          await handleIncoming({
+            channel, provider: "whatsapp", eventId: String(msg.id),
+            externalCustomerId: "whatsapp:" + String(msg.from),
+            externalConversationId: "whatsapp-group:" + groupId,
+            customerName: safeString(profile?.profile?.name, 160),
+            phone: String(msg.from), message: safeBody, target: groupId,
+            whatsappRecipientType: "group"
+          });
+          continue;
+        }
         await handleIncoming({
           channel, provider: "whatsapp", eventId: String(msg.id),
           externalCustomerId: "whatsapp:" + String(msg.from),
@@ -2570,6 +2886,7 @@ async function main(req: Request): Promise<Response> {
   if (route === "x-sync" && req.method === "POST") return await xSync(req);
   if (route === "telegram" && req.method === "POST") return await handleTelegram(req, url);
   if (route === "whatsapp" && (req.method === "GET" || req.method === "POST")) return await handleWhatsApp(req, url);
+  if (route === "whatsapp-groups" && req.method === "POST") return await handleWhatsAppGroups(req);
   if (route === "website" && (req.method === "GET" || req.method === "POST")) return await websiteRoute(req, url);
   if (route === "widget.js" && req.method === "GET") {
     const key = safeString(url.searchParams.get("key"), 100);
