@@ -5,7 +5,7 @@ import "./developer-studio.css";
 
 type Project = {
   id: string; organization_id: string; name: string; repository_url: string; default_branch: string;
-  brief: string; instructions: string; status: string; budget_limit_usd: number;
+  brief: string; instructions: string; status: string; budget_limit_usd: number; auto_accept_safe_results?: boolean;
   goke_spend_usd: number; reported_external_spend_usd: number; enabled_skills?: string[]; created_at: string;
 };
 type Task = {
@@ -261,6 +261,14 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
     else { setNewTaskTitle(""); setNewTaskDescription(""); setNotice("Task added to the ready queue."); await load(true); }
   }
 
+  async function setAutoAcceptSafeResults(enabled: boolean) {
+    if (!selectedProject || !isAdmin) return;
+    const { error } = await supabase.from("developer_projects").update({ auto_accept_safe_results: enabled, updated_at: new Date().toISOString() })
+      .eq("id", selectedProject.id).eq("organization_id", organizationId);
+    if (error) setNotice(error.message);
+    else { setNotice(enabled ? "Low-risk task auto-accept enabled. Completion evidence remains coding-agent reported." : "Automatic task acceptance disabled. Task results will wait for human review."); await load(true); }
+  }
+
   async function saveBudget(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!selectedProject || !isAdmin) return;
@@ -279,9 +287,17 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
     if (item.approval_type === "plan_change" && item.payload?.plan_submission === true) {
       const taskIds = Array.isArray(item.payload.task_ids) ? item.payload.task_ids.filter((value: unknown) => typeof value === "string") : [];
       if (taskIds.length) {
-        const nextTaskStatus = decision === "approved" ? "ready" : decision === "rejected" ? "rejected" : "blocked";
+        const nextTaskStatus = decision === "approved" ? "backlog" : decision === "rejected" ? "rejected" : "blocked";
         await supabase.from("developer_tasks").update({ status: nextTaskStatus, updated_at: new Date().toISOString() })
           .in("id", taskIds).eq("project_id", selectedProject.id).eq("organization_id", organizationId);
+        if (decision === "approved") {
+          const { data: plannedTasks } = await supabase.from("developer_tasks").select("id,dependency_task_ids")
+            .in("id", taskIds).eq("project_id", selectedProject.id).eq("organization_id", organizationId);
+          const readyIds = (plannedTasks ?? [])
+            .filter((task: any) => !Array.isArray(task.dependency_task_ids) || task.dependency_task_ids.length === 0)
+            .map((task: any) => task.id);
+          if (readyIds.length) await supabase.from("developer_tasks").update({ status: "ready", updated_at: new Date().toISOString() }).in("id", readyIds);
+        }
       }
       await supabase.from("developer_projects").update({ status: decision === "approved" ? "ready" : "blocked", updated_at: new Date().toISOString() }).eq("id", selectedProject.id);
     } else {
@@ -413,6 +429,9 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
         <section className="panel developer-project-summary">
           <div className="developer-summary-top"><div><div className="eyebrow">SELECTED PROJECT</div><h2>{selectedProject.name}</h2><a href={selectedProject.repository_url} target="_blank" rel="noreferrer">{selectedProject.repository_url}</a></div><span className={"developer-status " + selectedProject.status}>{statusLabel(selectedProject.status)}</span></div>
           <p>{selectedProject.brief}</p>
+          <div className="developer-auto-accept">
+            <label><input type="checkbox" checked={selectedProject.auto_accept_safe_results !== false} disabled={!isAdmin} onChange={(event) => void setAutoAcceptSafeResults(event.target.checked)} /><span><strong>Auto-accept low-risk task reports</strong><small>Goke accepts tasks when the coding agent reports passing tests and supplies commit, pull-request and changed-file evidence. This does not independently verify CI or inspect the repository diff. Turn this off to review every completion manually.</small></span></label>
+          </div>
           <div className="developer-progress"><div><span>Delivery progress</span><strong>{progress}%</strong></div><div className="developer-progress-track"><i style={{ width: progress + "%" }} /></div></div>
           <div className="developer-metrics">
             <div><span>Tasks accepted</span><strong>{completedTasks}/{tasks.length}</strong></div>
@@ -468,6 +487,6 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
         </section>
       </div>}
     </div>)}
-    {workspaceTab === "board" && <div className="developer-policy"><ShieldCheck size={15} /><span>Goke may accept a low-risk task result when the coding agent reports passing tests and provides commit + pull-request evidence. Risky files, failed tests, missing evidence and plan changes pause for human review. Task acceptance never merges code or deploys to production.</span></div>}
+    {workspaceTab === "board" && <div className="developer-policy"><ShieldCheck size={15} /><span>Goke may auto-accept a low-risk task report based on the coding agent's test attestation, valid project pull-request metadata and changed-file evidence; CI and repository contents are not independently verified in this version. Risky files, failed tests, missing evidence and plan changes pause for human review. Task acceptance never merges code or deploys to production.</span></div>}
   </div>;
 }
