@@ -17,7 +17,6 @@ create table if not exists public.community_spaces (
   last_event_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  unique (channel_id),
   unique (channel_id, platform_space_id),
   unique (id, organization_id)
 );
