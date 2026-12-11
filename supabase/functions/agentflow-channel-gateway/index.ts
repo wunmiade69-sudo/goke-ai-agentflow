@@ -1192,6 +1192,197 @@ async function handleIncoming(input: {
   return { ok: delivery.status === "sent", error: delivery.status === "failed" ? "Reply was generated but delivery failed." : undefined };
 }
 
+
+type TelegramCommunity = {
+  id: string; organization_id: string; channel_id: string; platform_space_id: string | null;
+  space_type: string; display_name: string; status: string; settings?: Record<string, unknown>;
+};
+type TelegramMember = { id: string; activity_count: number; membership_status: string };
+
+function telegramCommand(textValue: string): { name: string; args: string } | null {
+  const match = textValue.trim().match(/^\/([a-z0-9_]+)(?:@[a-z0-9_]+)?(?:\s+([\s\S]*))?$/i);
+  return match ? { name: match[1].toLowerCase(), args: (match[2] ?? "").trim() } : null;
+}
+function telegramMembershipStatus(value: unknown): string {
+  const status = safeString(value, 40).toLowerCase();
+  if (status === "creator" || status === "administrator") return "administrator";
+  if (status === "member") return "member";
+  if (status === "restricted") return "restricted";
+  if (status === "kicked") return "banned";
+  if (status === "left") return "left";
+  return "unknown";
+}
+function telegramSpaceType(value: unknown): string {
+  const type = safeString(value, 30);
+  return type === "group" || type === "supergroup" || type === "channel" ? type : "group";
+}
+function telegramDisplayName(chat: any): string {
+  return safeString(chat?.title ?? [chat?.first_name, chat?.last_name].filter(Boolean).join(" ") ?? chat?.username, 160) || "Telegram community";
+}
+async function findTelegramCommunity(channelId: string, chatId: string): Promise<TelegramCommunity | null> {
+  const { data, error } = await admin.from("community_spaces").select("id,organization_id,channel_id,platform_space_id,space_type,display_name,status,settings")
+    .eq("channel_id", channelId).eq("platform_space_id", chatId).maybeSingle();
+  return error || !data ? null : data as TelegramCommunity;
+}
+async function ensureTelegramCommunity(channel: Channel, chat: any, botStatus = ""): Promise<TelegramCommunity | null> {
+  if (!chat?.id || safeString(chat.type, 30) === "private") return null;
+  const platformSpaceId = String(chat.id);
+  const previous = await findTelegramCommunity(channel.id, platformSpaceId);
+  const adminStatus = botStatus === "administrator" || botStatus === "creator";
+  const disconnected = botStatus === "left" || botStatus === "kicked";
+  const previousSettings = previous?.settings && typeof previous.settings === "object" ? previous.settings : {};
+  const payload = {
+    organization_id: channel.organization_id,
+    channel_id: channel.id,
+    platform_space_id: platformSpaceId,
+    space_type: telegramSpaceType(chat.type),
+    display_name: telegramDisplayName(chat),
+    status: disconnected ? "disconnected" : adminStatus ? "active" : previous?.status ?? "pending_setup",
+    settings: { ...previousSettings, ...(botStatus ? { bot_admin: adminStatus, bot_status: botStatus } : {}) },
+    connected_at: adminStatus ? (previous?.connected_at ?? new Date().toISOString()) : previous?.connected_at ?? null,
+    last_event_at: new Date().toISOString()
+  };
+  const { data, error } = await admin.from("community_spaces")
+    .upsert(payload, { onConflict: "channel_id,platform_space_id" })
+    .select("id,organization_id,channel_id,platform_space_id,space_type,display_name,status,settings").single();
+  if (error || !data) {
+    console.error("Telegram community registration failed:", error?.message ?? "unknown");
+    return previous;
+  }
+  const { error: policyError } = await admin.from("community_channel_policies").upsert({
+    organization_id: channel.organization_id, community_id: data.id,
+    enabled: true, track_members: true, welcome_new_members: false,
+    publish_posts: true, reply_comments: true, detect_spam: true,
+    delete_spam: false, restrict_members: false, create_campaigns: true,
+    award_points: true,
+    approval_required_actions: ["publish_post", "reply_comment", "delete_spam", "restrict_member", "ban_member", "create_campaign", "award_reward"]
+  }, { onConflict: "community_id", ignoreDuplicates: true });
+  if (policyError) console.error("Telegram community policy setup failed:", policyError.message);
+  return data as TelegramCommunity;
+}
+async function getTelegramCommunityPolicy(communityId: string): Promise<any | null> {
+  const { data, error } = await admin.from("community_channel_policies").select("*").eq("community_id", communityId).maybeSingle();
+  return error || !data ? null : data;
+}
+async function recordTelegramMember(
+  channel: Channel, community: TelegramCommunity, user: any, status = "observed", activity = false
+): Promise<TelegramMember | null> {
+  if (!user?.id) return null;
+  const externalId = String(user.id);
+  const fullName = [user.first_name, user.last_name].filter(Boolean).join(" ");
+  const username = safeString(user.username, 100) || null;
+  const { data: prior } = await admin.from("community_members").select("id,activity_count,membership_status")
+    .eq("community_id", community.id).eq("external_member_id", externalId).maybeSingle();
+  const now = new Date().toISOString();
+  if (prior) {
+    const nextStatus = status === "observed" ? prior.membership_status : status;
+    const { data, error } = await admin.from("community_members").update({
+      username, display_name: safeString(fullName || username || externalId, 160),
+      membership_status: nextStatus, last_seen_at: now,
+      ...(activity ? { last_activity_at: now } : {}),
+      activity_count: Number(prior.activity_count ?? 0) + (activity ? 1 : 0)
+    }).eq("id", prior.id).select("id,activity_count,membership_status").single();
+    if (error || !data) return prior as TelegramMember;
+    return data as TelegramMember;
+  }
+  const { data, error } = await admin.from("community_members").insert({
+    organization_id: channel.organization_id, community_id: community.id,
+    external_member_id: externalId, username, display_name: safeString(fullName || username || externalId, 160),
+    membership_status: status, first_seen_at: now, last_seen_at: now,
+    last_activity_at: activity ? now : null, activity_count: activity ? 1 : 0,
+    metadata: { telegram_user_id: externalId }
+  }).select("id,activity_count,membership_status").single();
+  if (error || !data) {
+    const { data: recovered } = await admin.from("community_members").select("id,activity_count,membership_status")
+      .eq("community_id", community.id).eq("external_member_id", externalId).maybeSingle();
+    return recovered as TelegramMember | null;
+  }
+  return data as TelegramMember;
+}
+async function recordTelegramCommunityEvent(
+  channel: Channel, community: TelegramCommunity, eventId: string, eventType: string, memberId: string | null, metadata: Record<string, unknown> = {}
+): Promise<void> {
+  const { error } = await admin.from("community_member_events").upsert({
+    organization_id: channel.organization_id, community_id: community.id,
+    member_id: memberId, platform_event_id: eventId, event_type: eventType,
+    occurred_at: new Date().toISOString(), source: "telegram_webhook", metadata
+  }, { onConflict: "community_id,platform_event_id", ignoreDuplicates: true });
+  if (error) console.error("Telegram community event could not be saved:", error.message);
+  await admin.from("community_spaces").update({ last_event_at: new Date().toISOString() }).eq("id", community.id);
+}
+async function sendTelegramCommunityMessage(token: string, chatId: string | number, textValue: string, replyMarkup?: Record<string, unknown>): Promise<any> {
+  return await telegramApi(token, "sendMessage", {
+    chat_id: chatId, text: textValue.slice(0, 3900), disable_web_page_preview: true,
+    ...(replyMarkup ? { reply_markup: replyMarkup } : {})
+  });
+}
+async function answerTelegramCallback(token: string, callbackId: string, message: string): Promise<void> {
+  try {
+    await telegramApi(token, "answerCallbackQuery", { callback_query_id: callbackId, text: message.slice(0, 180), show_alert: false });
+  } catch (error) {
+    console.error("Telegram callback could not be answered:", error instanceof Error ? error.message : "unknown");
+  }
+}
+async function flagTelegramSpam(
+  channel: Channel, community: TelegramCommunity, memberId: string, chatId: string, message: any, eventId: string
+): Promise<void> {
+  const textValue = safeString(message.text ?? message.caption, 4000);
+  if (!textValue) return;
+  const normalized = textValue.toLowerCase().replace(/\s+/g, " ").trim();
+  const contentHash = await sha256(normalized);
+  const links = textValue.match(/https?:\/\/\S+/gi) ?? [];
+  const { data: recent } = await admin.from("community_member_events").select("metadata")
+    .eq("community_id", community.id).eq("event_type", "message_observed")
+    .order("occurred_at", { ascending: false }).limit(30);
+  const duplicates = (recent ?? []).filter((item: any) => item.metadata?.content_hash === contentHash).length;
+  let detectionType = "";
+  let confidence = 0;
+  if (duplicates >= 2) { detectionType = "flooding"; confidence = 0.88; }
+  else if (links.length >= 4) { detectionType = "suspicious_link"; confidence = 0.72; }
+  if (!detectionType) return;
+  const platformEventId = String(eventId) + ":spam";
+  const { data: existing } = await admin.from("community_moderation_cases").select("id")
+    .eq("community_id", community.id).eq("platform_event_id", platformEventId).maybeSingle();
+  if (existing) return;
+  await admin.from("community_moderation_cases").insert({
+    organization_id: channel.organization_id, community_id: community.id, member_id: memberId,
+    platform_event_id: platformEventId, content_excerpt: textValue.slice(0, 400),
+    detection_type: detectionType, confidence, status: "needs_review",
+    recommended_action: "delete_message",
+    action_result: { chat_id: chatId, message_id: Number(message.message_id), rule: duplicates >= 2 ? "repeated_content" : "multiple_links" }
+  });
+}
+async function trackTelegramGroupMessage(
+  channel: Channel, community: TelegramCommunity, message: any, updateId: string
+): Promise<{ member: TelegramMember | null }> {
+  const user = message.from;
+  const policy = await getTelegramCommunityPolicy(community.id);
+  if (policy?.track_members === false) return { member: null };
+  const member = await recordTelegramMember(channel, community, user, "observed", true);
+  if (!member) return { member: null };
+  const textValue = safeString(message.text ?? message.caption, 4000);
+  const contentHash = textValue ? await sha256(textValue.toLowerCase().replace(/\s+/g, " ").trim()) : "";
+  await recordTelegramCommunityEvent(
+    channel, community, updateId + ":message", message.is_automatic_forward ? "comment_observed" : "message_observed",
+    member.id,
+    {
+      message_id: Number(message.message_id), message_thread_id: message.message_thread_id ?? null,
+      content_hash: contentHash || null, text_length: textValue.length,
+      reply_to_channel_post: message.reply_to_message?.is_automatic_forward === true
+    }
+  );
+  if (policy?.detect_spam !== false && textValue) {
+    await flagTelegramSpam(channel, community, member.id, String(message.chat.id), message, updateId);
+  }
+  return { member };
+}
+async function telegramCommunityForPrivateCommand(channel: Channel): Promise<TelegramCommunity | null> {
+  const { data, error } = await admin.from("community_spaces").select("id,organization_id,channel_id,platform_space_id,space_type,display_name,status")
+    .eq("channel_id", channel.id).neq("status", "disconnected").order("created_at", { ascending: false }).limit(2);
+  if (error || !data?.length) return null;
+  return data.length === 1 ? data[0] as TelegramCommunity : null;
+}
+
 async function handleTelegram(req: Request, url: URL): Promise<Response> {
   const channelId = safeString(url.searchParams.get("channel_id"), 64);
   if (!/^[0-9a-f-]{36}$/i.test(channelId)) return json({ ok: true });
