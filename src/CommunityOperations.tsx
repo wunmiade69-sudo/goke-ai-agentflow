@@ -70,7 +70,10 @@ export default function CommunityOperations({organizationId,role,currentUserId}:
   setSaving(false);
  }
  async function createCampaign(event:FormEvent<HTMLFormElement>){
-  event.preventDefault();const points=Number(draft.points);if(!draft.communityId||draft.title.trim().length<3||saving)return;
+  event.preventDefault();if(!draft.communityId||draft.title.trim().length<3||saving)return;
+  const campaignPolicy=policies.find(x=>x.community_id===draft.communityId)??fallbackPolicy(organizationId,draft.communityId);
+  if(!campaignPolicy.enabled||!campaignPolicy.create_campaigns){setError('Enable the campaign-creation permission for this community before saving a draft.');return;}
+  const points=Number(draft.points);
   if(!Number.isInteger(points)||points<0||points>1000000){setError('Enter a whole-number reward between 0 and 1,000,000 points.');return;}
   setSaving(true);setError('');setNotice('');
   const {data:campaign,error:e}=await supabase.from('community_campaigns').insert({organization_id:organizationId,community_id:draft.communityId,title:draft.title.trim(),description:draft.description.trim(),campaign_type:'challenge',status:'draft',rules:{source:'community_operations_dashboard',requires_manual_review:true},reward_description:points>0?String(points)+' points after approval':null,created_by:currentUserId}).select('id').single();
