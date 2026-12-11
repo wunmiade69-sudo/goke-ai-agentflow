@@ -1,0 +1,262 @@
+import { createClient } from "npm:@supabase/supabase-js@2.50.0";
+
+const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
+const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
+const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+const cors = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, mcp-session-id, mcp-protocol-version",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Access-Control-Expose-Headers": "Mcp-Session-Id",
+  "Content-Type": "application/json"
+};
+type JsonRpc = { jsonrpc?: string; id?: string | number | null; method?: string; params?: Record<string, any> };
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: cors });
+const rpcError = (id: unknown, code: number, message: string) => json({ jsonrpc: "2.0", id: id ?? null, error: { code, message } });
+const asText = (value: unknown, max = 4000) => String(value ?? "").trim().slice(0, max);
+const sha256 = async (value: string) => {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest)).map((v) => v.toString(16).padStart(2, "0")).join("");
+};
+const randomToken = () => {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  const encoded = btoa(String.fromCharCode(...bytes)).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
+  return "goke_dev_" + encoded;
+};
+async function writeEvent(project: any, taskId: string | null, eventType: string, summary: string, actor = "coding_agent", label = "Connected coding agent", metadata: Record<string, unknown> = {}) {
+  await admin.from("developer_project_events").insert({
+    organization_id: project.organization_id, project_id: project.id, task_id: taskId,
+    actor_type: actor, actor_label: label, event_type: eventType, summary, metadata
+  });
+}
+async function authenticatedUser(req: Request) {
+  const header = req.headers.get("authorization") ?? "";
+  const token = header.replace(/^Bearer\s+/i, "").trim();
+  if (!token || !ANON_KEY) return null;
+  const client = createClient(SUPABASE_URL, ANON_KEY, { global: { headers: { Authorization: "Bearer " + token } }, auth: { persistSession: false, autoRefreshToken: false } });
+  const { data, error } = await client.auth.getUser(token);
+  return error ? null : data.user;
+}
+async function createConnectorToken(req: Request, body: any) {
+  const user = await authenticatedUser(req);
+  if (!user) return json({ error: "Sign in again before creating a coding-agent connection." }, 401);
+  const organizationId = asText(body.organizationId, 64);
+  const projectId = asText(body.projectId, 64);
+  const provider = ["opencode", "codex", "claude_code", "other"].includes(body.provider) ? body.provider : "other";
+  const label = asText(body.label || "Coding agent", 80);
+  const { data: membership } = await admin.from("organization_members").select("role,status")
+    .eq("organization_id", organizationId).eq("user_id", user.id).eq("status", "active").maybeSingle();
+  if (!membership || !["owner", "admin"].includes(membership.role)) return json({ error: "Only a business owner or admin can create a project connector." }, 403);
+  const { data: project } = await admin.from("developer_projects").select("id,organization_id,name")
+    .eq("id", projectId).eq("organization_id", organizationId).maybeSingle();
+  if (!project) return json({ error: "Project not found in this business account." }, 404);
+  const rawToken = randomToken();
+  const tokenHash = await sha256(rawToken);
+  const { error } = await admin.from("developer_agent_tokens").insert({
+    organization_id: organizationId, project_id: projectId, created_by: user.id, label, provider,
+    token_prefix: rawToken.slice(0, 18), token_hash: tokenHash,
+    scopes: ["project:read", "tasks:write", "events:write"]
+  });
+  if (error) return json({ error: "The connector could not be created. Try again." }, 500);
+  await writeEvent(project, null, "connector_created", label + " connected to this project.", "user", user.email ?? "Project admin", { provider });
+  return json({ ok: true, token: rawToken, tokenPrefix: rawToken.slice(0, 18), provider, projectName: project.name });
+}
+async function loadToken(req: Request) {
+  const header = req.headers.get("authorization") ?? "";
+  const raw = header.replace(/^Bearer\s+/i, "").trim();
+  if (!raw.startsWith("goke_dev_")) return null;
+  const tokenHash = await sha256(raw);
+  const { data } = await admin.from("developer_agent_tokens").select("id,organization_id,project_id,label,provider,scopes,revoked_at")
+    .eq("token_hash", tokenHash).is("revoked_at", null).maybeSingle();
+  if (!data) return null;
+  await admin.from("developer_agent_tokens").update({ last_used_at: new Date().toISOString() }).eq("id", data.id);
+  const { data: project } = await admin.from("developer_projects").select("*")
+    .eq("id", data.project_id).eq("organization_id", data.organization_id).maybeSingle();
+  return project ? { token: data, project } : null;
+}
+const toolDefinitions = [
+  { name: "get_project_context", description: "Get the Goke-owned project brief, repository, instructions, budget rules and current build status. Call this before starting work.", inputSchema: { type: "object", properties: {}, additionalProperties: false } },
+  { name: "list_project_tasks", description: "List the current tasks and their dependencies/status for this project.", inputSchema: { type: "object", properties: { status: { type: "string", description: "Optional status filter." } }, additionalProperties: false } },
+  { name: "claim_next_task", description: "Claim one ready task whose dependencies are accepted. Pass a task_id to claim a specific task.", inputSchema: { type: "object", properties: { task_id: { type: "string" }, agent_name: { type: "string" }, session_id: { type: "string" } }, additionalProperties: false } },
+  { name: "report_progress", description: "Report progress, current phase, blockers or a wait state while implementing a task.", inputSchema: { type: "object", properties: { task_id: { type: "string" }, progress_percent: { type: "integer", minimum: 0, maximum: 100 }, status: { type: "string", enum: ["in_progress", "blocked"] }, message: { type: "string" }, blocker: { type: "string" }, session_id: { type: "string" } }, required: ["task_id", "message"], additionalProperties: false } },
+  { name: "submit_task_result", description: "Submit a finished implementation. Goke accepts safe task-level completions only when tests pass and commit/PR evidence is supplied. Risky file areas, failed/missing tests or missing evidence go to human review. This never merges or deploys.", inputSchema: { type: "object", properties: { task_id: { type: "string" }, summary: { type: "string" }, branch_name: { type: "string" }, commit_sha: { type: "string" }, pull_request_url: { type: "string" }, tests_passed: { type: "boolean" }, test_summary: { type: "string" }, changed_files: { type: "array", items: { type: "string" } }, risk_flags: { type: "array", items: { type: "string" } } }, required: ["task_id", "summary", "tests_passed", "changed_files"], additionalProperties: false } },
+  { name: "request_plan_change", description: "Ask the project owner to review a proposed scope, requirements, architecture or deadline change. Work is paused until a decision is recorded.", inputSchema: { type: "object", properties: { task_id: { type: "string" }, title: { type: "string" }, reason: { type: "string" }, proposed_change: { type: "string" }, impact: { type: "string" } }, required: ["title", "reason", "proposed_change"], additionalProperties: false } },
+  { name: "report_external_spend", description: "Report the coding provider/agent cost attributed to this project. The amount is agent-reported unless a billing integration verifies it.", inputSchema: { type: "object", properties: { task_id: { type: "string" }, amount_usd: { type: "number", minimum: 0 }, provider: { type: "string" }, note: { type: "string" } }, required: ["amount_usd", "provider"], additionalProperties: false } }
+];
+function toolText(value: unknown) {
+  return { content: [{ type: "text", text: JSON.stringify(value, null, 2) }] };
+}
+async function callTool(name: string, args: any, ctx: any) {
+  const project = ctx.project;
+  const token = ctx.token;
+  const taskId = asText(args.task_id, 64);
+  const findTask = async () => {
+    if (!taskId) throw new Error("task_id is required.");
+    const { data, error } = await admin.from("developer_tasks").select("*").eq("id", taskId)
+      .eq("project_id", project.id).eq("organization_id", project.organization_id).maybeSingle();
+    if (error || !data) throw new Error("Task not found in this connected project.");
+    return data;
+  };
+  if (name === "get_project_context") {
+    const { data: tasks } = await admin.from("developer_tasks").select("id,title,phase,status,priority,progress_percent,acceptance_criteria,dependency_task_ids")
+      .eq("project_id", project.id).eq("organization_id", project.organization_id).order("phase").order("created_at");
+    return { project: { id: project.id, name: project.name, repository_url: project.repository_url, default_branch: project.default_branch, brief: project.brief, instructions: project.instructions, status: project.status, budget_limit_usd: Number(project.budget_limit_usd), reported_external_spend_usd: Number(project.reported_external_spend_usd), require_human_merge: project.require_human_merge }, tasks: tasks ?? [], rules: ["Work only in this project's repository and scope.", "Read the brief, instructions and acceptance criteria before each task.", "Never expose or commit secrets.", "Do not change scope without request_plan_change and explicit human approval.", "Do not merge or deploy. Human approval is required for production changes.", "Report progress and costs honestly; do not invent test results."] };
+  }
+  if (name === "list_project_tasks") {
+    let query = admin.from("developer_tasks").select("*").eq("project_id", project.id).eq("organization_id", project.organization_id).order("phase").order("created_at");
+    const status = asText(args.status, 40);
+    if (status) query = query.eq("status", status);
+    const { data, error } = await query;
+    if (error) throw new Error("Tasks could not be loaded.");
+    return { tasks: data ?? [] };
+  }
+  if (name === "claim_next_task") {
+    const agentName = asText(args.agent_name || token.label || token.provider, 80);
+    let query = admin.from("developer_tasks").select("*").eq("project_id", project.id).eq("organization_id", project.organization_id).eq("status", "ready").order("phase").order("created_at").limit(25);
+    const requestedId = asText(args.task_id, 64);
+    if (requestedId) query = query.eq("id", requestedId);
+    const { data: candidates, error } = await query;
+    if (error) throw new Error("Ready tasks could not be checked.");
+    for (const candidate of candidates ?? []) {
+      const dependencies = Array.isArray(candidate.dependency_task_ids) ? candidate.dependency_task_ids : [];
+      if (dependencies.length) {
+        const { data: deps } = await admin.from("developer_tasks").select("id,status").in("id", dependencies).eq("project_id", project.id);
+        if (!deps || deps.length !== dependencies.length || deps.some((dep: any) => dep.status !== "accepted")) continue;
+      }
+      const { data: claimed } = await admin.from("developer_tasks").update({
+        status: "in_progress", assigned_agent: agentName, agent_session_id: asText(args.session_id, 160) || null,
+        updated_at: new Date().toISOString()
+      }).eq("id", candidate.id).eq("status", "ready").select("*").maybeSingle();
+      if (claimed) {
+        await admin.from("developer_projects").update({ status: "building", updated_at: new Date().toISOString() }).eq("id", project.id);
+        await writeEvent(project, claimed.id, "task_claimed", agentName + " claimed: " + claimed.title, "coding_agent", agentName, { session_id: args.session_id ?? null });
+        return { claimed: true, task: claimed };
+      }
+    }
+    return { claimed: false, message: requestedId ? "That task is not ready or its dependencies are incomplete." : "No ready task is currently available." };
+  }
+  if (name === "report_progress") {
+    const task = await findTask();
+    const status = args.status === "blocked" ? "blocked" : "in_progress";
+    const progress = Math.max(0, Math.min(100, Math.round(Number(args.progress_percent ?? task.progress_percent))));
+    const message = asText(args.message, 1200);
+    const blocker = asText(args.blocker, 1200);
+    const { data, error } = await admin.from("developer_tasks").update({
+      status, progress_percent: progress, agent_session_id: asText(args.session_id, 160) || task.agent_session_id,
+      updated_at: new Date().toISOString()
+    }).eq("id", task.id).select("*").single();
+    if (error) throw new Error("Progress could not be saved.");
+    await writeEvent(project, task.id, status === "blocked" ? "task_blocked" : "progress_update", blocker ? message + " Blocker: " + blocker : message, "coding_agent", asText(args.agent_name || token.label, 80), { progress_percent: progress, blocker: blocker || null });
+    if (status === "blocked") await admin.from("developer_projects").update({ status: "blocked", updated_at: new Date().toISOString() }).eq("id", project.id);
+    return { task: data, recorded: true };
+  }
+  if (name === "submit_task_result") {
+    const task = await findTask();
+    const summary = asText(args.summary, 4000);
+    const branchName = asText(args.branch_name, 160);
+    const commitSha = asText(args.commit_sha, 80);
+    const prUrl = asText(args.pull_request_url, 500);
+    const testsPassed = args.tests_passed === true;
+    const changedFiles = Array.isArray(args.changed_files) ? args.changed_files.map((v: unknown) => asText(v, 300)).filter(Boolean).slice(0, 200) : [];
+    const suppliedRisks = Array.isArray(args.risk_flags) ? args.risk_flags.map((v: unknown) => asText(v, 160)).filter(Boolean) : [];
+    const sensitivePath = changedFiles.some((path: string) => /(^|\/)(\.github\/workflows|supabase\/migrations|auth|billing|payments|secrets|infra|deploy|production)(\/|$)|(^|\/)(\.env|.*secret.*|.*credential.*)$/i.test(path));
+    const evidenceMissing = !commitSha || !/^https:\/\/(www\.)?github\.com\//i.test(prUrl);
+    const risks = [...suppliedRisks, ...(sensitivePath ? ["sensitive_or_production_path"] : []), ...(!testsPassed ? ["tests_not_passed"] : []), ...(evidenceMissing ? ["missing_commit_or_pull_request_evidence"] : [])];
+    const requiresHuman = risks.length > 0;
+    const status = requiresHuman ? "needs_human_review" : "accepted";
+    const { data: updated, error } = await admin.from("developer_tasks").update({
+      status, progress_percent: testsPassed ? 100 : task.progress_percent, branch_name: branchName || null,
+      commit_sha: commitSha || null, pull_request_url: prUrl || null, tests_passed: testsPassed,
+      test_summary: asText(args.test_summary, 3000), changed_files: changedFiles, risk_flags: risks,
+      result_summary: summary, updated_at: new Date().toISOString(), completed_at: requiresHuman ? null : new Date().toISOString()
+    }).eq("id", task.id).select("*").single();
+    if (error) throw new Error("Task result could not be saved.");
+    if (requiresHuman) {
+      await admin.from("developer_approvals").insert({
+        organization_id: project.organization_id, project_id: project.id, task_id: task.id,
+        approval_type: sensitivePath ? "risky_code" : "manual_review", title: "Review completed task: " + task.title,
+        summary, payload: { branch_name: branchName, commit_sha: commitSha, pull_request_url: prUrl, tests_passed: testsPassed, test_summary: args.test_summary ?? "", changed_files: changedFiles, risk_flags: risks },
+        risk_level: sensitivePath ? "high" : "medium"
+      });
+      await admin.from("developer_projects").update({ status: "awaiting_review", updated_at: new Date().toISOString() }).eq("id", project.id);
+    } else {
+      await admin.from("developer_projects").update({ status: "building", updated_at: new Date().toISOString() }).eq("id", project.id);
+    }
+    await writeEvent(project, task.id, requiresHuman ? "task_review_requested" : "task_accepted", summary, "coding_agent", asText(token.label || token.provider, 80), { commit_sha: commitSha || null, pull_request_url: prUrl || null, tests_passed: testsPassed, risk_flags: risks });
+    return { status, task: updated, human_review_required: requiresHuman, reason: risks.length ? risks : null, merge_or_deploy_performed: false };
+  }
+  if (name === "request_plan_change") {
+    const task = taskId ? await findTask() : null;
+    const title = asText(args.title, 180);
+    const reason = asText(args.reason, 2000);
+    const proposed = asText(args.proposed_change, 4000);
+    const impact = asText(args.impact, 2000);
+    if (!title || !reason || !proposed) throw new Error("A title, reason and proposed change are required.");
+    const { data: approval, error } = await admin.from("developer_approvals").insert({
+      organization_id: project.organization_id, project_id: project.id, task_id: task?.id ?? null,
+      approval_type: "plan_change", title, summary: reason,
+      payload: { proposed_change: proposed, impact }, risk_level: "medium"
+    }).select("id,status").single();
+    if (error) throw new Error("The plan-change request could not be submitted.");
+    await admin.from("developer_projects").update({ status: "awaiting_review", updated_at: new Date().toISOString() }).eq("id", project.id);
+    if (task) await admin.from("developer_tasks").update({ status: "blocked", updated_at: new Date().toISOString() }).eq("id", task.id);
+    await writeEvent(project, task?.id ?? null, "plan_change_requested", title + ": " + reason, "coding_agent", asText(token.label || token.provider, 80), { approval_id: approval.id, proposed_change: proposed, impact });
+    return { approval_id: approval.id, status: "pending", message: "Work is paused on this change until a project owner reviews it." };
+  }
+  if (name === "report_external_spend") {
+    const amount = Number(args.amount_usd);
+    if (!Number.isFinite(amount) || amount < 0 || amount > 100000) throw new Error("amount_usd must be a non-negative amount.");
+    const task = taskId ? await findTask() : null;
+    const total = Number(project.reported_external_spend_usd ?? 0) + amount;
+    const limit = Number(project.budget_limit_usd);
+    const over = total >= limit;
+    const { error } = await admin.from("developer_projects").update({
+      reported_external_spend_usd: total, status: over ? "budget_paused" : project.status, updated_at: new Date().toISOString()
+    }).eq("id", project.id);
+    if (error) throw new Error("Cost report could not be saved.");
+    if (task && amount > 0) await admin.from("developer_tasks").update({ reported_external_cost_usd: Number(task.reported_external_cost_usd ?? 0) + amount, updated_at: new Date().toISOString() }).eq("id", task.id);
+    await writeEvent(project, task?.id ?? null, "external_spend_reported", "Reported " + asText(args.provider, 80) + " spend: $" + amount.toFixed(4), "coding_agent", asText(token.label || token.provider, 80), { amount_usd: amount, provider: asText(args.provider, 80), total_reported_usd: total, budget_limit_usd: limit, note: asText(args.note, 500) });
+    if (over) {
+      await admin.from("developer_approvals").insert({ organization_id: project.organization_id, project_id: project.id, task_id: task?.id ?? null, approval_type: "budget_overrun", title: "Developer project budget reached", summary: "Reported external coding-agent spend has reached the project budget.", payload: { reported_total_usd: total, budget_limit_usd: limit }, risk_level: "high" });
+    }
+    return { reported_total_usd: total, budget_limit_usd: limit, project_paused: over, cost_source: "agent_reported_not_provider_verified" };
+  }
+  throw new Error("Unknown tool.");
+}
+async function main(req: Request) {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  if (req.method !== "POST") return json({ error: "Use POST for MCP requests." }, 405);
+  let body: any;
+  try { body = await req.json(); } catch { return json({ error: "Invalid JSON body." }, 400); }
+  if (body?.action === "create_token") return await createConnectorToken(req, body);
+  const rpc = body as JsonRpc;
+  if (rpc.jsonrpc !== "2.0" || typeof rpc.method !== "string") return json({ error: "A valid JSON-RPC 2.0 request is required." }, 400);
+  if (rpc.method === "notifications/initialized" || rpc.method.startsWith("notifications/")) return new Response(null, { status: 202, headers: cors });
+  const ctx = await loadToken(req);
+  if (!ctx) return rpcError(rpc.id, -32001, "Invalid or revoked Goke project token.");
+  if (rpc.method === "initialize") {
+    return json({ jsonrpc: "2.0", id: rpc.id ?? null, result: {
+      protocolVersion: "2025-03-26",
+      capabilities: { tools: {} },
+      serverInfo: { name: "goke-agentflow", version: "1.0.0" },
+      instructions: "This MCP server connects the coding agent to one Goke project. Read project context before acting. Report progress, task results and spend."
+    } });
+  }
+  if (rpc.method === "ping") return json({ jsonrpc: "2.0", id: rpc.id ?? null, result: {} });
+  if (rpc.method === "tools/list") return json({ jsonrpc: "2.0", id: rpc.id ?? null, result: { tools: toolDefinitions } });
+  if (rpc.method === "tools/call") {
+    const name = asText(rpc.params?.name, 100);
+    const args = rpc.params?.arguments ?? {};
+    if (!toolDefinitions.some((tool) => tool.name === name)) return rpcError(rpc.id, -32602, "Unknown tool.");
+    try {
+      const result = await callTool(name, args, ctx);
+      return json({ jsonrpc: "2.0", id: rpc.id ?? null, result: toolText(result) });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Tool execution failed.";
+      return json({ jsonrpc: "2.0", id: rpc.id ?? null, result: { content: [{ type: "text", text: message }], isError: true } });
+    }
+  }
+  return rpcError(rpc.id, -32601, "Method not found.");
+}
+Deno.serve((req: Request) => main(req).catch(() => json({ error: "Developer connector could not complete this request." }, 500)));
