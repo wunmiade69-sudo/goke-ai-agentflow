@@ -1237,7 +1237,7 @@ async function ensureTelegramCommunity(channel: Channel, chat: any, botStatus = 
     platform_space_id: platformSpaceId,
     space_type: telegramSpaceType(chat.type),
     display_name: telegramDisplayName(chat),
-    status: disconnected ? "disconnected" : adminStatus ? "active" : previous?.status ?? "pending_setup",
+    status: disconnected ? "disconnected" : adminStatus ? "active" : botStatus === "member" ? "pending_setup" : previous?.status ?? "pending_setup",
     settings: { ...previousSettings, ...(botStatus ? { bot_admin: adminStatus, bot_status: botStatus } : {}) },
     connected_at: adminStatus ? (previous?.connected_at ?? new Date().toISOString()) : previous?.connected_at ?? null,
     last_event_at: new Date().toISOString()
@@ -1935,6 +1935,20 @@ async function handleTelegram(req: Request, url: URL): Promise<Response> {
       await telegramJoinTask(channel, community, token, callback);
     } else {
       await answerTelegramCallback(token, String(callback.id), "This action is no longer available.");
+    }
+    return json({ ok: true });
+  }
+
+  if (update.edited_message && !update.message) {
+    const edited = update.edited_message;
+    if (edited.chat?.id && safeString(edited.chat.type, 20) !== "private" && edited.from?.id) {
+      const community = await ensureTelegramCommunity(channel, edited.chat);
+      if (community) {
+        const member = await recordTelegramMember(channel, community, edited.from, "observed", true);
+        await recordTelegramCommunityEvent(channel, community, updateId + ":edited-message", "message_observed", member?.id ?? null, {
+          message_id: Number(edited.message_id), edited: true
+        });
+      }
     }
     return json({ ok: true });
   }
