@@ -1,0 +1,323 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Activity, AlertTriangle, ArrowRight, Bot, CheckCircle2, CircleDollarSign, Clock3, Copy, GitBranch, KeyRound, Plus, RefreshCw, ShieldCheck, Sparkles, Terminal, Users, XCircle } from "lucide-react";
+import { supabase } from "./lib/supabase";
+import "./developer-studio.css";
+
+type Project = {
+  id: string; organization_id: string; name: string; repository_url: string; default_branch: string;
+  brief: string; instructions: string; status: string; budget_limit_usd: number;
+  goke_spend_usd: number; reported_external_spend_usd: number; created_at: string;
+};
+type Task = {
+  id: string; project_id: string; phase: number; title: string; description: string;
+  acceptance_criteria: unknown; dependency_task_ids: string[]; priority: string; status: string;
+  progress_percent: number; assigned_agent: string | null; branch_name: string | null;
+  commit_sha: string | null; pull_request_url: string | null; tests_passed: boolean | null;
+  test_summary: string | null; changed_files: string[]; risk_flags: string[]; result_summary: string | null;
+};
+type Event = { id: string; event_type: string; actor_type: string; actor_label: string; summary: string; created_at: string; task_id: string | null };
+type Approval = { id: string; task_id: string | null; approval_type: string; title: string; summary: string; payload: Record<string, any>; risk_level: string; status: string; requested_at: string };
+type Agent = { id: string; name: string; status: string; model_provider: string; model_name: string };
+type Provider = "opencode" | "codex" | "claude_code" | "other";
+
+const endpoint = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/agentflow-developer-mcp`;
+const statusLabel = (value: string) => value.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+const dateLabel = (value: string) => new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }).format(new Date(value));
+
+export default function DeveloperStudio({ organizationId, userId, role }: { organizationId: string; userId: string; role: string }) {
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [events, setEvents] = useState<Event[]>([]);
+  const [approvals, setApprovals] = useState<Approval[]>([]);
+  const [agents, setAgents] = useState<Agent[]>([]);
+  const [selectedId, setSelectedId] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [formOpen, setFormOpen] = useState(false);
+  const [projectName, setProjectName] = useState("");
+  const [repositoryUrl, setRepositoryUrl] = useState("");
+  const [defaultBranch, setDefaultBranch] = useState("main");
+  const [brief, setBrief] = useState("");
+  const [instructions, setInstructions] = useState("");
+  const [budget, setBudget] = useState("25");
+  const [plannerAgentId, setPlannerAgentId] = useState("");
+  const [connectorProvider, setConnectorProvider] = useState<Provider>("opencode");
+  const [connectorLabel, setConnectorLabel] = useState("OpenCode workspace");
+  const [newToken, setNewToken] = useState("");
+  const [tokenProvider, setTokenProvider] = useState<Provider>("opencode");
+  const [newTaskTitle, setNewTaskTitle] = useState("");
+  const [newTaskDescription, setNewTaskDescription] = useState("");
+  const [budgetDraft, setBudgetDraft] = useState("");
+
+  const selectedProject = useMemo(() => projects.find((item) => item.id === selectedId) ?? null, [projects, selectedId]);
+  const isAdmin = role === "owner" || role === "admin";
+
+  const load = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true);
+    const [{ data: p, error: pError }, { data: a }] = await Promise.all([
+      supabase.from("developer_projects").select("*").eq("organization_id", organizationId).order("created_at", { ascending: false }),
+      supabase.from("agents").select("id,name,status,model_provider,model_name").eq("organization_id", organizationId).eq("status", "active").order("created_at", { ascending: false })
+    ]);
+    if (pError) {
+      setNotice("Developer Studio database is not ready yet. Apply the Developer Studio migration before using this workspace.");
+      setLoading(false);
+      return;
+    }
+    const list = (p ?? []) as Project[];
+    setProjects(list);
+    setAgents((a ?? []) as Agent[]);
+    if (!selectedId && list[0]) setSelectedId(list[0].id);
+    if (selectedId && !list.some((item) => item.id === selectedId)) setSelectedId(list[0]?.id ?? "");
+    const projectId = selectedId || list[0]?.id;
+    if (projectId) {
+      const [t, e, ap] = await Promise.all([
+        supabase.from("developer_tasks").select("*").eq("organization_id", organizationId).eq("project_id", projectId).order("phase").order("created_at"),
+        supabase.from("developer_project_events").select("*").eq("organization_id", organizationId).eq("project_id", projectId).order("created_at", { ascending: false }).limit(30),
+        supabase.from("developer_approvals").select("*").eq("organization_id", organizationId).eq("project_id", projectId).order("requested_at", { ascending: false }).limit(30)
+      ]);
+      setTasks((t.data ?? []) as Task[]);
+      setEvents((e.data ?? []) as Event[]);
+      setApprovals((ap.data ?? []) as Approval[]);
+    } else {
+      setTasks([]); setEvents([]); setApprovals([]);
+    }
+    setLoading(false);
+  }, [organizationId, selectedId]);
+
+  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    const timer = window.setInterval(() => { void load(true); }, 12000);
+    return () => window.clearInterval(timer);
+  }, [load]);
+
+  async function generateProjectPlan(project: Project, selectedAgentId: string) {
+    const agent = agents.find((item) => item.id === selectedAgentId) ?? agents[0];
+    if (!agent) throw new Error("Create and activate a Goke AI agent before asking Goke to plan this project.");
+    const prompt = [
+      "Act as Goke's senior software architect and project delivery lead.",
+      "Create an implementation plan for this software project. Break it into small, independently verifiable tasks in dependency order. Include setup, architecture, backend, frontend, tests, security, deployment preparation and handover when relevant.",
+      "Return ONLY valid JSON with this exact shape: { \"summary\": string, \"phases\": [{ \"phase\": number, \"name\": string, \"tasks\": [{ \"title\": string, \"description\": string, \"acceptance_criteria\": string[], \"priority\": \"low\"|\"medium\"|\"high\"|\"critical\", \"depends_on\": number[] }] }] }.",
+      "depends_on contains earlier task indexes in the flattened task list, starting at zero. Do not include markdown fences.",
+      "Project: " + project.name,
+      "Repository: " + project.repository_url,
+      "Default branch: " + project.default_branch,
+      "Project brief:\n" + project.brief,
+      "Owner instructions:\n" + (project.instructions || "No extra instructions.")
+    ].join("\n\n");
+    const { data, error } = await supabase.functions.invoke("agentflow-agent-chat", {
+      body: { organizationId, agentId: agent.id, message: prompt }
+    });
+    if (error || data?.error || !data?.reply) throw new Error(data?.error || "Goke could not generate the project plan. Check the AI agent connection and retry.");
+    const raw = String(data.reply);
+    const jsonMatch = raw.match(/\{[\s\S]*\}/);
+    if (!jsonMatch) throw new Error("Goke replied, but the plan was not valid JSON. The project was saved; try generating the plan again.");
+    const parsed = JSON.parse(jsonMatch[0]);
+    const planned: any[] = [];
+    for (const phase of Array.isArray(parsed.phases) ? parsed.phases : []) {
+      for (const item of Array.isArray(phase.tasks) ? phase.tasks : []) planned.push({ ...item, phase: Number(phase.phase) || 1 });
+    }
+    if (!planned.length) throw new Error("Goke returned an empty task plan. Edit the brief and try again.");
+    const ids: string[] = [];
+    for (let index = 0; index < planned.length; index++) {
+      const item = planned[index];
+      const depends = Array.isArray(item.depends_on) ? item.depends_on.map((n: unknown) => ids[Number(n)]).filter(Boolean) : [];
+      const { data: saved, error: insertError } = await supabase.from("developer_tasks").insert({
+        organization_id: organizationId, project_id: project.id, phase: Number(item.phase) || 1,
+        title: String(item.title ?? "Implementation task").slice(0, 180),
+        description: String(item.description ?? "").slice(0, 8000),
+        acceptance_criteria: Array.isArray(item.acceptance_criteria) ? item.acceptance_criteria : [],
+        dependency_task_ids: depends,
+        priority: ["low", "medium", "high", "critical"].includes(item.priority) ? item.priority : "medium",
+        status: depends.length ? "backlog" : "ready"
+      }).select("id").single();
+      if (insertError || !saved) throw new Error("The plan was generated, but one task could not be saved. Refresh and check the saved tasks before retrying.");
+      ids.push(saved.id);
+    }
+    await supabase.from("developer_projects").update({ status: "ready", updated_at: new Date().toISOString() }).eq("id", project.id);
+    return { count: planned.length, summary: String(parsed.summary ?? "") };
+  }
+
+  async function createProject(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!isAdmin) return;
+    const amount = Number(budget);
+    if (!Number.isFinite(amount) || amount <= 0) { setNotice("Enter a positive project budget in USD."); return; }
+    if (!/^https:\/\/(github\.com|gitlab\.com|bitbucket\.org)\/[^/]+\/[^/]+/i.test(repositoryUrl.trim())) {
+      setNotice("Use a repository URL from GitHub, GitLab or Bitbucket."); return;
+    }
+    setSaving(true); setNotice("");
+    const { data: project, error } = await supabase.from("developer_projects").insert({
+      organization_id: organizationId, created_by: userId, name: projectName.trim(),
+      repository_url: repositoryUrl.trim().replace(/\.git$/i, ""), default_branch: defaultBranch.trim() || "main",
+      brief: brief.trim(), instructions: instructions.trim(), budget_limit_usd: amount,
+      status: "planning", auto_accept_safe_results: true, require_human_merge: true
+    }).select("*").single();
+    if (error || !project) { setNotice(error?.message || "Project could not be saved."); setSaving(false); return; }
+    const saved = project as Project;
+    setProjects((current) => [saved, ...current]);
+    setSelectedId(saved.id);
+    try {
+      const result = await generateProjectPlan(saved, plannerAgentId);
+      setNotice("Project created. Goke generated " + result.count + " tasks. " + result.summary);
+      setFormOpen(false); setProjectName(""); setRepositoryUrl(""); setBrief(""); setInstructions("");
+      await load(true);
+    } catch (planError) {
+      setNotice(planError instanceof Error ? planError.message : "Project saved, but Goke could not finish the plan.");
+    }
+    setSaving(false);
+  }
+
+  async function connectAgent() {
+    if (!selectedProject || !isAdmin) return;
+    setSaving(true); setNotice(""); setNewToken("");
+    const { data, error } = await supabase.functions.invoke("agentflow-developer-mcp", {
+      body: { action: "create_token", organizationId, projectId: selectedProject.id, provider: connectorProvider, label: connectorLabel.trim() || statusLabel(connectorProvider) }
+    });
+    if (error || data?.error || !data?.token) setNotice(data?.error || error?.message || "Connector token could not be created. Deploy the MCP Edge Function first.");
+    else { setNewToken(data.token); setTokenProvider(connectorProvider); setNotice("Connector created. Copy this token now; Goke will not show it again."); await load(true); }
+    setSaving(false);
+  }
+
+  async function addTask(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selectedProject || !isAdmin) return;
+    const { error } = await supabase.from("developer_tasks").insert({
+      organization_id: organizationId, project_id: selectedProject.id,
+      title: newTaskTitle.trim(), description: newTaskDescription.trim(), status: "ready", phase: Math.max(1, ...tasks.map((task) => task.phase))
+    });
+    if (error) setNotice(error.message);
+    else { setNewTaskTitle(""); setNewTaskDescription(""); setNotice("Task added to the ready queue."); await load(true); }
+  }
+
+  async function saveBudget(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selectedProject || !isAdmin) return;
+    const value = Number(budgetDraft);
+    if (!Number.isFinite(value) || value <= 0) { setNotice("Budget must be greater than zero."); return; }
+    const { error } = await supabase.from("developer_projects").update({ budget_limit_usd: value, status: Number(selectedProject.reported_external_spend_usd) >= value ? "budget_paused" : "building", updated_at: new Date().toISOString() }).eq("id", selectedProject.id);
+    if (error) setNotice(error.message); else { setNotice("Project budget updated."); await load(true); }
+  }
+
+  async function reviewApproval(item: Approval, decision: "approved" | "rejected" | "changes_requested") {
+    if (!isAdmin || !selectedProject) return;
+    const { error } = await supabase.from("developer_approvals").update({ status: decision, reviewed_by: userId, reviewed_at: new Date().toISOString() }).eq("id", item.id).eq("organization_id", organizationId);
+    if (error) { setNotice(error.message); return; }
+    if (item.task_id) {
+      if (item.approval_type === "risky_code" || item.approval_type === "manual_review") {
+        await supabase.from("developer_tasks").update({ status: decision === "approved" ? "accepted" : decision === "rejected" ? "rejected" : "blocked", completed_at: decision === "approved" ? new Date().toISOString() : null, updated_at: new Date().toISOString() }).eq("id", item.task_id);
+      } else if (item.approval_type === "plan_change") {
+        await supabase.from("developer_tasks").update({ status: decision === "approved" ? "ready" : "blocked", updated_at: new Date().toISOString() }).eq("id", item.task_id);
+      }
+    }
+    if (item.approval_type !== "budget_overrun") await supabase.from("developer_projects").update({ status: decision === "approved" ? "building" : "blocked", updated_at: new Date().toISOString() }).eq("id", selectedProject.id);
+    setNotice("Review decision saved."); await load(true);
+  }
+
+  async function copyText(value: string) {
+    try { await navigator.clipboard.writeText(value); setNotice("Copied to clipboard."); }
+    catch { setNotice("Clipboard access is unavailable. Select and copy the text manually."); }
+  }
+
+  const config = useMemo(() => {
+    if (!newToken) return "";
+    const url = endpoint;
+    if (tokenProvider === "opencode") return JSON.stringify({
+      "$schema": "https://opencode.ai/config.json",
+      mcp: { servers: { "goke-agentflow": { type: "remote", url, oauth: false, headers: { Authorization: "Bearer {env:GOKE_AGENTFLOW_TOKEN}" } } } }
+    }, null, 2);
+    if (tokenProvider === "codex") return [
+      "[mcp_servers.goke_agentflow]",
+      `url = "${url}"`,
+      'bearer_token_env_var = "GOKE_AGENTFLOW_TOKEN"',
+      'enabled = true'
+    ].join("\n");
+    return `# Set GOKE_AGENTFLOW_TOKEN in your shell environment before running Claude Code.\nclaude mcp add --transport http --scope user --header "Authorization: Bearer ${newToken}" goke-agentflow ${url}`;
+  }, [newToken, tokenProvider]);
+
+  const activeTasks = tasks.filter((task) => ["ready", "backlog", "in_progress", "blocked", "review_pending"].includes(task.status)).length;
+  const completedTasks = tasks.filter((task) => task.status === "accepted").length;
+  const pendingApprovals = approvals.filter((item) => item.status === "pending").length;
+  const spend = Number(selectedProject?.reported_external_spend_usd ?? 0);
+  const budgetLimit = Number(selectedProject?.budget_limit_usd ?? 0);
+  const progress = tasks.length ? Math.round(tasks.reduce((sum, task) => sum + (task.status === "accepted" ? 100 : task.progress_percent), 0) / tasks.length) : 0;
+
+  if (loading && !projects.length) return <section className="panel"><div className="developer-loading"><RefreshCw className="spin" /> Loading Developer Studio…</div></section>;
+
+  return <div className="developer-studio">
+    <div className="page-heading">
+      <div><div className="eyebrow">GOKE DEVELOPER STUDIO</div><h1>Turn your project plan into shipped work.</h1><p className="muted">Goke coordinates the plan, gives coding agents bounded project instructions, records progress and pauses for human decisions when risk or scope changes.</p></div>
+      {isAdmin && <button className="button primary" onClick={() => setFormOpen((value) => !value)}><Plus size={16} /> New project</button>}
+    </div>
+    {notice && <div className="notice info"><Activity size={15} /><span>{notice}</span><button className="icon-button" onClick={() => setNotice("")}><X size={14} /></button></div>}
+    <section className="developer-hero">
+      <div><div className="eyebrow light"><Sparkles size={13} /> PROJECT ORCHESTRATION</div><h2>One plan. Multiple coding agents. One accountable delivery flow.</h2><p>OpenCode, Codex, Claude Code and compatible MCP clients work against the same Goke task queue. Goke remembers the goal, rules, dependencies, decisions and progress.</p></div>
+      <div className="developer-hero-stats"><div><strong>{projects.length}</strong><span>Projects</span></div><div><strong>{activeTasks}</strong><span>Open tasks</span></div><div><strong>{pendingApprovals}</strong><span>Need review</span></div></div>
+    </section>
+
+    {formOpen && <section className="panel developer-create">
+      <div className="panel-heading"><div><div className="eyebrow">NEW SOFTWARE PROJECT</div><h3>Give Goke the project brief</h3></div><button className="icon-button" onClick={() => setFormOpen(false)}><X size={16} /></button></div>
+      <form className="form-stack" onSubmit={createProject}>
+        <div className="form-grid"><label>Project name<input value={projectName} onChange={(e) => setProjectName(e.target.value)} placeholder="e.g. Customer portal" minLength={2} required /></label><label>Repository URL<input type="url" value={repositoryUrl} onChange={(e) => setRepositoryUrl(e.target.value)} placeholder="https://github.com/owner/repository" required /></label></div>
+        <div className="form-grid"><label>Default branch<input value={defaultBranch} onChange={(e) => setDefaultBranch(e.target.value)} placeholder="main" /></label><label>Project budget (USD)<input type="number" min="1" step="0.01" value={budget} onChange={(e) => setBudget(e.target.value)} required /></label></div>
+        <label>What are we building?<textarea rows={5} value={brief} onChange={(e) => setBrief(e.target.value)} placeholder="Describe the product, users, features, stack, expected outcome and constraints…" required /></label>
+        <label>Permanent project instructions<textarea rows={3} value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder="Coding standards, preferred stack, architecture rules, deployment restrictions, design system…" /></label>
+        <label>Goke planning agent<select value={plannerAgentId} onChange={(e) => setPlannerAgentId(e.target.value)}><option value="">Use the first active Goke agent</option>{agents.map((agent) => <option key={agent.id} value={agent.id}>{agent.name} · {agent.model_provider} / {agent.model_name}</option>)}</select></label>
+        <div className="notice info"><ShieldCheck size={15} /> Goke will generate phases, task dependencies and acceptance criteria using your existing AgentFlow AI allowance. It will not grant the coding agent access to other projects.</div>
+        <button className="button primary" disabled={saving}>{saving ? "Creating project and generating plan…" : "Create project and generate plan"} <ArrowRight size={15} /></button>
+      </form>
+    </section>}
+
+    {!projects.length ? <section className="panel developer-empty"><div className="developer-empty-icon"><Terminal size={24} /></div><h3>Your first build workspace starts here.</h3><p>Create a project, give Goke the brief and let it produce a task plan. Then connect OpenCode, Codex or Claude Code from inside that project.</p>{isAdmin && <button className="button primary" onClick={() => setFormOpen(true)}><Plus size={15} /> Create first project</button>}</section> :
+    <div className="developer-layout">
+      <aside className="developer-project-list panel">
+        <div className="panel-heading"><div><div className="eyebrow">WORKSPACES</div><h3>Your projects</h3></div><button className="icon-button" title="Refresh" onClick={() => void load()}><RefreshCw size={15} /></button></div>
+        {projects.map((project) => <button key={project.id} className={"developer-project-option " + (project.id === selectedProject?.id ? "selected" : "")} onClick={() => { setSelectedId(project.id); setNewToken(""); }}>
+          <span className="developer-project-icon"><GitBranch size={16} /></span><span className="developer-project-label"><strong>{project.name}</strong><small>{project.repository_url.replace("https://github.com/", "")}</small></span><span className={"developer-status " + project.status}>{statusLabel(project.status)}</span>
+        </button>)}
+      </aside>
+      {selectedProject && <div className="developer-main">
+        <section className="panel developer-project-summary">
+          <div className="developer-summary-top"><div><div className="eyebrow">SELECTED PROJECT</div><h2>{selectedProject.name}</h2><a href={selectedProject.repository_url} target="_blank" rel="noreferrer">{selectedProject.repository_url}</a></div><span className={"developer-status " + selectedProject.status}>{statusLabel(selectedProject.status)}</span></div>
+          <p>{selectedProject.brief}</p>
+          <div className="developer-progress"><div><span>Delivery progress</span><strong>{progress}%</strong></div><div className="developer-progress-track"><i style={{ width: progress + "%" }} /></div></div>
+          <div className="developer-metrics">
+            <div><span>Tasks accepted</span><strong>{completedTasks}/{tasks.length}</strong></div>
+            <div><span>External agent spend</span><strong>${spend.toFixed(2)}</strong></div>
+            <div><span>Budget remaining</span><strong>${Math.max(0, budgetLimit - spend).toFixed(2)}</strong></div>
+          </div>
+          {isAdmin && <form className="developer-budget-form" onSubmit={saveBudget}><label>Project budget (USD)<input type="number" min="0.01" step="0.01" value={budgetDraft || String(selectedProject.budget_limit_usd)} onChange={(e) => setBudgetDraft(e.target.value)} /></label><button className="button ghost small">Update budget</button></form>}
+          <small className="developer-footnote">External spend is reported by connected agents and is not provider-verified unless a billing integration is added. Goke's own planning/review inference is metered by your AgentFlow plan. Budget pause is based on reported spend.</small>
+        </section>
+
+        <section className="panel developer-connect">
+          <div className="panel-heading"><div><div className="eyebrow">CONNECT A CODING AGENT</div><h3>Give your coding agent the Goke task channel</h3></div><KeyRound size={18} /></div>
+          <p className="muted">Create a project-only credential. It cannot access another workspace. Keep it in your local environment, never commit it to the repository.</p>
+          {isAdmin && <div className="developer-connector-form"><label>Agent<select value={connectorProvider} onChange={(e) => setConnectorProvider(e.target.value as Provider)}><option value="opencode">OpenCode</option><option value="codex">Codex</option><option value="claude_code">Claude Code</option><option value="other">Other MCP client</option></select></label><label>Connection label<input value={connectorLabel} onChange={(e) => setConnectorLabel(e.target.value)} /></label><button className="button dark" disabled={saving} onClick={() => void connectAgent()}><KeyRound size={14} /> {saving ? "Creating…" : "Create project token"}</button></div>}
+          {newToken && <div className="developer-token-box"><div className="eyebrow">ONE-TIME TOKEN · SAVE IT NOW</div><code>{newToken}</code><button className="button ghost small" onClick={() => void copyText(newToken)}><Copy size={14} /> Copy token</button><p className="muted">This token is shown once. Goke stores only its SHA-256 hash. Revoke it from the project access panel when token management is available.</p><div className="developer-config"><div className="developer-config-heading"><strong>{statusLabel(tokenProvider)}</strong><button className="button ghost small" onClick={() => void copyText(config)}><Copy size={13} /> Copy setup</button></div><pre>{config}</pre></div></div>}
+          <div className="developer-setup-note"><ShieldCheck size={15} /><span>Use <code>GOKE_AGENTFLOW_TOKEN</code> as a local environment variable. The MCP server exposes project context, task claim/progress/result, plan-change requests and external spend reporting.</span></div>
+        </section>
+
+        <section className="panel developer-tasks">
+          <div className="panel-heading"><div><div className="eyebrow">DELIVERY PLAN</div><h3>Tasks and milestones</h3></div><span className="count-pill">{tasks.length} tasks</span></div>
+          {tasks.length ? tasks.map((task) => <article className="developer-task" key={task.id}>
+            <div className="developer-task-status">{task.status === "accepted" ? <CheckCircle2 size={17} /> : task.status === "needs_human_review" || task.status === "review_pending" ? <AlertTriangle size={17} /> : task.status === "blocked" ? <XCircle size={17} /> : <Clock3 size={17} />}</div>
+            <div className="developer-task-content"><div className="developer-task-title"><strong>{task.title}</strong><span className={"developer-status " + task.status}>{statusLabel(task.status)}</span></div><p>{task.description}</p><div className="developer-task-meta"><span>Phase {task.phase}</span><span>{statusLabel(task.priority)} priority</span>{task.assigned_agent && <span>Assigned to {task.assigned_agent}</span>}{task.tests_passed !== null && <span>Tests {task.tests_passed ? "passed" : "failed"}</span>}</div>{task.progress_percent > 0 && <div className="developer-task-progress"><i style={{ width: task.progress_percent + "%" }} /></div>}{task.pull_request_url && <a href={task.pull_request_url} target="_blank" rel="noreferrer">Open pull request ↗</a>}{task.risk_flags?.length > 0 && <small className="developer-risk">Review flags: {task.risk_flags.join(", ")}</small>}</div>
+          </article>) : <div className="developer-subempty">No tasks yet. Generate a plan with Goke or add a task manually.</div>}
+          {isAdmin && <form className="developer-add-task" onSubmit={addTask}><input value={newTaskTitle} onChange={(e) => setNewTaskTitle(e.target.value)} placeholder="Add a manual task…" minLength={2} required /><input value={newTaskDescription} onChange={(e) => setNewTaskDescription(e.target.value)} placeholder="Implementation notes (optional)" /><button className="button ghost small"><Plus size={14} /> Add task</button></form>}
+        </section>
+
+        <section className="panel developer-approvals">
+          <div className="panel-heading"><div><div className="eyebrow">HUMAN CHECKPOINTS</div><h3>Review queue</h3></div><span className="count-pill">{pendingApprovals} pending</span></div>
+          {approvals.filter((item) => item.status === "pending").length ? approvals.filter((item) => item.status === "pending").map((item) => <article className="developer-approval" key={item.id}><div><div className="developer-task-title"><strong>{item.title}</strong><span className={"developer-risk-level " + item.risk_level}>{statusLabel(item.risk_level)} risk</span></div><p>{item.summary}</p><small>{statusLabel(item.approval_type)} · {dateLabel(item.requested_at)}</small>{item.payload?.pull_request_url && <p><a href={item.payload.pull_request_url} target="_blank" rel="noreferrer">Review pull request ↗</a></p>}{item.payload?.proposed_change && <p><strong>Proposed change:</strong> {item.payload.proposed_change}</p>}</div>{isAdmin && <div className="developer-review-actions"><button className="button approve small" onClick={() => void reviewApproval(item, "approved")}>Approve</button><button className="button ghost small" onClick={() => void reviewApproval(item, "changes_requested")}>Request changes</button><button className="button reject small" onClick={() => void reviewApproval(item, "rejected")}>Reject</button></div>}</article>) : <div className="developer-subempty">No project decisions are waiting for review.</div>}
+        </section>
+
+        <section className="panel developer-activity">
+          <div className="panel-heading"><div><div className="eyebrow">LIVE ACTIVITY</div><h3>What the coding agents are doing</h3></div><span className="live-indicator"><i className="status-dot online" /> Refreshes every 12 seconds</span></div>
+          {events.length ? events.map((event) => <div className="developer-event" key={event.id}><span className="developer-event-icon"><Activity size={15} /></span><div><strong>{event.summary}</strong><small>{event.actor_label} · {dateLabel(event.created_at)}</small></div></div>) : <div className="developer-subempty">Agent claims, progress, results, blockers and spend reports will appear here.</div>}
+        </section>
+      </div>}
+    </div>}
+    <div className="developer-policy"><ShieldCheck size={15} /><span>Goke may accept a low-risk task result when the coding agent reports passing tests and provides commit + pull-request evidence. Risky files, failed tests, missing evidence and plan changes pause for human review. Task acceptance never merges code or deploys to production.</span></div>
+  </div>;
+}
