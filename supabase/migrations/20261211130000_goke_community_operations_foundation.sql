@@ -18,7 +18,8 @@ create table if not exists public.community_spaces (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   unique (channel_id),
-  unique (channel_id, platform_space_id)
+  unique (channel_id, platform_space_id),
+  unique (id, organization_id)
 );
 
 create table if not exists public.community_channel_policies (
@@ -59,7 +60,8 @@ create table if not exists public.community_members (
   metadata jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  unique (community_id, external_member_id)
+  unique (community_id, external_member_id),
+  unique (id, organization_id)
 );
 
 create table if not exists public.community_member_events (
@@ -102,7 +104,8 @@ create table if not exists public.community_campaigns (
   published_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  check (ends_at is null or starts_at is null or ends_at > starts_at)
+  check (ends_at is null or starts_at is null or ends_at > starts_at),
+  unique (id, organization_id)
 );
 
 create table if not exists public.community_tasks (
@@ -122,7 +125,8 @@ create table if not exists public.community_tasks (
   config jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  unique (campaign_id, task_key)
+  unique (campaign_id, task_key),
+  unique (id, organization_id)
 );
 
 create table if not exists public.community_participations (
@@ -140,7 +144,8 @@ create table if not exists public.community_participations (
   review_note text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  unique (task_id, member_id)
+  unique (task_id, member_id),
+  unique (id, organization_id)
 );
 
 create table if not exists public.community_points_ledger (
@@ -227,6 +232,80 @@ create index if not exists community_moderation_org_status_idx
 create index if not exists community_action_jobs_org_status_idx
   on public.community_action_jobs(organization_id, status, created_at desc);
 
+-- Composite foreign keys prevent an admin in one tenant from attaching a row
+-- to another tenant's channel, community, campaign, task or member.
+alter table public.channels
+  add constraint channels_id_org_uidx unique (id, organization_id);
+
+alter table public.community_spaces
+  add constraint community_spaces_channel_org_fk
+  foreign key (channel_id, organization_id) references public.channels(id, organization_id)
+  on delete cascade;
+
+alter table public.community_channel_policies
+  add constraint community_policies_community_org_fk
+  foreign key (community_id, organization_id) references public.community_spaces(id, organization_id)
+  on delete cascade;
+
+alter table public.community_members
+  add constraint community_members_community_org_fk
+  foreign key (community_id, organization_id) references public.community_spaces(id, organization_id)
+  on delete cascade;
+
+alter table public.community_member_events
+  add constraint community_events_community_org_fk
+  foreign key (community_id, organization_id) references public.community_spaces(id, organization_id)
+  on delete cascade,
+  add constraint community_events_member_org_fk
+  foreign key (member_id, organization_id) references public.community_members(id, organization_id);
+
+alter table public.community_campaigns
+  add constraint community_campaigns_community_org_fk
+  foreign key (community_id, organization_id) references public.community_spaces(id, organization_id)
+  on delete cascade;
+
+alter table public.community_tasks
+  add constraint community_tasks_campaign_org_fk
+  foreign key (campaign_id, organization_id) references public.community_campaigns(id, organization_id)
+  on delete cascade;
+
+alter table public.community_participations
+  add constraint community_participations_campaign_org_fk
+  foreign key (campaign_id, organization_id) references public.community_campaigns(id, organization_id)
+  on delete cascade,
+  add constraint community_participations_task_org_fk
+  foreign key (task_id, organization_id) references public.community_tasks(id, organization_id)
+  on delete cascade,
+  add constraint community_participations_member_org_fk
+  foreign key (member_id, organization_id) references public.community_members(id, organization_id)
+  on delete cascade;
+
+alter table public.community_points_ledger
+  add constraint community_points_community_org_fk
+  foreign key (community_id, organization_id) references public.community_spaces(id, organization_id)
+  on delete cascade,
+  add constraint community_points_member_org_fk
+  foreign key (member_id, organization_id) references public.community_members(id, organization_id)
+  on delete cascade,
+  add constraint community_points_campaign_org_fk
+  foreign key (campaign_id, organization_id) references public.community_campaigns(id, organization_id),
+  add constraint community_points_task_org_fk
+  foreign key (task_id, organization_id) references public.community_tasks(id, organization_id),
+  add constraint community_points_participation_org_fk
+  foreign key (participation_id, organization_id) references public.community_participations(id, organization_id);
+
+alter table public.community_moderation_cases
+  add constraint community_moderation_community_org_fk
+  foreign key (community_id, organization_id) references public.community_spaces(id, organization_id)
+  on delete cascade,
+  add constraint community_moderation_member_org_fk
+  foreign key (member_id, organization_id) references public.community_members(id, organization_id);
+
+alter table public.community_action_jobs
+  add constraint community_actions_community_org_fk
+  foreign key (community_id, organization_id) references public.community_spaces(id, organization_id)
+  on delete cascade;
+
 -- Every community table is tenant-scoped and protected by RLS.
 alter table public.community_spaces enable row level security;
 alter table public.community_channel_policies enable row level security;
@@ -277,7 +356,8 @@ create policy community_campaigns_delete_admin on public.community_campaigns
 create policy community_tasks_select_member on public.community_tasks
   for select to authenticated using (
     exists (select 1 from public.community_campaigns c
-      where c.id = campaign_id and c.organization_id = organization_id
+      where c.id = community_tasks.campaign_id
+        and c.organization_id = community_tasks.organization_id
         and private.is_org_member(c.organization_id))
   );
 create policy community_tasks_insert_admin on public.community_tasks
