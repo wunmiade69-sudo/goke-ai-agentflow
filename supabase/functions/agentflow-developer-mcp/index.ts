@@ -333,11 +333,11 @@ async function callTool(name: string, args: any, ctx: any) {
     const repositoryUrl = String(project.repository_url ?? "").replace(/\.git$/i, "").replace(/\/+$/, "");
     const pullRequestPath = prUrl.startsWith(repositoryUrl + "/") ? prUrl.slice(repositoryUrl.length) : "";
     const validPullRequest = repositoryUrl.includes("github.com")
-      ? /^\\/pull\\/\\d+\\/?$/.test(pullRequestPath)
+      ? /^\/pull\/\d+\/?$/.test(pullRequestPath)
       : repositoryUrl.includes("gitlab.com")
-        ? /^\\/-\\/merge_requests\\/\\d+\\/?$/.test(pullRequestPath)
+        ? /^\/-\/merge_requests\/\d+\/?$/.test(pullRequestPath)
         : repositoryUrl.includes("bitbucket.org")
-          ? /^\\/pull-requests\\/\\d+\\/?$/.test(pullRequestPath)
+          ? /^\/pull-requests\/\d+\/?$/.test(pullRequestPath)
           : false;
     const validCommitSha = /^[a-f0-9]{7,40}$/i.test(commitSha);
     const testSummary = asText(args.test_summary, 3000);
