@@ -2431,19 +2431,6 @@ async function handleWhatsApp(req: Request, url: URL): Promise<Response> {
           const identity = agentSettings.customer_identity && typeof agentSettings.customer_identity === "object" ? agentSettings.customer_identity as Record<string, unknown> : {};
           const publicName = safeString(identity.public_name ?? agentSettings.public_name ?? agent?.name ?? "", 100);
           const escapedName = publicName.replace(/[.*+?^|()[\]\\]/g, (character) => "\\" + character).replaceAll("$", "\\$");
-        if (String(value.metadata?.phone_number_id ?? "") !== String(credentials.phone_number_id)) continue;
-        const textBody = msg.text?.body ?? msg.button?.text ?? msg.interactive?.button_reply?.title ?? msg.interactive?.list_reply?.title ?? "";
-        const safeBody = String(textBody || (msg.type ? "Customer sent a " + msg.type + " message. Please ask them to send text." : "")).slice(0, 4000);
-        if (!msg.id || !msg.from || !safeBody) continue;
-        const profile = value.contacts?.find((c: any) => String(c.wa_id) === String(msg.from));
-        await handleIncoming({
-          channel, provider: "whatsapp", eventId: String(msg.id),
-          externalCustomerId: "whatsapp:" + String(msg.from),
-          externalConversationId: "whatsapp:" + String(msg.from),
-          customerName: safeString(profile?.profile?.name, 160),
-          phone: String(msg.from), message: safeBody, target: String(msg.from)
-        });
-      }").replaceAll("$", "\\$");
           const explicitMention = escapedName.length >= 3 && new RegExp("(?:^|\\s)@?" + escapedName + "(?:\\b|$)", "i").test(safeBody);
           const contextId = safeString(msg.context?.id, 240);
           let isReplyToAgent = false;
