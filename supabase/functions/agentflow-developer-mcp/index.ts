@@ -67,6 +67,76 @@ const skillLibrary: Record<string, { name: string; description: string; instruct
   }
 };
 
+Object.assign(skillLibrary, {
+  "supabase-engineering": {
+    name: "Supabase Engineering",
+    description: "Supabase schema, RLS, Auth, Edge Functions, Storage and Realtime guidance.",
+    instructions: [
+      "Scope MCP access to one target project and use read-only mode for discovery.",
+      "Inspect live migrations and schema before editing; never replay unknown production migration history.",
+      "Prefer additive reversible migrations. Explain backfills and destructive changes.",
+      "Enable RLS and verify tenant-aware policies server-side. Keep service-role keys server-side only.",
+      "Keep provider secrets in managed secrets, not browser code or Git.",
+      "Review authentication, validation, timeouts, idempotency and error handling in Edge Functions."
+    ].join("\\n")
+  },
+  "vercel-deployments": {
+    name: "Vercel Deployments",
+    description: "Preview builds, deployment diagnostics and production release safety.",
+    instructions: [
+      "Use preview deployments to validate code before production promotion.",
+      "Read build and runtime logs; a successful compile is not an end-to-end test.",
+      "Confirm project, branch, commit, framework and environment before a deployment.",
+      "Never promote, roll back, alter domains or change production variables without owner approval.",
+      "Report deployment ID, URL, commit and observed state accurately."
+    ].join("\\n")
+  },
+  "cloudflare-engineering": {
+    name: "Cloudflare Engineering",
+    description: "Workers, Pages, D1, R2, Queues, Durable Objects and Cloudflare integrations.",
+    instructions: [
+      "Use current official Cloudflare documentation and schemas.",
+      "Scope tokens to the narrowest account, zone and capability.",
+      "Store credentials as Workers secrets; never commit tokens.",
+      "Review retry/idempotency, CPU limits, queue delivery, consistency and observability.",
+      "Production DNS, WAF, access and deployment changes require explicit approval."
+    ].join("\\n")
+  },
+  "website-audit": {
+    name: "Website Audit",
+    description: "UX, accessibility, SEO, performance and responsive audits for authorised domains.",
+    instructions: [
+      "Audit only domains the project owner is authorised to test.",
+      "Review primary journeys, mobile layouts, navigation, forms and error states.",
+      "Check keyboard navigation, labels, focus states, contrast and semantic structure.",
+      "Review metadata, indexability and performance where tools permit.",
+      "Report reproducible defects and never claim checks that were not run."
+    ].join("\\n")
+  },
+  "api-integrations": {
+    name: "API and MCP Integrations",
+    description: "OAuth, API and MCP connection patterns for external services.",
+    instructions: [
+      "Verify official endpoint, protocol version, auth and scope from current documentation.",
+      "Prefer OAuth or narrow credentials; never commit secrets or broad tokens.",
+      "Use bounded retries and idempotency keys for writes.",
+      "Validate webhooks, signatures, timestamps and replay protection.",
+      "Distinguish a saved endpoint from an authenticated, tested integration."
+    ].join("\\n")
+  },
+  "cost-management": {
+    name: "Cost Management",
+    description: "Estimate and monitor model, hosting, database and third-party costs.",
+    instructions: [
+      "Use current official price sheets and record assumptions and source dates.",
+      "Separate included allowance, fixed charges, usage charges and overages.",
+      "Distinguish provider-verified billing from agent-reported and model-token estimates.",
+      "Estimate per-task and monthly cost with retries, storage and network included where relevant.",
+      "Budget pauses cannot cancel an already running provider session unless its API supports cancellation."
+    ].join("\\n")
+  }
+});
+
 const sha256 = async (value: string) => {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
   return Array.from(new Uint8Array(digest)).map((v) => v.toString(16).padStart(2, "0")).join("");
