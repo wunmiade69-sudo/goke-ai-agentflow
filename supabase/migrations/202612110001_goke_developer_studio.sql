@@ -169,9 +169,9 @@ begin
     and task.status = 'backlog'
     and not exists (
       select 1
-      from unnest(task.dependency_task_ids) as dependency_id
+      from unnest(task.dependency_task_ids) as dep(dependency_id)
       left join public.developer_tasks as dependency
-        on dependency.id = dependency_id
+        on dependency.id = dep.dependency_id
        and dependency.project_id = task.project_id
        and dependency.organization_id = task.organization_id
       where dependency.id is null
