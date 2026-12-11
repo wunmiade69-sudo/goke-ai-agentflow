@@ -62,6 +62,33 @@ async function createConnectorToken(req: Request, body: any) {
   await writeEvent(project, null, "connector_created", label + " connected to this project.", "user", user.email ?? "Project admin", { provider });
   return json({ ok: true, token: rawToken, tokenPrefix: rawToken.slice(0, 18), provider, projectName: project.name });
 }
+async function manageConnectorTokens(req: Request, body: any) {
+  const user = await authenticatedUser(req);
+  if (!user) return json({ error: "Sign in again before managing project connectors." }, 401);
+  const organizationId = asText(body.organizationId, 64);
+  const projectId = asText(body.projectId, 64);
+  const { data: membership } = await admin.from("organization_members").select("role,status")
+    .eq("organization_id", organizationId).eq("user_id", user.id).eq("status", "active").maybeSingle();
+  if (!membership || !["owner", "admin"].includes(membership.role)) return json({ error: "Only a business owner or admin can manage project connectors." }, 403);
+  const { data: project } = await admin.from("developer_projects").select("id,organization_id,name")
+    .eq("id", projectId).eq("organization_id", organizationId).maybeSingle();
+  if (!project) return json({ error: "Project not found in this business account." }, 404);
+  if (body.action === "list_tokens") {
+    const { data, error } = await admin.from("developer_agent_tokens")
+      .select("id,label,provider,token_prefix,created_at,last_used_at,revoked_at")
+      .eq("project_id", projectId).eq("organization_id", organizationId).order("created_at", { ascending: false });
+    if (error) return json({ error: "Project connectors could not be loaded." }, 500);
+    return json({ ok: true, tokens: data ?? [] });
+  }
+  const tokenId = asText(body.tokenId, 64);
+  if (!tokenId) return json({ error: "A connector ID is required." }, 400);
+  const { data: updated, error } = await admin.from("developer_agent_tokens").update({ revoked_at: new Date().toISOString() })
+    .eq("id", tokenId).eq("project_id", projectId).eq("organization_id", organizationId).is("revoked_at", null)
+    .select("id").maybeSingle();
+  if (error || !updated) return json({ error: "That connector is already revoked or does not belong to this project." }, 404);
+  await writeEvent(project, null, "connector_revoked", "A project coding-agent connector was revoked.", "user", user.email ?? "Project admin", { token_id: tokenId });
+  return json({ ok: true, revoked: true });
+}
 async function loadToken(req: Request) {
   const header = req.headers.get("authorization") ?? "";
   const raw = header.replace(/^Bearer\s+/i, "").trim();
@@ -230,6 +257,7 @@ async function main(req: Request) {
   let body: any;
   try { body = await req.json(); } catch { return json({ error: "Invalid JSON body." }, 400); }
   if (body?.action === "create_token") return await createConnectorToken(req, body);
+  if (body?.action === "list_tokens" || body?.action === "revoke_token") return await manageConnectorTokens(req, body);
   const rpc = body as JsonRpc;
   if (rpc.jsonrpc !== "2.0" || typeof rpc.method !== "string") return json({ error: "A valid JSON-RPC 2.0 request is required." }, 400);
   if (rpc.method === "notifications/initialized" || rpc.method.startsWith("notifications/")) return new Response(null, { status: 202, headers: cors });
