@@ -17,7 +17,7 @@ A small, outbound-only workstation companion that lets an owner/admin control an
 
 - Node.js 22 or later.
 - OpenCode installed on the workstation.
-- A healthy local OpenCode background service. Start OpenCode in the intended project, then run opencode service start if needed.
+- A healthy local OpenCode background service. Start OpenCode in the intended project, then run opencode serve --service if needed.
 - A local Goke AI AgentFlow checkout with the public Supabase URL and publishable/anon key in .env.local or .env. These are public client credentials; never use a service-role key here.
 
 ## Install
