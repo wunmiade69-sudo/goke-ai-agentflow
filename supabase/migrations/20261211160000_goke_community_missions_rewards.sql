@@ -357,6 +357,7 @@ as $$
     and m.organization_id=l.organization_id and m.community_id=l.community_id
   where l.organization_id=p_organization_id and l.community_id=p_community_id
   group by m.id,m.display_name,m.username
+  having sum(l.points) > 0
   order by sum(l.points) desc, max(l.created_at) asc
   limit greatest(1,least(coalesce(p_limit,10),50));
 $$;
