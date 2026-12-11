@@ -1,196 +1,332 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { AlertTriangle, ArrowUpRight, CheckCircle2, Copy, ExternalLink, KeyRound, Monitor, ShieldCheck, Smartphone, Terminal } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import {
+  AlertTriangle, Check, CheckCircle2, Clock3, Copy, Laptop, LoaderCircle,
+  Plus, RefreshCw, Send, ShieldAlert, Square, Wifi, WifiOff, XCircle
+} from "lucide-react";
+import { supabase } from "./lib/supabase";
 import "./remote-control.css";
 
-type InstallPromptEvent = Event & {
-  prompt: () => Promise<void>;
-  userChoice: Promise<{ outcome: "accepted" | "dismissed"; platform?: string }>;
+type RemoteDevice = {
+  id: string; device_name: string; status: "active" | "revoked" | "expired";
+  token_prefix: string; created_at: string; last_seen_at: string | null;
+  expires_at: string; revoked_at: string | null;
+};
+type RemoteSession = {
+  session_id: string; title: string; status: "running" | "idle" | "interrupted" | "error";
+  created_at: string | null; updated_at: string | null;
+};
+type RemotePermission = {
+  session_id: string; request_id: string; action: string; resources: string[];
+  message: string; requested_at: string | null;
+};
+type RemoteSnapshot = {
+  device_id: string; workspace_label: string; sessions: RemoteSession[];
+  pending_permissions: RemotePermission[]; updated_at: string;
+};
+type RemoteEvent = {
+  id: string; device_id: string; session_id: string | null; event_type: string;
+  summary: string; metadata: Record<string, unknown>; created_at: string;
 };
 
-const INSTALL_COMMAND = "npm install -g @opencode/cli";
-const PAIR_COMMAND = "opencode pair --remote";
+async function invokeBridge(action: string, body: Record<string, unknown>) {
+  const { data, error } = await supabase.functions.invoke("agentflow-remote-bridge", { body: { action, ...body } });
+  if (error) throw new Error(error.message || "Goke remote bridge request failed.");
+  if (data?.error) throw new Error(String(data.error));
+  return data;
+}
+function timeLabel(value: string | null | undefined) {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }).format(date);
+}
+function isDeviceOnline(device: RemoteDevice) {
+  if (device.status !== "active" || !device.last_seen_at) return false;
+  return Date.now() - new Date(device.last_seen_at).getTime() < 45_000;
+}
 
-export default function RemoteControlPanel() {
-  const [pairLink, setPairLink] = useState("");
-  const [message, setMessage] = useState("");
+export default function RemoteControlPanel({
+  organizationId, projectId, projectName, role
+}: { organizationId: string; projectId: string; projectName: string; role: string }) {
+  const [devices, setDevices] = useState<RemoteDevice[]>([]);
+  const [snapshots, setSnapshots] = useState<RemoteSnapshot[]>([]);
+  const [events, setEvents] = useState<RemoteEvent[]>([]);
+  const [selectedDeviceId, setSelectedDeviceId] = useState("");
+  const [selectedSessionId, setSelectedSessionId] = useState("");
+  const [pairCode, setPairCode] = useState("");
+  const [pairCodeExpiry, setPairCodeExpiry] = useState("");
+  const [deviceName, setDeviceName] = useState("My workstation");
+  const [sessionTitle, setSessionTitle] = useState("Goke remote session");
+  const [prompt, setPrompt] = useState("");
+  const [busy, setBusy] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
-  const [installPrompt, setInstallPrompt] = useState<InstallPromptEvent | null>(null);
+
+  const isAdmin = role === "owner" || role === "admin";
+  const selectedDevice = useMemo(() => devices.find((item) => item.id === selectedDeviceId) ?? null, [devices, selectedDeviceId]);
+  const selectedSnapshot = useMemo(() => snapshots.find((item) => item.device_id === selectedDeviceId) ?? null, [snapshots, selectedDeviceId]);
+  const sessions = selectedSnapshot?.sessions ?? [];
+  const permissions = selectedSnapshot?.pending_permissions ?? [];
+  const sessionEvents = useMemo(
+    () => events.filter((item) => item.device_id === selectedDeviceId && (!selectedSessionId || item.session_id === selectedSessionId)).slice(0, 120),
+    [events, selectedDeviceId, selectedSessionId]
+  );
+  const selectedSession = sessions.find((item) => item.session_id === selectedSessionId) ?? null;
+  const sessionStatus = useMemo(() => {
+    const latest = events.find((item) => item.device_id === selectedDeviceId && item.session_id === selectedSessionId &&
+      ["session.execution.started", "session.execution.succeeded", "session.execution.failed", "session.execution.interrupted", "session.idle"].includes(item.event_type));
+    if (latest?.event_type === "session.execution.started") return "running";
+    if (latest?.event_type === "session.execution.interrupted") return "interrupted";
+    if (latest?.event_type === "session.execution.failed") return "error";
+    if (latest) return "idle";
+    return selectedSession?.status ?? "idle";
+  }, [events, selectedDeviceId, selectedSessionId, selectedSession]);
+
+  const loadState = useCallback(async (quiet = false) => {
+    if (!projectId) return;
+    if (!quiet) setLoading(true);
+    try {
+      const data = await invokeBridge("list_state", { organizationId, projectId });
+      setDevices((data.devices ?? []) as RemoteDevice[]);
+      setSnapshots((data.snapshots ?? []) as RemoteSnapshot[]);
+      setEvents((data.events ?? []) as RemoteEvent[]);
+      const currentIds = new Set<string>((data.devices ?? []).map((item: RemoteDevice) => item.id));
+      if (selectedDeviceId && !currentIds.has(selectedDeviceId)) setSelectedDeviceId("");
+      if (!selectedDeviceId) {
+        const first = (data.devices ?? []).find((item: RemoteDevice) => item.status === "active");
+        if (first) setSelectedDeviceId(first.id);
+      }
+      setError("");
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : "Remote workstation state could not be loaded.");
+    } finally {
+      setLoading(false);
+    }
+  }, [organizationId, projectId, selectedDeviceId]);
 
   useEffect(() => {
-    const handleInstallPrompt = (event: Event) => {
-      event.preventDefault();
-      setInstallPrompt(event as InstallPromptEvent);
-    };
-    window.addEventListener("beforeinstallprompt", handleInstallPrompt);
-    return () => window.removeEventListener("beforeinstallprompt", handleInstallPrompt);
-  }, []);
+    void loadState(false);
+    const refresh = window.setInterval(() => void loadState(true), 4000);
+    return () => window.clearInterval(refresh);
+  }, [loadState]);
 
-  async function copyText(value: string) {
+  useEffect(() => {
+    if (sessions.length && !sessions.some((item) => item.session_id === selectedSessionId)) {
+      setSelectedSessionId(sessions[0].session_id);
+    }
+    if (!sessions.length) setSelectedSessionId("");
+  }, [selectedDeviceId, selectedSnapshot?.updated_at, sessions, selectedSessionId]);
+
+  async function copyText(value: string, success = "Copied to clipboard.") {
     try {
       await navigator.clipboard.writeText(value);
       setError("");
-      setMessage("Command copied. Run it on the workstation that has your OpenCode project.");
+      setNotice(success);
     } catch {
-      setError("Clipboard access is unavailable in this browser. Select and copy the command manually.");
+      setError("Clipboard access is unavailable. Select the text and copy it manually.");
     }
   }
 
-  async function installOnPhone() {
-    if (!installPrompt) {
-      setMessage("On Android Chrome, open the browser menu and choose Install app or Add to Home screen.");
-      return;
-    }
-    await installPrompt.prompt();
-    const result = await installPrompt.userChoice;
-    setInstallPrompt(null);
-    setMessage(result.outcome === "accepted" ? "Goke is being added to your home screen." : "Installation was dismissed. You can install it later from the browser menu.");
-  }
-
-  function openPairedWorkspace(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setError("");
-    setMessage("");
-    let parsed: URL;
+  async function createPairCode() {
+    if (!isAdmin) return;
+    setBusy("pair"); setNotice(""); setError("");
     try {
-      parsed = new URL(pairLink.trim());
-    } catch {
-      setError("Paste the complete one-time pairing URL printed by OpenCode.");
-      return;
-    }
-    if (parsed.protocol !== "https:" || !parsed.pathname.includes("/auth/connect/") || parsed.username || parsed.password) {
-      setError("This does not look like an OpenCode HTTPS pairing link. Use the one-time /auth/connect/ link from opencode pair --remote.");
-      return;
-    }
-    const anchor = document.createElement("a");
-    anchor.href = parsed.toString();
-    anchor.target = "_blank";
-    anchor.rel = "noopener noreferrer";
-    anchor.referrerPolicy = "no-referrer";
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-    setPairLink("");
-    setMessage("The one-time pairing link was opened in a new tab. Complete the OpenCode sign-in there; the link expires after five minutes and can be used once.");
+      const data = await invokeBridge("create_pair_code", { organizationId, projectId });
+      setPairCode(String(data.code ?? ""));
+      setPairCodeExpiry(String(data.expires_at ?? ""));
+      setNotice("One-time pairing code created. It expires in five minutes and can only be used once.");
+    } catch (pairError) {
+      setError(pairError instanceof Error ? pairError.message : "Pairing code could not be created.");
+    } finally { setBusy(""); }
   }
+
+  async function queueCommand(commandType: string, payload: Record<string, unknown>, label: string) {
+    if (!isAdmin || !selectedDeviceId) return null;
+    setBusy(commandType); setNotice(""); setError("");
+    try {
+      const data = await invokeBridge("queue_command", { organizationId, projectId, deviceId: selectedDeviceId, commandType, payload });
+      setNotice(label + " queued. The workstation must be online to receive it.");
+      await loadState(true);
+      return data.command;
+    } catch (commandError) {
+      setError(commandError instanceof Error ? commandError.message : "Remote command could not be queued.");
+      return null;
+    } finally { setBusy(""); }
+  }
+
+  async function createSession() {
+    const title = sessionTitle.trim() || "Goke remote session";
+    const result = await queueCommand("session.create", { title }, "New session");
+    if (result) setSessionTitle("Goke remote session");
+  }
+  async function sendPrompt(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selectedSessionId || !prompt.trim()) return;
+    const result = await queueCommand("session.prompt", { session_id: selectedSessionId, text: prompt.trim() }, "Message");
+    if (result) setPrompt("");
+  }
+  async function stopSession() {
+    if (!selectedSessionId) return;
+    await queueCommand("session.interrupt", { session_id: selectedSessionId }, "Stop request");
+  }
+  async function replyPermission(permission: RemotePermission, response: "once" | "reject") {
+    await queueCommand("permission.reply", {
+      session_id: permission.session_id, request_id: permission.request_id, response
+    }, response === "once" ? "One-time approval" : "Rejection");
+  }
+  async function revokeDevice(device: RemoteDevice) {
+    if (!isAdmin || !window.confirm("Revoke " + device.device_name + "? This workstation will no longer be able to connect to Goke.")) return;
+    setBusy("revoke");
+    try {
+      await invokeBridge("revoke_device", { organizationId, projectId, deviceId: device.id });
+      setNotice(device.device_name + " has been revoked.");
+      setPairCode("");
+      await loadState(true);
+    } catch (revokeError) {
+      setError(revokeError instanceof Error ? revokeError.message : "Workstation could not be revoked.");
+    } finally { setBusy(""); }
+  }
+
+  const pairCommand = pairCode
+    ? "node tools/goke-remote-bridge/bridge.mjs pair --code '" + pairCode + "' --app-root '<GOKE_APP_FOLDER>' --workspace '<PROJECT_FOLDER>' --device-name '" + deviceName.replace(/'/g, "") + "'"
+    : "";
+
+  if (!projectId) return <div className="remote-empty">Select a Developer Studio project before pairing a workstation.</div>;
 
   return (
-    <div className="remote-control">
-      <div className="remote-control-heading">
+    <div className="remote-dashboard">
+      <div className="remote-dashboard-header">
         <div>
           <div className="eyebrow">GOKE MOBILE DEVELOPER CONTROL</div>
-          <h2>OpenCode from your phone</h2>
-          <p>Pair your workstation once, then use OpenCode's official web interface from Chrome on your phone or another browser.</p>
+          <h2>Control OpenCode from your phone</h2>
+          <p>Connect Goke to an OpenCode process running on your own workstation. Sessions stay inside the selected project folder.</p>
         </div>
-        <span className="remote-control-live"><span /> Secure pairing</span>
+        <div className="remote-dashboard-status">
+          {selectedDevice && isDeviceOnline(selectedDevice)
+            ? <span className="remote-pill online"><Wifi size={13}/> Workstation online</span>
+            : <span className="remote-pill offline"><WifiOff size={13}/> Workstation offline</span>}
+          <button className="button ghost small" type="button" onClick={() => void loadState(false)} disabled={loading}><RefreshCw size={14}/> Refresh</button>
+        </div>
       </div>
 
-      {(message || error) && (
-        <div className={"remote-feedback " + (error ? "is-error" : "is-success")} role="status">
-          {error ? <AlertTriangle size={16} /> : <CheckCircle2 size={16} />}
-          <span>{error || message}</span>
-        </div>
-      )}
+      {(notice || error) && <div className={"remote-feedback " + (error ? "is-error" : "is-success")} role="status">
+        {error ? <AlertTriangle size={15}/> : <CheckCircle2 size={15}/>}<span>{error || notice}</span>
+      </div>}
+      {!isAdmin && <div className="remote-policy"><ShieldAlert size={16}/> Only project owners and admins can pair workstations, send commands or approve OpenCode permissions.</div>}
 
-      <section className="remote-hero">
-        <div className="remote-hero-icon"><Smartphone size={22} /></div>
-        <div>
-          <span className="eyebrow light">WORKSTATION → PHONE</span>
-          <h3>Your coding session, away from your desk.</h3>
-          <p>OpenCode keeps running on your own computer. Its pairing tunnel connects your phone to that workstation without exposing a raw SSH port or asking Goke to store your terminal credentials.</p>
+      <section className="remote-pair-panel">
+        <div className="remote-section-title">
+          <div><div className="eyebrow">PAIR A TRUSTED DEVICE</div><h3>Workstations</h3></div>
+          <span className="remote-count">{devices.length} paired</span>
         </div>
-        <div className="remote-hero-facts">
-          <span><CheckCircle2 size={14} /> Live session output</span>
-          <span><CheckCircle2 size={14} /> Permission approvals</span>
-          <span><CheckCircle2 size={14} /> Stop and continue work</span>
+        <div className="remote-device-list">
+          {devices.map((device) => <article key={device.id} className={"remote-device " + (selectedDeviceId === device.id ? "selected" : "")}>
+            <button type="button" className="remote-device-select" onClick={() => setSelectedDeviceId(device.id)}>
+              <span className="remote-device-icon"><Laptop size={18}/></span>
+              <span className="remote-device-copy">
+                <strong>{device.device_name}</strong>
+                <small>{isDeviceOnline(device) ? "Connected · last seen " + timeLabel(device.last_seen_at) : device.status === "active" ? "Offline · last seen " + timeLabel(device.last_seen_at) : "Revoked"}</small>
+              </span>
+              <span className={"remote-device-state " + (isDeviceOnline(device) ? "online" : "offline")}>{isDeviceOnline(device) ? "Online" : device.status}</span>
+            </button>
+            {isAdmin && device.status === "active" && <button type="button" className="remote-revoke" onClick={() => void revokeDevice(device)} disabled={busy === "revoke"}>Revoke</button>}
+          </article>)}
+          {!devices.length && <div className="remote-empty">No workstations are paired with this project yet.</div>}
+        </div>
+
+        <div className="remote-pair-form">
+          <div>
+            <strong>Pair a new workstation</strong>
+            <p>Generate a one-time code, then pair the local bridge on the computer that contains the OpenCode project.</p>
+          </div>
+          <div className="remote-pair-actions">
+            <label>Device label<input value={deviceName} onChange={(event) => setDeviceName(event.target.value)} maxLength={80} placeholder="My workstation"/></label>
+            <button className="button primary" type="button" onClick={() => void createPairCode()} disabled={!isAdmin || busy === "pair"}>
+              {busy === "pair" ? <LoaderCircle className="spin" size={15}/> : <Plus size={15}/>} Generate one-time code
+            </button>
+          </div>
+          {pairCode && <div className="remote-pair-code">
+            <div><span className="eyebrow">ONE-TIME PAIRING CODE</span><strong>{pairCode}</strong><small>Expires {timeLabel(pairCodeExpiry)} · usable once only</small></div>
+            <button className="button ghost small" type="button" onClick={() => void copyText(pairCode, "Pairing code copied. Do not share it.")}><Copy size={14}/> Copy code</button>
+          </div>}
+          {pairCode && <div className="remote-setup-commands">
+            <div className="remote-command-row"><small>1. Install the local bridge from your Goke repository root</small><code>npm --prefix tools/goke-remote-bridge install</code><button type="button" onClick={() => void copyText("npm --prefix tools/goke-remote-bridge install")}><Copy size={13}/></button></div>
+            <div className="remote-command-row"><small>2. Pair it with your selected coding project</small><code>{pairCommand}</code><button type="button" onClick={() => void copyText(pairCommand, "Pairing command copied.")}><Copy size={13}/></button></div>
+            <p>The Goke app folder must contain its local Supabase URL and publishable key in .env.local or .env. The workspace folder is the codebase OpenCode should control. The pairing code expires in five minutes.</p>
+          </div>}
         </div>
       </section>
 
-      <section className="remote-steps">
-        <article className="remote-step">
-          <div className="remote-step-number">01</div>
-          <div className="remote-step-content">
-            <div className="remote-step-title"><Monitor size={17} /><h3>On your computer</h3></div>
-            <p>Install the OpenCode CLI once. Open a terminal in the project folder you want to work on.</p>
-            <div className="remote-command">
-              <code>{INSTALL_COMMAND}</code>
-              <button type="button" onClick={() => void copyText(INSTALL_COMMAND)} aria-label="Copy OpenCode install command"><Copy size={15} /> Copy</button>
+      {selectedDevice && <section className="remote-workspace-panel">
+        <div className="remote-section-title">
+          <div><div className="eyebrow">REMOTE WORKSPACE</div><h3>{selectedSnapshot?.workspace_label || selectedDevice.device_name}</h3></div>
+          <span className={"remote-pill " + (isDeviceOnline(selectedDevice) ? "online" : "offline")}>{isDeviceOnline(selectedDevice) ? "Connected" : "Waiting for workstation"}</span>
+        </div>
+        {!isDeviceOnline(selectedDevice) && <div className="remote-policy"><WifiOff size={15}/> Start the bridge process on the paired workstation. Commands expire after two minutes if not received.</div>}
+
+        <div className="remote-workspace-grid">
+          <div className="remote-session-list">
+            <div className="remote-subheading"><strong>OpenCode sessions</strong><span>{sessions.length}</span></div>
+            <div className="remote-new-session">
+              <input value={sessionTitle} onChange={(event) => setSessionTitle(event.target.value)} maxLength={120} aria-label="New session title" placeholder="Session title"/>
+              <button type="button" className="button ghost small" onClick={() => void createSession()} disabled={!isAdmin || !isDeviceOnline(selectedDevice) || !!busy}><Plus size={14}/> New</button>
+            </div>
+            <div className="remote-session-options">
+              {sessions.map((session) => <button type="button" key={session.session_id} className={"remote-session-option " + (selectedSessionId === session.session_id ? "active" : "")} onClick={() => setSelectedSessionId(session.session_id)}>
+                <span><strong>{session.title}</strong><small>{timeLabel(session.updated_at || session.created_at)}</small></span>
+                {selectedSessionId === session.session_id && <Check size={14}/>}
+              </button>)}
+              {!sessions.length && <div className="remote-empty compact">No sessions found in this workspace. Create one to start.</div>}
             </div>
           </div>
-        </article>
-        <article className="remote-step">
-          <div className="remote-step-number">02</div>
-          <div className="remote-step-content">
-            <div className="remote-step-title"><KeyRound size={17} /><h3>Start secure remote pairing</h3></div>
-            <p>Run this in the same workstation environment. OpenCode asks you to confirm remote access the first time. Keep the generated link private.</p>
-            <div className="remote-command">
-              <code>{PAIR_COMMAND}</code>
-              <button type="button" onClick={() => void copyText(PAIR_COMMAND)} aria-label="Copy OpenCode pairing command"><Copy size={15} /> Copy</button>
+
+          <div className="remote-session-detail">
+            <div className="remote-session-detail-top">
+              <div><strong>{selectedSession?.title || "Select a session"}</strong><small>{selectedSession ? selectedSession.session_id : "No session selected"}</small></div>
+              {selectedSession && <span className={"remote-pill " + (sessionStatus === "running" ? "online" : sessionStatus === "error" ? "offline" : "")}>{sessionStatus}</span>}
+              <button className="button ghost small" type="button" disabled={!isAdmin || !selectedSessionId || !isDeviceOnline(selectedDevice) || !!busy} onClick={() => void stopSession()}><Square size={13}/> Stop</button>
             </div>
-            <div className="remote-step-tip"><ShieldCheck size={15} /> OpenCode generates a one-use link that expires after five minutes and also displays a QR code. Scan it directly with your phone, or paste the link below.</div>
-          </div>
-        </article>
-        <article className="remote-step">
-          <div className="remote-step-number">03</div>
-          <div className="remote-step-content">
-            <div className="remote-step-title"><Smartphone size={17} /><h3>Open your paired workspace</h3></div>
-            <p>Paste the HTTPS pairing link printed by OpenCode. It is validated as an OpenCode pairing route and opened without saving it in Goke.</p>
-            <form className="remote-pair-form" onSubmit={openPairedWorkspace}>
-              <label htmlFor="opencode-pair-link">One-time OpenCode pairing link</label>
-              <input
-                id="opencode-pair-link"
-                type="url"
-                inputMode="url"
-                autoComplete="off"
-                spellCheck={false}
-                value={pairLink}
-                onChange={(event) => setPairLink(event.target.value)}
-                placeholder="https://…/auth/connect/…"
-                required
-              />
-              <button className="button primary" type="submit" disabled={!pairLink.trim()}>
-                Open paired workspace <ArrowUpRight size={16} />
-              </button>
+            <div className="remote-output" aria-live="polite">
+              {sessionEvents.map((item) => <article key={item.id} className={"remote-output-event " + (item.metadata?.stream === "assistant_text" ? "assistant" : "")}>
+                <small><span>{item.event_type.replaceAll(".", " ")}</span><time>{timeLabel(item.created_at)}</time></small>
+                <p>{item.summary}</p>
+              </article>)}
+              {!sessionEvents.length && <div className="remote-empty compact">Live session activity will appear here when the bridge is online.</div>}
+            </div>
+            <form className="remote-prompt-form" onSubmit={sendPrompt}>
+              <label htmlFor="remote-session-prompt">Send a message or continue this session</label>
+              <textarea id="remote-session-prompt" rows={3} value={prompt} onChange={(event) => setPrompt(event.target.value)} maxLength={9000} placeholder="Describe the next task or tell OpenCode where to continue…" disabled={!selectedSessionId || !isAdmin}/>
+              <div><small>{prompt.length}/9000 · OpenCode's own tool permissions remain active.</small>
+                <button className="button primary" type="submit" disabled={!isAdmin || !selectedSessionId || !prompt.trim() || !isDeviceOnline(selectedDevice) || !!busy}><Send size={14}/> Send / continue</button>
+              </div>
             </form>
           </div>
-        </article>
-      </section>
+        </div>
 
-      <section className="remote-capabilities">
-        <div className="remote-capability">
-          <Terminal size={18} />
-          <div><strong>Live task output</strong><p>Watch streamed session messages, execution events, tool activity and results in OpenCode's web interface.</p></div>
+        <div className="remote-permissions">
+          <div className="remote-subheading"><strong><ShieldAlert size={15}/> Permission approvals</strong><span>{permissions.length} pending</span></div>
+          {permissions.map((permission) => <article key={permission.request_id} className="remote-permission-card">
+            <div><strong>{permission.action}</strong><p>{permission.message || "OpenCode is requesting permission for this action."}</p>
+              {permission.resources.length > 0 && <small>{permission.resources.join(" · ")}</small>}
+            </div>
+            <div className="remote-permission-actions">
+              <button type="button" className="button ghost small" onClick={() => void replyPermission(permission, "reject")} disabled={!isAdmin || !isDeviceOnline(selectedDevice) || !!busy}><XCircle size={13}/> Reject</button>
+              <button type="button" className="button primary small" onClick={() => void replyPermission(permission, "once")} disabled={!isAdmin || !isDeviceOnline(selectedDevice) || !!busy}><CheckCircle2 size={13}/> Approve once</button>
+            </div>
+          </article>)}
+          {!permissions.length && <div className="remote-empty compact">No OpenCode permission requests are waiting.</div>}
         </div>
-        <div className="remote-capability">
-          <ShieldCheck size={18} />
-          <div><strong>Permission approvals</strong><p>Review tool permission requests before allowing or rejecting sensitive operations.</p></div>
-        </div>
-        <div className="remote-capability">
-          <Monitor size={18} />
-          <div><strong>Stop and resume</strong><p>Interrupt a running session and continue the same project session when you are ready.</p></div>
-        </div>
-      </section>
+      </section>}
 
       <section className="remote-security-note">
-        <ShieldCheck size={18} />
-        <div>
-          <strong>Security boundaries</strong>
-          <p>The remote tunnel exposes your OpenCode server to the internet, so only enable it on a workstation you control and accept OpenCode's access warning deliberately. Treat the pairing URL like a password: it is one-use and short-lived. Goke does not receive or store the OpenCode session token, provider keys, terminal output or permission decisions.</p>
-          <p>When finished, disable remote access on the workstation with <code>opencode service set remote false</code>. To stop the OpenCode background service as well, run <code>opencode service stop</code>. Do not use auto-approve for untrusted work.</p>
+        <ShieldAlert size={16}/>
+        <div><strong>Access and safety</strong>
+          <p>Goke sends typed prompts and one-time permission decisions only to the paired OpenCode workspace. The bridge opens no inbound shell port, never forwards hidden reasoning or raw tool arguments, and redacts common credential patterns in streamed assistant text.</p>
+          <p>Keep OpenCode's native permission prompts enabled. Revoke a workstation immediately if it is lost or no longer trusted. The bridge credential expires after 30 days.</p>
         </div>
       </section>
-
-      <section className="remote-install-card">
-        <div className="remote-install-icon"><Smartphone size={19} /></div>
-        <div>
-          <strong>Use Goke like an Android app</strong>
-          <p>This remote-control screen is mobile-ready and installable as a home-screen web app. A signed native APK is a separate next phase; it is not being represented as already built.</p>
-        </div>
-        <button className="button ghost" type="button" onClick={() => void installOnPhone()}>
-          {installPrompt ? "Install Goke" : "Add to home screen"} <ArrowUpRight size={15} />
-        </button>
-      </section>
-
-      <p className="remote-footnote">OpenCode is the remote execution engine. Goke provides the project workspace and pairing hand-off; the native OpenCode web client owns its live session UI and approval controls.</p>
+      <div className="remote-footnote"><Clock3 size={13}/> Device heartbeat and session state refresh automatically. Last activity: {timeLabel(selectedDevice?.last_seen_at)}. Project: {projectName}.</div>
     </div>
   );
 }
