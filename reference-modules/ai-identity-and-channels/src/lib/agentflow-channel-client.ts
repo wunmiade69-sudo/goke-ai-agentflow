@@ -130,6 +130,8 @@ export class AgentflowGatewayClient {
       failed: number;
       account?: string;
       baselineEstablished?: boolean;
+      moreAvailable?: boolean;
+      retryPending?: boolean;
     }>("x-sync", { channelId });
   }
 
