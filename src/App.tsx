@@ -10,8 +10,9 @@ import { supabase } from './lib/supabase';
 import { AgentflowGatewayClient, type AgentflowChannel } from '../reference-modules/ai-identity-and-channels/src/lib/agentflow-channel-client';
 import DeveloperStudio from './DeveloperStudio';
 import AgentCapabilities from './AgentCapabilities';
+import CommunityOperations from './CommunityOperations';
 
-type Page = 'overview' | 'agents' | 'customers' | 'tasks' | 'knowledge' | 'automations' | 'channels' | 'inbox' | 'approvals' | 'capabilities' | 'developer' | 'usage' | 'settings';
+type Page = 'overview' | 'agents' | 'customers' | 'tasks' | 'knowledge' | 'automations' | 'channels' | 'community' | 'inbox' | 'approvals' | 'capabilities' | 'developer' | 'usage' | 'settings';
 type Agent = {
   id: string; organization_id: string; name: string; description: string; agent_type: string;
   status: string; autonomy_level: string; model_provider: string; model_name: string;
@@ -92,6 +93,7 @@ const navigation: { id: Page; label: string; icon: typeof LayoutDashboard }[] = 
   { id: 'knowledge', label: 'Business knowledge', icon: Database },
   { id: 'automations', label: 'Workflows', icon: CalendarClock },
   { id: 'channels', label: 'Channels', icon: Globe },
+  { id: 'community', label: 'Community Operations', icon: Activity },
   { id: 'approvals', label: 'Action approvals', icon: ShieldCheck },
   { id: 'capabilities', label: 'Agent skills & tools', icon: Sparkles },
   { id: 'developer', label: 'Developer Studio', icon: Code2 },
@@ -109,7 +111,7 @@ const blankAgent = {
 };
 const pageTitle: Record<Page, string> = {
   overview: 'Overview', agents: 'AI agents', customers: 'Customers', tasks: 'Tasks', knowledge: 'Business knowledge',
-  channels: 'Channels', inbox: 'Inbox', approvals: 'Action approvals', capabilities: 'Agent skills & tools', developer: 'Developer Studio', automations: 'Workflows',
+  channels: 'Channels', community: 'Community Operations', inbox: 'Inbox', approvals: 'Action approvals', capabilities: 'Agent skills & tools', developer: 'Developer Studio', automations: 'Workflows',
   usage: 'Plan & billing', settings: 'Business settings'
 };
 
@@ -1323,6 +1325,8 @@ export default function App() {
 
     if (page === 'developer') return <DeveloperStudio organizationId={org.id} userId={session.user.id} role={role} />;
 
+    if (page === 'community') return <CommunityOperations organizationId={org.id} role={role} currentUserId={session.user.id} />;
+
     if (page === 'overview') return <>
       <PageHeading eyebrow="BUSINESS OVERVIEW" title="Good to have you here." text="A clear view of what your agents are doing and what needs attention." action={(role === 'owner' || role === 'admin') ? <button className="button primary" onClick={() => openAgentForm()}><Plus size={16} /> Create an agent</button> : null} />
       <div className="metrics">{metric('Active agents', String(activeAgents), agents.length + ' in this business', Bot)}{metric('Open conversations', String(openConversations), conversations.length + ' recorded', MessageCircle)}{metric('Pending approvals', String(pendingApprovals), 'Waiting for your review', ShieldCheck)}{metric('Recent activity', String(usage.length), 'Actions recorded', Activity)}</div>
@@ -1496,7 +1500,7 @@ export default function App() {
   }
 
   return <div className="app-shell">
-    <aside className={'sidebar ' + (mobileMenu ? 'mobile-open' : '')}><Brand /><div className="business-switch"><div className="business-avatar">{initials(org.name)}</div><div className="business-copy"><strong>{org.name}</strong><small>{pretty(role)} · Business</small></div><ChevronDown size={14} /></div><div className="nav-caption">YOUR BUSINESS</div><nav className="side-nav">{navigation.map((item) => <button className={'nav-item ' + (page === item.id ? 'active' : '')} key={item.id} onClick={() => { setPage(item.id); setMobileMenu(false); }}><item.icon size={17} /><span>{item.label}</span>{item.id === 'approvals' && pendingApprovals > 0 && <b>{pendingApprovals}</b>}</button>)}</nav><div className="sidebar-bottom"><div className="plan-card"><Sparkles size={16} /><div><strong>{pretty(subscription?.plan_code ?? 'starter')} plan</strong><small>{statusLabel(subscription?.status ?? 'trial')}</small></div><ArrowUpRight size={14} /></div><div className="profile-row"><div className="profile-avatar">{initials(session.user.email ?? 'User')}</div><div className="profile-copy"><strong>{session.user.email}</strong><small>Business account</small></div><button className="icon-button inverse" onClick={() => void signOut()}><LogOut size={15} /></button></div></div></aside>
+    <aside className={'sidebar ' + (mobileMenu ? 'mobile-open' : '')}><Brand /><div className="business-switch"><div className="business-avatar">{initials(org.name)}</div><div className="business-copy"><strong>{org.name}</strong><small>{pretty(role)} · Business</small></div><ChevronDown size={14} /></div><div className="nav-caption">YOUR BUSINESS</div><nav className="side-nav">{navigation.filter((item) => item.id !== 'community' || role === 'owner' || role === 'admin').map((item) => <button className={'nav-item ' + (page === item.id ? 'active' : '')} key={item.id} onClick={() => { setPage(item.id); setMobileMenu(false); }}><item.icon size={17} /><span>{item.label}</span>{item.id === 'approvals' && pendingApprovals > 0 && <b>{pendingApprovals}</b>}</button>)}</nav><div className="sidebar-bottom"><div className="plan-card"><Sparkles size={16} /><div><strong>{pretty(subscription?.plan_code ?? 'starter')} plan</strong><small>{statusLabel(subscription?.status ?? 'trial')}</small></div><ArrowUpRight size={14} /></div><div className="profile-row"><div className="profile-avatar">{initials(session.user.email ?? 'User')}</div><div className="profile-copy"><strong>{session.user.email}</strong><small>Business account</small></div><button className="icon-button inverse" onClick={() => void signOut()}><LogOut size={15} /></button></div></div></aside>
     {mobileMenu && <button className="mobile-scrim" aria-label="Close menu" onClick={() => setMobileMenu(false)} />}
     <main className="main-area"><header className="topbar"><div className="topbar-left"><button className="mobile-menu" aria-label="Open navigation menu" aria-expanded={mobileMenu} onClick={() => setMobileMenu(true)}><Menu size={19} /></button><div className="breadcrumb">Business <span>/</span> {pageTitle[page]}</div></div><div className="topbar-right"><span className="live-indicator"><i className={'status-dot ' + (health?.status === 'ok' ? 'online' : '')} />{health?.status === 'ok' ? 'AgentFlow ready' : 'AgentFlow checking'}</span><button className="icon-button" onClick={() => void loadBusinessAccount()} title="Refresh business account"><RefreshCw size={16} /></button><div className="topbar-avatar">{initials(session.user.email ?? 'User')}</div></div></header><div className="page-content">{error && <div className="notice error global-error"><AlertCircle size={16} /><span>{error}</span><button className="notice-close" onClick={() => setError('')}><X size={14} /></button></div>}{renderPage()}</div></main>
 
