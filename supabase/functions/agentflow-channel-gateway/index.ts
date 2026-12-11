@@ -379,6 +379,16 @@ async function configureChannel(req: Request): Promise<Response> {
     if (!accessToken || !appSecret || !/^\d+$/.test(phoneNumberId) || !/^\d+$/.test(wabaId)) {
       return json({ error: "WhatsApp requires a Cloud API access token, App Secret, Phone Number ID and WhatsApp Business Account ID." }, 400, req.headers.get("origin") || "*");
     }
+    const sameWhatsAppIdentity =
+      safeString(existing?.settings?.phone_number_id, 100) === phoneNumberId &&
+      safeString(existing?.settings?.waba_id, 100) === wabaId;
+    if (!sameWhatsAppIdentity) {
+      delete settings.whatsapp_groups_enabled;
+      delete settings.whatsapp_groups_eligibility_confirmed_by;
+      delete settings.whatsapp_groups_eligibility_confirmed_at;
+      delete settings.whatsapp_groups_webhook_fields;
+      delete settings.whatsapp_groups_webhooks_configured;
+    }
     let phone: any;
     try {
       phone = await graphApi("https://graph.facebook.com/" + GRAPH_VERSION + "/" + phoneNumberId + "?fields=display_phone_number,verified_name", accessToken);
@@ -2136,6 +2146,11 @@ async function ensureWhatsAppGroup(channel: Channel, groupId: string, details: R
 async function recordWhatsAppGroupMember(channel: Channel, community: WhatsAppGroupSpace, participant: any, membershipStatus: "member" | "left" | "observed", eventId: string, activity = false): Promise<void> {
   const externalId = safeString(participant?.wa_id ?? participant?.user_id ?? participant?.recipient_user_id ?? participant?.recipientUserId ?? participant?.input ?? participant?.id, 200);
   if (!externalId) return;
+  if (eventId) {
+    const { data: alreadyRecorded } = await admin.from("community_member_events").select("id")
+      .eq("community_id", community.id).eq("platform_event_id", eventId).maybeSingle();
+    if (alreadyRecorded) return;
+  }
   const profile = participant?.customer_profile ?? participant?.customerProfile ?? participant?.profile ?? {};
   const displayName = safeString(profile?.name ?? participant?.name, 160) || null;
   const username = safeString(profile?.username ?? participant?.username, 100) || null;
@@ -2194,16 +2209,20 @@ async function handleWhatsAppGroupMetadata(channel: Channel, field: string, valu
       metadata: { provider: "whatsapp", field, event_type: eventType, request_id: requestId || null }
     }, { onConflict: "community_id,platform_event_id", ignoreDuplicates: true });
     if (field !== "group_participants_update") continue;
+    const { data: policy } = await admin.from("community_channel_policies").select("enabled,track_members")
+      .eq("organization_id", channel.organization_id).eq("community_id", community.id).maybeSingle();
+    if (!policy?.enabled || !policy.track_members) continue;
     const added = Array.isArray(group.added_participants) ? group.added_participants : Array.isArray(group.addedParticipants) ? group.addedParticipants : [];
     const removed = Array.isArray(group.removed_participants) ? group.removed_participants : Array.isArray(group.removedParticipants) ? group.removedParticipants : [];
     const eventStatus = safeString(group.status, 40);
     const adding = eventType.includes("add") || eventStatus === "added";
+    const removing = eventType.includes("remove") || eventStatus === "removed" || eventStatus === "left";
     const one = group.wa_id || group.waId || group.input || group.recipient_user_id || group.recipientUserId ? [group] : [];
-    for (const participant of [...added, ...one]) {
+    if (adding) for (const participant of [...added, ...one]) {
       const key = safeString(participant.wa_id ?? participant.waId ?? participant.input ?? participant.recipient_user_id ?? participant.recipientUserId, 180);
-      await recordWhatsAppGroupMember(channel, community, participant, adding ? "member" : "observed", "wa-group-member:" + eventId + ":" + key);
+      await recordWhatsAppGroupMember(channel, community, participant, "member", "wa-group-member:" + eventId + ":" + key);
     }
-    for (const participant of removed) {
+    if (removing) for (const participant of [...removed, ...one]) {
       const key = safeString(participant.wa_id ?? participant.waId ?? participant.input ?? participant.recipient_user_id ?? participant.recipientUserId, 180);
       await recordWhatsAppGroupMember(channel, community, participant, "left", "wa-group-member:" + eventId + ":" + key);
     }
