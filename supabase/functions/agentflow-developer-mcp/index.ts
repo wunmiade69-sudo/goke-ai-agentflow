@@ -274,14 +274,25 @@ async function callTool(name: string, args: any, ctx: any) {
     const changedFiles = Array.isArray(args.changed_files) ? args.changed_files.map((v: unknown) => asText(v, 300)).filter(Boolean).slice(0, 200) : [];
     const suppliedRisks = Array.isArray(args.risk_flags) ? args.risk_flags.map((v: unknown) => asText(v, 160)).filter(Boolean) : [];
     const sensitivePath = changedFiles.some((path: string) => /(^|\/)(\.github\/workflows|supabase\/migrations|auth|billing|payments|secrets|infra|deploy|production)(\/|$)|(^|\/)(\.env|.*secret.*|.*credential.*)$/i.test(path));
-    const evidenceMissing = !commitSha || !/^https:\/\/(www\.)?github\.com\//i.test(prUrl);
-    const risks = [...suppliedRisks, ...(sensitivePath ? ["sensitive_or_production_path"] : []), ...(!testsPassed ? ["tests_not_passed"] : []), ...(evidenceMissing ? ["missing_commit_or_pull_request_evidence"] : [])];
+    const repositoryUrl = String(project.repository_url ?? "").replace(/\\.git$/i, "").replace(/\\/+$/, "");
+    const pullRequestPath = prUrl.startsWith(repositoryUrl + "/") ? prUrl.slice(repositoryUrl.length) : "";
+    const validPullRequest = repositoryUrl.includes("github.com")
+      ? /^\\/pull\\/\\d+\\/?$/.test(pullRequestPath)
+      : repositoryUrl.includes("gitlab.com")
+        ? /^\\/-\\/merge_requests\\/\\d+\\/?$/.test(pullRequestPath)
+        : repositoryUrl.includes("bitbucket.org")
+          ? /^\\/pull-requests\\/\\d+\\/?$/.test(pullRequestPath)
+          : false;
+    const validCommitSha = /^[a-f0-9]{7,40}$/i.test(commitSha);
+    const testSummary = asText(args.test_summary, 3000);
+    const evidenceMissing = !validCommitSha || !validPullRequest || !changedFiles.length || (testsPassed && !testSummary);
+    const risks = [...suppliedRisks, ...(sensitivePath ? ["sensitive_or_production_path"] : []), ...(!testsPassed ? ["tests_not_passed"] : []), ...(!validCommitSha ? ["invalid_commit_sha"] : []), ...(!validPullRequest ? ["pull_request_not_in_project_repository"] : []), ...(evidenceMissing ? ["missing_or_incomplete_completion_evidence"] : [])];
     const requiresHuman = risks.length > 0;
     const status = requiresHuman ? "needs_human_review" : "accepted";
     const { data: updated, error } = await admin.from("developer_tasks").update({
       status, progress_percent: testsPassed ? 100 : task.progress_percent, branch_name: branchName || null,
       commit_sha: commitSha || null, pull_request_url: prUrl || null, tests_passed: testsPassed,
-      test_summary: asText(args.test_summary, 3000), changed_files: changedFiles, risk_flags: risks,
+      test_summary: testSummary, changed_files: changedFiles, risk_flags: risks,
       result_summary: summary, updated_at: new Date().toISOString(), completed_at: requiresHuman ? null : new Date().toISOString()
     }).eq("id", task.id).select("*").single();
     if (error) throw new Error("Task result could not be saved.");
