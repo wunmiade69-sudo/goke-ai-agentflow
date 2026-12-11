@@ -147,6 +147,15 @@ export class AgentflowGatewayClient {
     );
   }
 
+
+  manageWhatsAppGroups<T extends Record<string, unknown>>(input: T) {
+    return this.authorizedPost<{
+      ok: boolean; enabled?: boolean; requestId?: string; inviteLink?: string; synced?: number;
+      status?: string; jobId?: string; providerMessageId?: string; requiredWebhookFields?: string[];
+      groups?: Array<{ id: string; subject: string; status: string }>; message?: string; error?: string;
+    }>("whatsapp-groups", input);
+  }
+
   getWebsiteWidgetScriptUrl(publicIdentifier: string): string {
     if (!/^[A-Za-z0-9_-]{8,100}$/.test(publicIdentifier)) {
       throw new Error("The website channel identifier is invalid.");
