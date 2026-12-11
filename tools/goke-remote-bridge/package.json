@@ -12,6 +12,6 @@
     "test": "node --test"
   },
   "dependencies": {
-    "@opencode/client": "latest"
+    "@opencode/client": "2.5.0"
   }
 }
