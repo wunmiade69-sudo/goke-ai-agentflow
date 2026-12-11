@@ -110,7 +110,7 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
       "Owner instructions:\n" + (project.instructions || "No extra instructions.")
     ].join("\n\n");
     const { data, error } = await supabase.functions.invoke("agentflow-agent-chat", {
-      body: { organizationId, agentId: agent.id, message: prompt }
+      body: { organizationId, agentId: agent.id, developerProjectId: project.id, message: prompt }
     });
     if (error || data?.error || !data?.reply) throw new Error(data?.error || "Goke could not generate the project plan. Check the AI agent connection and retry.");
     const raw = String(data.reply);
@@ -199,7 +199,7 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
     if (!selectedProject || !isAdmin) return;
     const value = Number(budgetDraft);
     if (!Number.isFinite(value) || value <= 0) { setNotice("Budget must be greater than zero."); return; }
-    const { error } = await supabase.from("developer_projects").update({ budget_limit_usd: value, status: Number(selectedProject.reported_external_spend_usd) >= value ? "budget_paused" : "building", updated_at: new Date().toISOString() }).eq("id", selectedProject.id);
+    const { error } = await supabase.from("developer_projects").update({ budget_limit_usd: value, status: Number(selectedProject.reported_external_spend_usd) + Number(selectedProject.goke_spend_usd) >= value ? "budget_paused" : "building", updated_at: new Date().toISOString() }).eq("id", selectedProject.id);
     if (error) setNotice(error.message); else { setNotice("Project budget updated."); await load(true); }
   }
 
@@ -242,7 +242,9 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
   const activeTasks = tasks.filter((task) => ["ready", "backlog", "in_progress", "blocked", "review_pending"].includes(task.status)).length;
   const completedTasks = tasks.filter((task) => task.status === "accepted").length;
   const pendingApprovals = approvals.filter((item) => item.status === "pending").length;
-  const spend = Number(selectedProject?.reported_external_spend_usd ?? 0);
+  const externalSpend = Number(selectedProject?.reported_external_spend_usd ?? 0);
+  const gokeSpend = Number(selectedProject?.goke_spend_usd ?? 0);
+  const totalSpend = externalSpend + gokeSpend;
   const budgetLimit = Number(selectedProject?.budget_limit_usd ?? 0);
   const progress = tasks.length ? Math.round(tasks.reduce((sum, task) => sum + (task.status === "accepted" ? 100 : task.progress_percent), 0) / tasks.length) : 0;
 
@@ -287,11 +289,12 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
           <div className="developer-progress"><div><span>Delivery progress</span><strong>{progress}%</strong></div><div className="developer-progress-track"><i style={{ width: progress + "%" }} /></div></div>
           <div className="developer-metrics">
             <div><span>Tasks accepted</span><strong>{completedTasks}/{tasks.length}</strong></div>
-            <div><span>External agent spend</span><strong>${spend.toFixed(2)}</strong></div>
-            <div><span>Budget remaining</span><strong>${Math.max(0, budgetLimit - spend).toFixed(2)}</strong></div>
+            <div><span>Goke AI spend</span><strong>${gokeSpend.toFixed(4)}</strong></div>
+            <div><span>Coding-agent spend</span><strong>${externalSpend.toFixed(2)}</strong></div>
+            <div><span>Budget remaining</span><strong>${Math.max(0, budgetLimit - totalSpend).toFixed(2)}</strong></div>
           </div>
           {isAdmin && <form className="developer-budget-form" onSubmit={saveBudget}><label>Project budget (USD)<input type="number" min="0.01" step="0.01" value={budgetDraft || String(selectedProject.budget_limit_usd)} onChange={(e) => setBudgetDraft(e.target.value)} /></label><button className="button ghost small">Update budget</button></form>}
-          <small className="developer-footnote">External spend is reported by connected agents and is not provider-verified unless a billing integration is added. Goke's own planning/review inference is metered by your AgentFlow plan. Budget pause is based on reported spend.</small>
+          <small className="developer-footnote">Goke AI spend uses the recorded model token-price estimate. External coding-agent spend is reported by the connected agent and is not provider-verified without a billing integration. Both amounts count toward the project budget; the budget pause prevents new task claims.</small>
         </section>
 
         <section className="panel developer-connect">
