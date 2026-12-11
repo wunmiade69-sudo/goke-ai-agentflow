@@ -43,7 +43,7 @@ jobs:
           cache: true
 
       - name: Type-check the remote workstation Edge Function
-        run: deno check --no-lock supabase/functions/agentflow-remote-bridge/index.ts
+        run: deno check --no-lock --node-modules-dir=none supabase/functions/agentflow-remote-bridge/index.ts
 
       - name: Install frontend dependencies
         run: npm install --no-package-lock --no-audit --no-fund
