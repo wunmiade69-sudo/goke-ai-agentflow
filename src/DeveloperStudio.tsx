@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { Activity, AlertTriangle, ArrowRight, BookOpen, Check, CheckCircle2, Clock3, Copy, ExternalLink, GitBranch, KeyRound, Link2, Plus, Puzzle, RefreshCw, Server, ShieldAlert, ShieldCheck, Sparkles, Terminal, X, XCircle } from "lucide-react";
+import { Activity, AlertTriangle, ArrowRight, BookOpen, Check, CheckCircle2, Clock3, Copy, ExternalLink, GitBranch, KeyRound, Link2, Plus, Puzzle, RefreshCw, Server, ShieldAlert, ShieldCheck, Sparkles, Smartphone, Terminal, X, XCircle } from "lucide-react";
 import { supabase } from "./lib/supabase";
 import "./developer-studio.css";
+import RemoteControlPanel from "./RemoteControlPanel";
 import { developerSkillLibrary, developerSkillMarkdown } from "../supabase/functions/agentflow-developer-mcp/developer-skill-library";
 import { developerConnectorCatalog } from "./developer-connector-catalog";
 
@@ -66,7 +67,7 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
   const [agents, setAgents] = useState<Agent[]>([]);
   const [connectors, setConnectors] = useState<Connector[]>([]);
   const [projectIntegrations, setProjectIntegrations] = useState<ProjectIntegration[]>([]);
-  const [workspaceTab, setWorkspaceTab] = useState<"board" | "skills" | "connections">("board");
+  const [workspaceTab, setWorkspaceTab] = useState<"board" | "skills" | "connections" | "remote">("board");
   const [selectedSkills, setSelectedSkills] = useState<string[]>(["project-planning", "web-research", "supabase-engineering", "vercel-deployments", "cloudflare-engineering", "testing-qa", "security-review", "website-audit", "api-integrations", "cost-management", "browser-automation", "github-workflows"]);
   const [integrationBusy, setIntegrationBusy] = useState("");
   const [supabaseProjectRef, setSupabaseProjectRef] = useState("");
@@ -430,7 +431,9 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
       <button className={workspaceTab === "board" ? "active" : ""} onClick={() => setWorkspaceTab("board")}><GitBranch size={14}/> Project board</button>
       <button className={workspaceTab === "skills" ? "active" : ""} onClick={() => setWorkspaceTab("skills")}><BookOpen size={14}/> Skills & tools</button>
       <button className={workspaceTab === "connections" ? "active" : ""} onClick={() => setWorkspaceTab("connections")}><Link2 size={14}/> MCP & plugins</button>
+      <button className={workspaceTab === "remote" ? "active" : ""} onClick={() => setWorkspaceTab("remote")}><Smartphone size={14}/> Phone control</button>
     </div>
+    {workspaceTab === "remote" && <RemoteControlPanel />}
     {workspaceTab === "skills" && <section className="panel developer-catalog">
       <div className="panel-heading"><div><div className="eyebrow">ON-DEMAND CAPABILITIES</div><h3>Developer skills library</h3></div><span className="count-pill">{ALL_DEVELOPER_SKILLS.length} skills</span></div>
       <p className="muted">Download individual Markdown skills for OpenCode, Codex or Claude Code. Enable only the guidance needed by each project; skills do not grant account or production permissions.</p>
