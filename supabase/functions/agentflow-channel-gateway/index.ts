@@ -1225,7 +1225,7 @@ async function findTelegramCommunity(channelId: string, chatIdOrName: string): P
     .eq("channel_id", channelId).eq("platform_space_id", chatIdOrName).maybeSingle();
   if (!idError && byId) return byId as TelegramCommunity;
   const { data: byName, error: nameError } = await admin.from("community_spaces").select(selection)
-    .eq("channel_id", channelId).ilike("display_name", chatIdOrName).neq("status", "disconnected").limit(2);
+    .eq("channel_id", channelId).eq("display_name", chatIdOrName).neq("status", "disconnected").limit(2);
   if (nameError || !byName || byName.length !== 1) return null;
   return byName[0] as TelegramCommunity;
 }
