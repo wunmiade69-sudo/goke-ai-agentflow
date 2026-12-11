@@ -340,7 +340,7 @@ async function callTool(name: string, args: any, ctx: any) {
     return { tasks: data ?? [] };
   }
   if (name === "claim_next_task") {
-    const pausedStates = ["awaiting_review", "blocked", "budget_paused", "archived"];
+    const pausedStates = ["awaiting_review", "blocked", "budget_paused", "completed", "archived"];
     if (pausedStates.includes(String(project.status))) {
       return { claimed: false, message: "This project is paused (" + project.status + "). A project owner must resolve the review, blocker or budget pause before another task can be claimed." };
     }
@@ -349,7 +349,7 @@ async function callTool(name: string, args: any, ctx: any) {
     const budgetLimit = Number(project.budget_limit_usd ?? 0);
     if (budgetLimit > 0 && externalSpend + gokeSpend >= budgetLimit) {
       await admin.from("developer_projects").update({ status: "budget_paused", updated_at: new Date().toISOString() }).eq("id", project.id);
-      return { claimed: false, message: "The reported project budget has been reached. A project owner must review and increase the budget before work can continue." };
+      return { claimed: false, message: "The combined Goke and coding-agent reported project budget has been reached. A project owner must review and increase the budget before work can continue." };
     }
     const agentName = asText(args.agent_name || token.label || token.provider, 80);
     let query = admin.from("developer_tasks").select("*").eq("project_id", project.id).eq("organization_id", project.organization_id).eq("status", "ready").order("phase").order("created_at").limit(25);
