@@ -3,6 +3,7 @@ import { Activity, AlertCircle, Check, CheckCircle2, Clock3, FileText, Flag, Glo
 import { supabase } from './lib/supabase';
 import './community-operations.css';
 import WhatsAppGroupsPanel from './WhatsAppGroupsPanel';
+import CommunityMissionsPanel from './CommunityMissionsPanel';
 
 
 type Space={id:string;channel_id:string;platform_space_id:string|null;space_type:string;display_name:string;status:string;tracking_enabled:boolean;last_event_at:string|null;created_at:string};
@@ -107,6 +108,7 @@ export default function CommunityOperations({organizationId,role,currentUserId}:
   <div className="community-heading"><div><div className="eyebrow">COMMUNITY OPERATIONS</div><h1>Understand activity. Run better communities.</h1><p>Review observed member activity, configure safeguards, prepare campaigns and audit recorded actions.</p></div><button className="button ghost" onClick={()=>void load(true)} disabled={refreshing}><RefreshCw size={15} className={refreshing?'community-spin':''}/> Refresh data</button></div>
   {error&&<div className="notice error"><AlertCircle size={16}/><span>{error}</span></div>}
   <WhatsAppGroupsPanel organizationId={organizationId} role={role} currentUserId={currentUserId} />
+  <CommunityMissionsPanel organizationId={organizationId} role={role} currentUserId={currentUserId} />
   
   {notice&&<div className="notice success"><CheckCircle2 size={16}/><span>{notice}</span><button className="community-close" onClick={()=>setNotice('')} aria-label="Close notice"><X size={14}/></button></div>}
   <div className="community-metrics">

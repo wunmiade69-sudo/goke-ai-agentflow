@@ -1396,11 +1396,33 @@ async function trackTelegramGroupMessage(
   }
   return { member };
 }
-async function telegramCommunityForPrivateCommand(channel: Channel): Promise<TelegramCommunity | null> {
-  const { data, error } = await admin.from("community_spaces").select("id,organization_id,channel_id,platform_space_id,space_type,display_name,status")
-    .eq("channel_id", channel.id).neq("status", "disconnected").order("created_at", { ascending: false }).limit(2);
+async function telegramCommunityForPrivateCommand(channel: Channel, telegramUserId: string): Promise<TelegramCommunity | null> {
+  const { data: context, error: contextError } = await admin.from("community_telegram_member_context")
+    .select("community_id").eq("organization_id", channel.organization_id)
+    .eq("channel_id", channel.id).eq("telegram_user_id", telegramUserId).maybeSingle();
+  if (!contextError && context?.community_id) {
+    const { data: selected } = await admin.from("community_spaces")
+      .select("id,organization_id,channel_id,platform_space_id,space_type,display_name,status")
+      .eq("id", context.community_id).eq("organization_id", channel.organization_id)
+      .eq("channel_id", channel.id).eq("status", "active").maybeSingle();
+    if (selected) return selected as TelegramCommunity;
+  }
+  const { data, error } = await admin.from("community_spaces")
+    .select("id,organization_id,channel_id,platform_space_id,space_type,display_name,status")
+    .eq("channel_id", channel.id).eq("status", "active")
+    .order("created_at", { ascending: false }).limit(2);
   if (error || !data?.length) return null;
   return data.length === 1 ? data[0] as TelegramCommunity : null;
+}
+async function selectTelegramPrivateCommunity(
+  channel: Channel, community: TelegramCommunity, telegramUserId: string
+): Promise<boolean> {
+  const { error } = await admin.from("community_telegram_member_context").upsert({
+    organization_id: channel.organization_id, channel_id: channel.id,
+    community_id: community.id, telegram_user_id: telegramUserId,
+    selected_at: new Date().toISOString(), updated_at: new Date().toISOString()
+  }, { onConflict: "channel_id,telegram_user_id" });
+  return !error;
 }
 
 
@@ -1434,24 +1456,125 @@ async function telegramCommunityTasks(token: string, community: TelegramCommunit
   ), "", "Tap Join to register, then use /complete TASK_KEY | proof when you finish."].join("\n");
   await sendTelegramCommunityMessage(token, chatId, body, { inline_keyboard: keyboard });
 }
-async function telegramCommunityLeaderboard(token: string, community: TelegramCommunity, chatId: string | number): Promise<void> {
-  const { data: ledger } = await admin.from("community_points_ledger").select("member_id,points")
-    .eq("community_id", community.id).order("created_at", { ascending: false }).limit(2000);
-  const totals = new Map<string, number>();
-  for (const item of ledger ?? []) totals.set(item.member_id, (totals.get(item.member_id) ?? 0) + Number(item.points));
-  const ranked = [...totals.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10);
-  if (!ranked.length) {
-    await sendTelegramCommunityMessage(token, chatId, "The community leaderboard will appear when verified tasks start earning points.");
+async function telegramCommunityLeaderboard(
+  channel: Channel, token: string, community: TelegramCommunity, chatId: string | number
+): Promise<void> {
+  const { data, error } = await admin.rpc("agentflow_community_leaderboard", {
+    p_organization_id: channel.organization_id, p_community_id: community.id, p_limit: 10
+  });
+  if (error) {
+    await sendTelegramCommunityMessage(token, chatId, "The verified-points leaderboard is temporarily unavailable. Please try again.");
     return;
   }
-  const { data: members } = await admin.from("community_members").select("id,display_name,username").in("id", ranked.map((item) => item[0]));
-  const byId = new Map((members ?? []).map((item: any) => [item.id, item]));
-  const rows = ranked.map(([id, points], index) => {
-    const member: any = byId.get(id) ?? {};
-    return (index + 1) + ". " + safeString(member.display_name || member.username || "Community member", 70) + " — " + points + " points";
-  });
-  await sendTelegramCommunityMessage(token, chatId, "COMMUNITY LEADERBOARD\n" + rows.join("\n"));
+  const rows = (data ?? []).map((member: any, index: number) =>
+    (index + 1) + ". " + safeString(member.display_name || member.username || "Community member", 70) +
+    " — " + Number(member.total_points ?? 0) + " points"
+  );
+  await sendTelegramCommunityMessage(token, chatId,
+    rows.length ? "COMMUNITY LEADERBOARD\n" + rows.join("\n") : "The community leaderboard will appear when verified tasks start earning points.");
 }
+
+async function telegramCommunityPoints(
+  channel: Channel, community: TelegramCommunity, token: string,
+  chatId: string | number, telegramUser: any
+): Promise<void> {
+  const member = await recordTelegramMember(channel, community, telegramUser, "observed", false);
+  if (!member) {
+    await sendTelegramCommunityMessage(token, chatId, "I couldn't identify your Telegram account. Try /start again.");
+    return;
+  }
+  const { data, error } = await admin.rpc("agentflow_community_points_balance", {
+    p_organization_id: channel.organization_id, p_community_id: community.id, p_member_id: member.id
+  });
+  if (error) {
+    await sendTelegramCommunityMessage(token, chatId, "Your points balance is temporarily unavailable. Please try again.");
+    return;
+  }
+  await sendTelegramCommunityMessage(token, chatId,
+    "YOUR COMMUNITY BALANCE\n" + Number(data ?? 0) + " points\n\nUse /rewards to view rewards you can redeem.");
+}
+
+async function telegramCommunityRewards(
+  channel: Channel, community: TelegramCommunity, token: string,
+  chatId: string | number
+): Promise<void> {
+  const policy = await getTelegramCommunityPolicy(community.id);
+  if (!policy?.enabled || policy.award_points !== true) {
+    await sendTelegramCommunityMessage(token, chatId, "Reward redemptions are currently disabled by the community owner. Check back later.");
+    return;
+  }
+  const { data: rewards, error } = await admin.from("community_rewards")
+    .select("id,title,description,points_cost,fulfillment_type,inventory_limit,max_per_member")
+    .eq("organization_id", channel.organization_id).eq("community_id", community.id)
+    .eq("status", "active").order("points_cost", { ascending: true }).limit(10);
+  if (error) {
+    await sendTelegramCommunityMessage(token, chatId, "The reward catalogue is temporarily unavailable. Please try again.");
+    return;
+  }
+  if (!rewards?.length) {
+    await sendTelegramCommunityMessage(token, chatId, "There are no active rewards in this community yet. Check back soon.");
+    return;
+  }
+  const lines = rewards.map((reward: any, index: number) =>
+    (index + 1) + ". " + safeString(reward.title, 120) + " — " + Number(reward.points_cost) + " points" +
+    (reward.description ? "\n" + safeString(reward.description, 180) : "") +
+    "\nFulfilment: " + safeString(reward.fulfillment_type, 20)
+  );
+  const keyboard = rewards.map((reward: any) => [{
+    text: "Redeem · " + safeString(reward.title, 38) + " (" + Number(reward.points_cost) + " pts)",
+    callback_data: "redeem:" + reward.id
+  }]);
+  await sendTelegramCommunityMessage(token, chatId,
+    "COMMUNITY REWARDS\nYour current balance is checked when you tap Redeem.\n\n" + lines.join("\n\n"),
+    { inline_keyboard: keyboard });
+}
+
+async function telegramRedeemReward(
+  channel: Channel, community: TelegramCommunity, token: string, callback: any
+): Promise<void> {
+  const rewardId = safeString(callback.data, 100).slice("redeem:".length);
+  const telegramUser = callback.from;
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(rewardId) || !telegramUser?.id) {
+    await answerTelegramCallback(token, String(callback.id), "This reward button is invalid.");
+    return;
+  }
+  const member = await recordTelegramMember(channel, community, telegramUser, "observed", false);
+  if (!member) {
+    await answerTelegramCallback(token, String(callback.id), "Your Telegram account could not be identified.");
+    return;
+  }
+  const idempotencyKey = "telegram-redeem:" + channel.id + ":" + String(callback.id);
+  const requestNote = "Requested from Telegram by user " + String(telegramUser.id);
+  const { data, error } = await admin.rpc("agentflow_redeem_community_reward", {
+    p_organization_id: channel.organization_id,
+    p_community_id: community.id,
+    p_reward_id: rewardId,
+    p_member_id: member.id,
+    p_idempotency_key: idempotencyKey,
+    p_request_note: requestNote
+  });
+  if (error || !data?.ok) {
+    const reason = data?.error;
+    const message = reason === "insufficient_points"
+      ? "You need " + Number(data.pointsRequired ?? 0) + " points, but have " + Number(data.balance ?? 0) + "."
+      : reason === "out_of_stock" ? "This reward is currently out of stock."
+      : reason === "member_limit_reached" ? "You have already reached the redemption limit for this reward."
+      : reason === "reward_unavailable" ? "This reward is no longer available."
+      : reason === "rewards_disabled" ? "Reward redemption is currently disabled by the community owner."
+      : reason === "community_unavailable" ? "This community is not currently accepting points or redemptions."
+      : "The redemption could not be completed. Please try again.";
+    await answerTelegramCallback(token, String(callback.id), message);
+    return;
+  }
+  const duplicate = data.duplicate === true;
+  await answerTelegramCallback(token, String(callback.id), duplicate ? "You already requested this reward." : "Redemption request received.");
+  await sendTelegramCommunityMessage(token, callback.message?.chat?.id ?? telegramUser.id,
+    (duplicate ? "REDEMPTION ALREADY RECORDED" : "REDEMPTION REQUEST RECEIVED") +
+    "\nPoints used: " + Number(data.pointsSpent ?? 0) +
+    "\nRemaining balance: " + Number(data.balanceAfter ?? 0) +
+    "\nStatus: pending administrator review.\nRedemption ID: " + safeString(data.redemptionId, 64));
+}
+
 async function telegramJoinTask(channel: Channel, community: TelegramCommunity, token: string, callback: any): Promise<void> {
   const taskId = safeString(callback.data, 100).slice(5);
   const user = callback.from;
@@ -1538,23 +1661,31 @@ async function telegramCompleteTask(
     await sendTelegramCommunityMessage(token, message.chat.id, "Your completion could not be saved. Please try again.");
     return;
   }
+  let pointsAwarded = false;
   if (answerVerified && Number(task.points) > 0) {
     const policy = await getTelegramCommunityPolicy(community.id);
-    if (policy?.award_points !== false) {
-      await admin.from("community_points_ledger").insert({
+    if (policy?.enabled === true && policy.award_points === true) {
+      const { error: ledgerError } = await admin.from("community_points_ledger").insert({
         organization_id: channel.organization_id, community_id: community.id,
         member_id: member.id, campaign_id: task.campaign_id, task_id: task.id,
         participation_id: existing.id, points: Number(task.points),
         reason: "Verified task: " + safeString(task.title, 120),
         idempotency_key: "task:" + task.id + ":member:" + member.id
       });
+      pointsAwarded = !ledgerError || ledgerError.code === "23505";
     }
   }
   await recordTelegramCommunityEvent(channel, community, "task:" + task.id + ":" + member.id + ":" + Date.now(), "task_completed", member.id, {
-    task_id: task.id, verified: answerVerified
+    task_id: task.id, verified: answerVerified, points_awarded: pointsAwarded
   });
-  await sendTelegramCommunityMessage(token, message.chat.id,
-    answerVerified ? "Your answer was verified. You earned " + Number(task.points) + " points." : "Your completion was submitted for administrator review. Points are added after verification.");
+  const completionMessage = !answerVerified
+    ? "Your completion was submitted for administrator review. Points are added after verification."
+    : Number(task.points) <= 0
+      ? "Your answer was verified. This task does not award points."
+      : pointsAwarded
+        ? "Your answer was verified. " + Number(task.points) + " points are now in your balance."
+        : "Your answer was verified, but points are disabled or could not be recorded. Check with the community owner before assuming your balance changed.";
+  await sendTelegramCommunityMessage(token, message.chat.id, completionMessage);
 }
 async function telegramOperatorCommand(
   channel: Channel, senderId: string, args: string, command: string
@@ -1750,31 +1881,20 @@ async function telegramOperatorCommand(
   if (command === "verify_submission") {
     const participationId = safeString(args, 80);
     if (!/^[0-9a-f-]{36}$/i.test(participationId)) return "Use: /verify_submission SUBMISSION_ID";
-    const { data: participation } = await admin.from("community_participations").select("id,campaign_id,task_id,member_id,status")
-      .eq("id", participationId).eq("organization_id", channel.organization_id).eq("status", "pending_review").maybeSingle();
-    if (!participation) return "This task submission is not pending review.";
-    const { data: task } = await admin.from("community_tasks").select("id,title,points")
-      .eq("id", participation.task_id).eq("organization_id", channel.organization_id).maybeSingle();
-    const { data: community } = await admin.from("community_campaigns").select("community_id")
-      .eq("id", participation.campaign_id).eq("organization_id", channel.organization_id).maybeSingle();
-    if (!task || !community) return "The task or community could not be confirmed.";
-    const { data: reviewed } = await admin.from("community_participations").update({
-      status: "verified", reviewed_at: new Date().toISOString(), review_note: "Verified by authorised Telegram operator."
-    }).eq("id", participation.id).eq("status", "pending_review").select("id").maybeSingle();
-    if (!reviewed) return "This submission has already been reviewed.";
-    const policy = await getTelegramCommunityPolicy(community.community_id);
-    let pointsAwarded = 0;
-    if (policy?.award_points !== false && Number(task.points) > 0) {
-      const { error } = await admin.from("community_points_ledger").insert({
-        organization_id: channel.organization_id, community_id: community.community_id,
-        member_id: participation.member_id, campaign_id: participation.campaign_id,
-        task_id: task.id, participation_id: participation.id, points: Number(task.points),
-        reason: "Verified task: " + safeString(task.title, 120),
-        idempotency_key: "task:" + task.id + ":member:" + participation.member_id
-      });
-      if (!error || error.code === "23505") pointsAwarded = Number(task.points);
+    const { data, error } = await admin.rpc("agentflow_review_community_participation", {
+      p_organization_id: channel.organization_id,
+      p_participation_id: participationId,
+      p_decision: "verify",
+      p_reviewer_id: null,
+      p_review_note: "Verified by authorised Telegram operator."
+    });
+    if (error) {
+      const message = error.message.toLowerCase();
+      if (message.includes("already reviewed")) return "This task submission has already been reviewed.";
+      if (message.includes("not found")) return "The task submission could not be found in this business.";
+      return "The submission could not be verified. Check the community review service and try again.";
     }
-    return "Submission verified for " + task.title + ". Points awarded: " + pointsAwarded + ".";
+    return "Submission verified. Points awarded: " + Number(data?.pointsAwarded ?? 0) + ".";
   }
   if (command === "reject_submission") {
     const separator = args.indexOf("|");
@@ -1858,14 +1978,22 @@ async function processTelegramCommunityMessage(
   const senderId = message.from?.id ? String(message.from.id) : "";
   if (!senderId || message.from?.is_bot) return false;
   const command = telegramCommand(safeString(message.text, 4000));
-  const publicCommands = ["tasks", "leaderboard", "complete", "help", "start"];
+  const publicCommands = ["tasks", "leaderboard", "complete", "points", "rewards", "help", "start"];
   const tracked = chatType !== "private" ? await trackTelegramGroupMessage(channel, community, message, updateId) : { member: null };
   if (command && chatType !== "private" && publicCommands.includes(command.name)) {
     if (command.name === "tasks") await telegramCommunityTasks(token, community, message.chat.id);
-    else if (command.name === "leaderboard") await telegramCommunityLeaderboard(token, community, message.chat.id);
+    else if (command.name === "leaderboard") await telegramCommunityLeaderboard(channel, token, community, message.chat.id);
     else if (command.name === "complete") await telegramCompleteTask(channel, community, token, message, command.args);
-    else await sendTelegramCommunityMessage(token, message.chat.id,
-      "Goke community commands:\n/tasks — active challenges\n/leaderboard — verified points\n/complete TASK_KEY | proof — submit a task\nAsk the community owner for other help.");
+    else if (command.name === "points" || command.name === "rewards") {
+      const settings = channel.settings && typeof channel.settings === "object" ? channel.settings as Record<string, unknown> : {};
+      const botUsername = safeString(settings.bot_username, 80).replace(/^@/, "");
+      const startParam = "c_" + community.id.replace(/-/g, "");
+      const link = botUsername ? "https://t.me/" + botUsername + "?start=" + startParam : "Open the bot's private chat and use /start " + startParam;
+      await sendTelegramCommunityMessage(token, message.chat.id,
+        "For private points and reward information, open this community's bot link:\n" + link);
+    } else await sendTelegramCommunityMessage(token, message.chat.id,
+      "Goke community commands:\n/tasks — active challenges\n/leaderboard — verified points\n/complete TASK_KEY | proof — submit a task\nUse /points and /rewards in the bot's private chat.");
+
     return true;
   }
   if (chatType !== "private") {
@@ -1972,9 +2100,18 @@ async function handleTelegram(req: Request, url: URL): Promise<Response> {
   if (update.callback_query) {
     const callback = update.callback_query;
     const message = callback.message;
-    const community = message?.chat ? await findTelegramCommunity(channel.id, String(message.chat.id)) : null;
-    if (community && safeString(callback.data, 100).startsWith("join:")) {
+    const callbackData = safeString(callback.data, 100);
+    let community: TelegramCommunity | null = null;
+    const chatType = safeString(message?.chat?.type, 20);
+    if (chatType === "private" && callback.from?.id) {
+      community = await telegramCommunityForPrivateCommand(channel, String(callback.from.id));
+    } else if (message?.chat) {
+      community = await findTelegramCommunity(channel.id, String(message.chat.id));
+    }
+    if (community && callbackData.startsWith("join:")) {
       await telegramJoinTask(channel, community, token, callback);
+    } else if (community && callbackData.startsWith("redeem:") && chatType === "private") {
+      await telegramRedeemReward(channel, community, token, callback);
     } else {
       await answerTelegramCallback(token, String(callback.id), "This action is no longer available.");
     }
@@ -2004,6 +2141,41 @@ async function handleTelegram(req: Request, url: URL): Promise<Response> {
     if (chatType === "private") {
       const senderId = String(message.from.id);
       const operatorCommands = ["community", "members", "create_task", "publish_post", "approve_action", "review_submissions", "verify_submission", "reject_submission", "moderation", "approve_moderation"];
+      if (command?.name === "start") {
+        const match = command.args.match(/^c_([0-9a-f]{32})$/i);
+        if (match) {
+          const compact = match[1].toLowerCase();
+          const communityId = compact.slice(0,8) + "-" + compact.slice(8,12) + "-" + compact.slice(12,16) + "-" + compact.slice(16,20) + "-" + compact.slice(20);
+          const { data: community } = await admin.from("community_spaces")
+            .select("id,organization_id,channel_id,platform_space_id,space_type,display_name,status")
+            .eq("id", communityId).eq("organization_id", channel.organization_id)
+            .eq("channel_id", channel.id).eq("status", "active").maybeSingle();
+          if (!community) {
+            await sendTelegramCommunityMessage(token, message.chat.id, "That community link is no longer active. Ask the community owner for a fresh link.");
+            return json({ ok: true });
+          }
+          const member = await recordTelegramMember(channel, community as TelegramCommunity, message.from, "observed", false);
+          const selected = member && await selectTelegramPrivateCommunity(channel, community as TelegramCommunity, senderId);
+          if (!selected) {
+            await sendTelegramCommunityMessage(token, message.chat.id, "I couldn't select this community. Please ask the owner to refresh the bot link.");
+            return json({ ok: true });
+          }
+          await sendTelegramCommunityMessage(token, message.chat.id,
+            "Welcome to " + safeString(community.display_name, 120) +
+            "!\nYour private community menu is ready.\n\n/tasks — view and join missions\n/points — check your verified points\n/rewards — redeem a reward\n/leaderboard — view the top participants\n/complete TASK_KEY | proof — submit task proof");
+          return json({ ok: true });
+        }
+        const selected = await telegramCommunityForPrivateCommand(channel, senderId);
+        if (selected) {
+          await sendTelegramCommunityMessage(token, message.chat.id,
+            "You're connected to " + safeString(selected.display_name, 120) +
+            ". Use /tasks, /points, /rewards or /leaderboard.");
+        } else {
+          await sendTelegramCommunityMessage(token, message.chat.id,
+            "Welcome to Goke community bot.\nOpen the private bot link shared by your community owner to select the correct community, then use /tasks, /points, /rewards and /leaderboard.");
+        }
+        return json({ ok: true });
+      }
       if (command?.name === "whoami") {
         await sendTelegramCommunityMessage(token, message.chat.id,
           "Your Telegram numeric user ID is " + senderId + ". Give it to the business owner/admin to add under Authorized Telegram operator IDs in AgentFlow.");
@@ -2028,20 +2200,26 @@ async function handleTelegram(req: Request, url: URL): Promise<Response> {
           ? settings.operator_telegram_user_ids.map((value: unknown) => safeString(value, 32)).filter(Boolean)
           : [];
         const help = allowed.includes(senderId)
-          ? "Goke Telegram operator help\n/community — connected communities and activity\n/members CHAT_ID — observed member activity\n/create_task CHAT_ID | title | description | points\n/publish_post CHAT_ID | text\n/approve_action ACTION_ID\n/review_submissions CHAT_ID\n/verify_submission SUBMISSION_ID\n/reject_submission SUBMISSION_ID | reason\n/moderation CHAT_ID\n/approve_moderation CASE_ID\n\nYou can also say: Create a task in CHAT_ID: title | instructions | points. Or: Publish this to Telegram channel CHAT_ID: your message.\nMembers can use /tasks, /leaderboard and /complete in their community."
+          ? "Goke Telegram operator help\n/community — connected communities and activity\n/members CHAT_ID — observed member activity\n/create_task CHAT_ID | title | description | points\n/publish_post CHAT_ID | text\n/approve_action ACTION_ID\n/review_submissions CHAT_ID\n/verify_submission SUBMISSION_ID\n/reject_submission SUBMISSION_ID | reason\n/moderation CHAT_ID\n/approve_moderation CASE_ID\n\nYou can also say: Create a task in CHAT_ID: title | instructions | points. Or: Publish this to Telegram channel CHAT_ID: your message.\nMembers can use the owner link to start a private community menu, then /tasks, /points, /rewards, /leaderboard and /complete."
           : "I am the business's Goke AI agent. Ask me a question, or use /whoami if you need the business owner to grant staff access.";
         await sendTelegramCommunityMessage(token, message.chat.id, help);
         return json({ ok: true });
       }
-      if (command && ["tasks", "leaderboard"].includes(command.name)) {
-        const community = await telegramCommunityForPrivateCommand(channel);
+      if (command && ["tasks", "leaderboard", "points", "rewards", "complete"].includes(command.name)) {
+        const community = await telegramCommunityForPrivateCommand(channel, senderId);
         if (!community) {
           await sendTelegramCommunityMessage(token, message.chat.id,
-            "This bot manages more than one community or none is registered. Open the relevant Telegram group and use /tasks or /leaderboard there.");
+            "I couldn't identify your community. Open the private bot link shared by the community owner to select it first.");
         } else if (command.name === "tasks") {
           await telegramCommunityTasks(token, community, message.chat.id);
+        } else if (command.name === "leaderboard") {
+          await telegramCommunityLeaderboard(channel, token, community, message.chat.id);
+        } else if (command.name === "points") {
+          await telegramCommunityPoints(channel, community, token, message.chat.id, message.from);
+        } else if (command.name === "rewards") {
+          await telegramCommunityRewards(channel, community, token, message.chat.id);
         } else {
-          await telegramCommunityLeaderboard(token, community, message.chat.id);
+          await telegramCompleteTask(channel, community, token, message, command.args);
         }
         return json({ ok: true });
       }
@@ -2787,10 +2965,13 @@ async function channelStatus(req: Request): Promise<Response> {
       const communityUpdatesMatch = TELEGRAM_COMMUNITY_UPDATES.every((updateType) => configuredUpdates.includes(updateType));
       const lastError = safeString(refreshed.last_error_message, 500);
       const status = webhookMatches && communityUpdatesMatch && !lastError ? "connected" : "needs_attention";
+      const botUsername = safeString(bot.username, 80).replace(/^@/, "");
+      const channelSettings = channel.settings && typeof channel.settings === "object" ? channel.settings : {};
+      const settings = botUsername ? { ...channelSettings, bot_username: botUsername } : channelSettings;
       if (status === "connected") {
-        await admin.from("channels").update({ status: "connected", connected_at: channel.connected_at ?? new Date().toISOString(), updated_at: new Date().toISOString() }).eq("id", channel.id);
+        await admin.from("channels").update({ status: "connected", settings, connected_at: channel.connected_at ?? new Date().toISOString(), updated_at: new Date().toISOString() }).eq("id", channel.id).eq("organization_id", channel.organization_id);
       } else {
-        await admin.from("channels").update({ status: "error", updated_at: new Date().toISOString() }).eq("id", channel.id);
+        await admin.from("channels").update({ status: "error", settings, updated_at: new Date().toISOString() }).eq("id", channel.id).eq("organization_id", channel.organization_id);
       }
       return json({ ok: true, status, message: status === "connected" ? "Telegram bot @" + safeString(bot.username, 100) + " is reachable and its webhook is registered." : "Telegram bot responds, but its webhook needs attention." + (lastError ? " Provider message: " + lastError : ""), details: { botUsername: safeString(bot.username, 100), webhookUrl: safeString(refreshed.url, 2000), expectedWebhookUrl: expectedUrl, webhookMatches, communityUpdatesMatch, configuredUpdates, pendingUpdates: Number(refreshed.pending_update_count ?? 0), lastWebhookError: lastError || null, repaired } });
     }
