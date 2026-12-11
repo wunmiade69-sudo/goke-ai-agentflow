@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
-  Activity, AlertCircle, ArrowUpRight, Bot, Check, CheckCircle2, ChevronDown,
+  Activity, AlertCircle, ArrowUpRight, Bot, Check, CheckCircle2, ChevronDown, Code2,
   Command, CreditCard, Database, FileText, Globe, LayoutDashboard, LogOut, Menu,
   MessageCircle, MessageSquare, MessageSquarePlus, History, MoreHorizontal, Plus, RefreshCw, Search, Send,
   Settings, ShieldCheck, Sparkles, Trash2, X, Zap, Users, ListTodo, CalendarClock, FileUp,
@@ -8,8 +8,9 @@ import {
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from './lib/supabase';
 import { AgentflowGatewayClient, type AgentflowChannel } from '../reference-modules/ai-identity-and-channels/src/lib/agentflow-channel-client';
+import DeveloperStudio from './DeveloperStudio';
 
-type Page = 'overview' | 'agents' | 'customers' | 'tasks' | 'knowledge' | 'automations' | 'channels' | 'inbox' | 'approvals' | 'usage' | 'settings';
+type Page = 'overview' | 'agents' | 'customers' | 'tasks' | 'knowledge' | 'automations' | 'channels' | 'inbox' | 'approvals' | 'developer' | 'usage' | 'settings';
 type Agent = {
   id: string; organization_id: string; name: string; description: string; agent_type: string;
   status: string; autonomy_level: string; model_provider: string; model_name: string;
@@ -88,6 +89,7 @@ const navigation: { id: Page; label: string; icon: typeof LayoutDashboard }[] = 
   { id: 'automations', label: 'Workflows', icon: CalendarClock },
   { id: 'channels', label: 'Channels', icon: Globe },
   { id: 'approvals', label: 'Action approvals', icon: ShieldCheck },
+  { id: 'developer', label: 'Developer Studio', icon: Code2 },
   { id: 'usage', label: 'Plan & billing', icon: CreditCard },
   { id: 'settings', label: 'Settings', icon: Settings }
 ];
@@ -102,7 +104,7 @@ const blankAgent = {
 };
 const pageTitle: Record<Page, string> = {
   overview: 'Overview', agents: 'AI agents', customers: 'Customers', tasks: 'Tasks', knowledge: 'Business knowledge',
-  channels: 'Channels', inbox: 'Inbox', approvals: 'Action approvals', automations: 'Workflows',
+  channels: 'Channels', inbox: 'Inbox', approvals: 'Action approvals', developer: 'Developer Studio', automations: 'Workflows',
   usage: 'Plan & billing', settings: 'Business settings'
 };
 
@@ -1281,6 +1283,8 @@ export default function App() {
     // This renderer is declared before the authentication/business-account guards below.
     // Narrow the nullable state again inside the closure for strict TypeScript.
     if (!org || !session) return null;
+
+    if (page === 'developer') return <DeveloperStudio organizationId={org.id} userId={session.user.id} role={role} />;
 
     if (page === 'overview') return <>
       <PageHeading eyebrow="BUSINESS OVERVIEW" title="Good to have you here." text="A clear view of what your agents are doing and what needs attention." action={(role === 'owner' || role === 'admin') ? <button className="button primary" onClick={() => openAgentForm()}><Plus size={16} /> Create an agent</button> : null} />
