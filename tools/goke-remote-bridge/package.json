@@ -1,0 +1,17 @@
+{
+  "name": "goke-agentflow-remote-bridge",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "pair": "node bridge.mjs pair",
+    "start": "node bridge.mjs start",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@opencode/client": "latest"
+  }
+}
