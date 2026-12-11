@@ -344,8 +344,12 @@ async function configureChannel(req: Request): Promise<Response> {
       widgetScriptUrl: BASE_URL + "/widget.js?key=" + publicIdentifier
     };
   } else if (type === "telegram") {
-    const botToken = safeString(body.botToken, 300);
-    if (!botToken) return json({ error: "Enter the Telegram bot token from BotFather." }, 400, req.headers.get("origin") || "*");
+    let botToken = safeString(body.botToken, 300);
+    if (!botToken && existing) {
+      const savedCredentials = await getCredentials(existing.id);
+      botToken = safeString(savedCredentials?.bot_token, 300);
+    }
+    if (!botToken) return json({ error: "Enter the Telegram bot token from BotFather. When editing an existing channel, leave it blank to keep the securely stored token." }, 400, req.headers.get("origin") || "*");
     let bot: any;
     try { bot = await telegramApi(botToken, "getMe"); }
     catch (error) { return json({ error: "Telegram could not verify this bot token: " + (error instanceof Error ? error.message : "request failed") }, 400, req.headers.get("origin") || "*"); }
