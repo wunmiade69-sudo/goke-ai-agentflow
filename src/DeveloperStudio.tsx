@@ -34,7 +34,7 @@ const DEVELOPER_SKILLS = [
   { slug: "cost-management", name: "Cost management", category: "Operations", description: "Estimate and monitor model, hosting, database and third-party service costs." }
 ];
 const DEVELOPER_CONNECTORS = [
-  { key: "supabase-mcp", name: "Supabase MCP", type: "mcp", endpoint: "https://mcp.supabase.com/mcp?read_only=true&features=docs%2Cdatabase%2Cdebugging%2Cdevelopment%2Cfunctions", auth: "OAuth", description: "Project-scoped database, docs, debugging and functions. Starts in read-only mode; scope to the user's project before use." },
+  { key: "supabase-mcp", name: "Supabase MCP", type: "mcp", endpoint: "https://mcp.supabase.com/mcp?project_ref=YOUR_SUPABASE_PROJECT_REF&read_only=true&features=docs%2Cdatabase%2Cdebugging%2Cdevelopment%2Cfunctions", auth: "OAuth", description: "Project-scoped database, docs, debugging and functions. Requires a target project ref and starts in read-only mode." },
   { key: "vercel-mcp", name: "Vercel MCP", type: "mcp", endpoint: "https://mcp.vercel.com", auth: "OAuth", description: "Search Vercel docs, inspect projects, deployments and logs." },
   { key: "cloudflare-mcp", name: "Cloudflare MCP", type: "mcp", endpoint: "https://mcp.cloudflare.com/mcp", auth: "OAuth", description: "Cloudflare Workers, DNS, account, security and platform operations." },
   { key: "openai-docs-mcp", name: "OpenAI Developer Docs", type: "mcp", endpoint: "https://developers.openai.com/mcp", auth: "Read-only", description: "Current OpenAI API, Codex, Agents SDK and platform documentation." },
@@ -58,6 +58,7 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
   const [workspaceTab, setWorkspaceTab] = useState<"board" | "skills" | "connections">("board");
   const [selectedSkills, setSelectedSkills] = useState<string[]>(["project-planning", "web-research", "supabase-engineering", "vercel-deployments", "cloudflare-engineering", "testing-qa", "security-review"]);
   const [integrationBusy, setIntegrationBusy] = useState("");
+  const [supabaseProjectRef, setSupabaseProjectRef] = useState("");
   const [selectedId, setSelectedId] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -210,6 +211,8 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
   async function toggleIntegration(item: typeof DEVELOPER_CONNECTORS[number]) {
     if (!selectedProject || !isAdmin) return;
     setIntegrationBusy(item.key); setNotice("");
+    if (item.key === "supabase-mcp" && !/^[a-z0-9]{20}$/.test(supabaseProjectRef.trim())) { setNotice("Enter the 20-character Supabase project ref to scope this connector."); setIntegrationBusy(""); return; }
+    const integrationEndpoint = item.key === "supabase-mcp" ? item.endpoint.replace("YOUR_SUPABASE_PROJECT_REF", supabaseProjectRef.trim()) : item.endpoint;
     const existing = projectIntegrations.find((row) => row.integration_key === item.key && row.status !== "disabled");
     if (existing) {
       const { error } = await supabase.from("developer_project_integrations").update({ status: "disabled", updated_at: new Date().toISOString() }).eq("id", existing.id).eq("project_id", selectedProject.id);
@@ -217,7 +220,7 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
     } else {
       const { error } = await supabase.from("developer_project_integrations").upsert({
         organization_id: organizationId, project_id: selectedProject.id, integration_key: item.key,
-        display_name: item.name, integration_type: item.type, endpoint_url: item.endpoint,
+        display_name: item.name, integration_type: item.type, endpoint_url: integrationEndpoint,
         auth_mode: item.auth.toLowerCase().includes("oauth") ? "oauth" : item.auth.toLowerCase().includes("key") ? "local_env" : "none",
         status: item.auth === "Read-only" || item.auth === "Public repository" ? "configured" : "needs_auth",
         scopes: item.key === "supabase-mcp" ? ["docs", "database", "debugging", "development", "functions"] : [],
@@ -481,7 +484,7 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
               const configured = Boolean(saved);
               return <article className="developer-integration-card" key={item.key}>
                 <div className="developer-integration-top"><span className="developer-integration-icon">{item.type === "mcp" ? <Puzzle size={17} /> : item.type === "plugin" ? <Zap size={17} /> : <BookOpen size={17} />}</span><span className={"developer-status " + (configured ? "ready" : "blocked")}>{configured ? statusLabel(saved?.status ?? "configured") : "Not added"}</span></div>
-                <strong>{item.name}</strong><p>{item.description}</p><code>{item.endpoint}</code><small>Auth: {item.auth}</small>
+                <strong>{item.name}</strong><p>{item.description}</p>{item.key === "supabase-mcp" && <label>Target Supabase project ref<input value={supabaseProjectRef} onChange={(event) => setSupabaseProjectRef(event.target.value.trim())} placeholder="20-character project ref" maxLength={20} /></label>}<code>{item.key === "supabase-mcp" ? item.endpoint.replace("YOUR_SUPABASE_PROJECT_REF", supabaseProjectRef || "YOUR_SUPABASE_PROJECT_REF") : item.endpoint}</code><small>Auth: {item.auth}</small>
                 {isAdmin && <button className={"button small " + (configured ? "ghost" : "dark")} disabled={integrationBusy === item.key} onClick={() => void toggleIntegration(item)}>{integrationBusy === item.key ? "Saving…" : configured ? "Disable for this project" : "Add integration"}</button>}
               </article>;
             })}
