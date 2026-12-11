@@ -73,7 +73,48 @@ async function publishCampaign(organizationId: string, campaignId: string, userI
   const botToken = safe(credentials?.bot_token, 300);
   if (!botToken) return json({ ok: false, error: "Telegram bot credentials are missing. Reconnect the channel." }, 409);
 
-  const idempotencyKey = "campaign-publish:" + campaign.id + ":" + crypto.randomUUID();
+  let botUsername = safe(channel.settings?.bot_username, 80).replace(/^@/, "");
+  if (!botUsername) {
+    try {
+      const meResponse = await fetch("https://api.telegram.org/bot" + botToken + "/getMe", { signal: AbortSignal.timeout(8000) });
+      const me = await meResponse.json().catch(() => ({}));
+      if (meResponse.ok && me.ok === true) {
+        botUsername = safe(me.result?.username, 80).replace(/^@/, "");
+        if (botUsername) {
+          await admin.from("channels").update({
+            settings: { ...(channel.settings ?? {}), bot_username: botUsername },
+            updated_at: new Date().toISOString()
+          }).eq("id", channel.id).eq("organization_id", organizationId);
+        }
+      }
+    } catch { /* The announcement can still be posted without a private bot link. */ }
+  }
+  const privateBotLink = botUsername
+    ? "https://t.me/" + botUsername + "?start=c_" + community.id.replace(/-/g, "")
+    : null;
+
+  const idempotencyKey = "campaign-publish:" + campaign.id;
+  const { data: previousJob } = await admin.from("community_action_jobs")
+    .select("id,status,platform_result").eq("organization_id", organizationId)
+    .eq("idempotency_key", idempotencyKey).maybeSingle();
+  if (previousJob?.status === "succeeded") {
+    const { error: activationError } = await admin.from("community_campaigns").update({
+      status: "active", approved_by: userId, approved_at: new Date().toISOString(), updated_at: new Date().toISOString()
+    }).eq("id", campaign.id).eq("organization_id", organizationId).neq("status", "active");
+    if (activationError) {
+      return json({ ok: true, published: true, activationPending: true, actionId: previousJob.id,
+        privateBotLink, message: "Telegram already confirmed this mission post. Campaign activation is still pending; do not publish it again." }, 202);
+    }
+    return json({ ok: true, alreadyPublished: true, campaignId: campaign.id, actionId: previousJob.id,
+      privateBotLink, message: "Telegram has already confirmed this mission. The campaign is active." });
+  }
+  if (previousJob?.status === "processing") {
+    return json({ ok: false, error: "A publish request for this mission is already processing. Check its action history before trying again." }, 409);
+  }
+  if (previousJob?.status === "failed") {
+    return json({ ok: false, error: "A previous Telegram publish attempt was not confirmed. Check the target chat and action history before creating a replacement mission; automatic retry is disabled to prevent duplicate posts." }, 409);
+  }
+
   const { data: job, error: jobError } = await admin.from("community_action_jobs").insert({
     organization_id: organizationId, community_id: community.id, requested_by: userId,
     requested_by_agent_id: null, action_type: "send_task",
@@ -87,9 +128,7 @@ async function publishCampaign(organizationId: string, campaignId: string, userI
     (index + 1) + ". " + safe(task.title, 120) +
     (Number(task.points) > 0 ? " — " + Number(task.points) + " points" : "")
   ).join("\n");
-  const botUsername = safe(channel.settings?.bot_username, 80).replace(/^@/, "");
-  const startParam = "c_" + community.id.replace(/-/g, "");
-  const botLink = botUsername ? "\n\nOpen the bot for the full task list: https://t.me/" + botUsername + "?start=" + startParam : "";
+  const botLink = privateBotLink ? "\n\nOpen the bot for the full task list: " + privateBotLink : "";
   const message = [
     "🚀 NEW COMMUNITY MISSION",
     safe(campaign.title, 160),
@@ -119,15 +158,28 @@ async function publishCampaign(organizationId: string, campaignId: string, userI
       status: "active", approved_by: userId, approved_at: nowIso, published_at: nowIso, updated_at: nowIso
     }).eq("id", campaign.id).eq("organization_id", organizationId);
     if (updateCampaignError) throw new Error("Telegram published the announcement, but AgentFlow could not activate the campaign. Contact support with action ID " + job.id + ".");
-    await admin.from("community_action_jobs").update({
+    const { error: actionUpdateError } = await admin.from("community_action_jobs").update({
       status: "succeeded", platform_result: {
         provider: "telegram", chat_id: String(result.result.chat?.id ?? community.platform_space_id),
-        message_id: Number(result.result.message_id)
+        message_id: Number(result.result.message_id), campaign_id: campaign.id
       }, executed_at: nowIso, updated_at: nowIso
     }).eq("id", job.id).eq("organization_id", organizationId);
+    if (actionUpdateError) {
+      return json({ ok: true, published: true, activationPending: true, campaignId: campaign.id,
+        actionId: job.id, telegramMessageId: Number(result.result.message_id), privateBotLink,
+        message: "Telegram confirmed the post, but AgentFlow could not finish recording campaign activation. Do not publish again; use the action ID when contacting support." }, 202);
+    }
+    const { error: updateCampaignError } = await admin.from("community_campaigns").update({
+      status: "active", approved_by: userId, approved_at: nowIso, published_at: nowIso, updated_at: nowIso
+    }).eq("id", campaign.id).eq("organization_id", organizationId);
+    if (updateCampaignError) {
+      return json({ ok: true, published: true, activationPending: true, campaignId: campaign.id,
+        actionId: job.id, telegramMessageId: Number(result.result.message_id), privateBotLink,
+        message: "Telegram confirmed the post, but AgentFlow could not activate the campaign. Do not publish it again; use the action ID when contacting support." }, 202);
+    }
     return json({
       ok: true, campaignId: campaign.id, actionId: job.id,
-      telegramMessageId: Number(result.result.message_id),
+      telegramMessageId: Number(result.result.message_id), privateBotLink,
       message: "Telegram confirmed the mission announcement. The campaign is now active."
     });
   } catch (error) {
