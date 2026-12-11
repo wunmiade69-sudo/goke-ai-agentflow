@@ -31,7 +31,6 @@ From the Goke repository root:
 In Goke Developer Studio, open a project and choose Phone control → Pair workstation. Copy the one-time code. Then run:
 
     node tools/goke-remote-bridge/bridge.mjs pair \
-      --code 'PASTE_ONE_TIME_CODE' \
       --app-root '/path/to/goke-ai-agentflow' \
       --workspace '/path/to/your-coding-project' \
       --device-name 'My workstation'
