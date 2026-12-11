@@ -10,6 +10,7 @@ Run these checks in a non-customer X account after the Phase 6 migration, gatewa
 - [ ] Confirm exactly one community_spaces row exists for that channel/account with space_type = x_account.
 - [ ] Confirm a default community_channel_policies row is created with publish_posts = false, reply_comments = false, delete_spam = false and restrict_members = false.
 - [ ] Pause the X community, run a sync, and confirm the sync does not reactivate it or perform a public action.
+- [ ] Resume the X community from the X panel and confirm sync works again.
 
 ## 2. Mention synchronization — no AI reply
 
@@ -20,7 +21,10 @@ Run these checks in a non-customer X account after the Phase 6 migration, gatewa
 - [ ] Confirm community_members.activity_count increments once for that mention.
 - [ ] Run sync again without a new mention and confirm the event/member activity is not duplicated.
 - [ ] Confirm no outbound AI message is created and no call to generateAgentReply occurs during X mention sync.
-- [ ] Confirm sync is limited to 25 results per non-baseline request and the existing per-channel rate limit is enforced.
+- [ ] Confirm sync fetches no more than 100 results per page and the existing per-channel rate limit is enforced.
+- [ ] Create more than 100 new test mentions; run sync repeatedly and confirm pagination imports every page without skipping events.
+- [ ] Confirm the X since_id watermark advances only after the saved pagination cursor is exhausted.
+- [ ] Simulate a page save failure; confirm the cursor/watermark remains retryable and the same page can be reprocessed without duplicate messages or member activity.
 
 ## 3. Manual reply controls
 
