@@ -121,8 +121,8 @@ async function pair(args) {
 }
 
 async function getOpenCodeClient() {
-  const endpoint = await Service.discover();
-  if (!endpoint?.url) throw new Error("No healthy OpenCode service was found. Start OpenCode in the selected project, then run 'opencode service start'.");
+  const endpoint = await Service.discover({ version: (version) => version.startsWith("2.") });
+  if (!endpoint?.url) throw new Error("No healthy OpenCode v2 service was found. Start it with 'opencode serve --service' from the selected workstation.");
   const client = OpenCode.make({ baseUrl: endpoint.url, headers: Service.headers(endpoint) });
   await client.server.info();
   return client;
@@ -136,9 +136,11 @@ function unwrapList(value) {
   return [];
 }
 
-async function buildSnapshot(client, workspace, workspaceLabel) {
+async function buildSnapshot(client, workspace, workspaceLabel, knownSessionIds) {
   const page = await client.session.list({ directory: workspace, limit: 40, order: "desc" });
   const rawSessions = unwrapList(page);
+  knownSessionIds.clear();
+  for (const session of rawSessions) if (session.id) knownSessionIds.add(String(session.id));
   const sessions = rawSessions.map((session) => ({
     session_id: session.id,
     title: session.title,
@@ -219,6 +221,7 @@ async function start(args) {
   let eventBuffer = [];
   let lastSnapshot = null;
   let lastSnapshotAt = 0;
+  const knownSessionIds = new Set();
   let activeEventController: AbortController | null = null;
   const stop = () => {
     stopped = true;
@@ -233,7 +236,7 @@ async function start(args) {
       activeEventController = controller;
       try {
         for await (const event of client.event.subscribe({ types: EVENT_TYPES, signal: controller.signal })) {
-          const safe = summarizeOpenCodeEvent(event, workspace);
+          const safe = summarizeOpenCodeEvent(event, workspace, knownSessionIds);
           if (!safe) continue;
           eventBuffer.push(safe);
           if (eventBuffer.length > 500) eventBuffer.splice(0, eventBuffer.length - 500);
@@ -253,7 +256,7 @@ async function start(args) {
     try {
       const now = Date.now();
       if (!lastSnapshot || now - lastSnapshotAt > 8000) {
-        lastSnapshot = await buildSnapshot(client, workspace, workspaceLabel);
+        lastSnapshot = await buildSnapshot(client, workspace, workspaceLabel, knownSessionIds);
         lastSnapshotAt = now;
       }
       const batch = eventBuffer.slice(0, 30);
