@@ -1159,6 +1159,11 @@ async function handleIncoming(input: {
   await admin.from("conversations").update({ last_message_at: new Date().toISOString(), status: "open" })
     .eq("id", conversationId).eq("organization_id", channel.organization_id);
 
+  if (input.manualReviewOnly) {
+    // X mentions are persisted to the inbox only; do not invoke AI or deliver a reply.
+    return { ok: true };
+  }
+
   const generated = await generateAgentReply(channel, message, conversationId, input.externalCustomerId, input.telegramChatType ?? "");
   if ("error" in generated) {
     const fallback = "Thanks for your message. " + generated.error;
