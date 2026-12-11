@@ -6,7 +6,13 @@ import process from "node:process";
 import { createInterface } from "node:readline/promises";
 import { OpenCode } from "@opencode/client";
 import { Service } from "@opencode/client/service";
-import { normalizeSnapshot, normalizeWorkspacePath, summarizeOpenCodeEvent } from "./bridge-core.mjs";
+import {
+  normalizeSnapshot,
+  normalizeWorkspacePath,
+  requirePendingPermission,
+  requireWorkspaceSession,
+  summarizeOpenCodeEvent
+} from "./bridge-core.mjs";
 
 const EVENT_TYPES = [
   "session.created", "session.execution.started", "session.execution.succeeded",
@@ -196,12 +202,14 @@ async function executeCommand(client, workspace, command) {
     case "session.prompt": {
       if (!sessionID || typeof payload.text !== "string" || !payload.text.trim()) throw new Error("A session and message are required.");
       const sessions = unwrapList(await client.session.list({ directory: workspace, limit: 60 }));
-      if (!sessions.some((session) => session.id === sessionID)) throw new Error("That session does not belong to the paired workspace.");
+      requireWorkspaceSession(sessions, sessionID);
       await client.session.prompt({ sessionID, text: payload.text.slice(0, 9000) });
       return { summary: "Message sent to the selected OpenCode session." };
     }
     case "session.interrupt": {
       if (!sessionID) throw new Error("A session ID is required.");
+      const sessions = unwrapList(await client.session.list({ directory: workspace, limit: 60 }));
+      requireWorkspaceSession(sessions, sessionID);
       await client.session.interrupt({ sessionID });
       return { summary: "Interrupt requested for the selected session." };
     }
@@ -209,6 +217,10 @@ async function executeCommand(client, workspace, command) {
       if (!sessionID || !payload.request_id || !["once", "reject"].includes(payload.response)) {
         throw new Error("Only one-time permission approval or rejection is supported.");
       }
+      const sessions = unwrapList(await client.session.list({ directory: workspace, limit: 60 }));
+      requireWorkspaceSession(sessions, sessionID);
+      const pendingPermissions = unwrapList(await client.permission.list({ sessionID }));
+      requirePendingPermission(pendingPermissions, payload.request_id);
       await client.permission.reply({
         sessionID,
         requestID: String(payload.request_id),
