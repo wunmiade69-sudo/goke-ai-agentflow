@@ -153,3 +153,39 @@ revoke all on public.developer_project_events from anon, authenticated;
 grant all on public.developer_projects, public.developer_tasks, public.developer_approvals to authenticated;
 grant select on public.developer_project_events to authenticated;
 grant all on public.developer_projects, public.developer_tasks, public.developer_project_events, public.developer_approvals, public.developer_agent_tokens to service_role;
+
+-- Automatically release the next dependent task when all prerequisites are accepted.
+create or replace function public.agentflow_promote_developer_tasks()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  update public.developer_tasks as task
+  set status = 'ready', updated_at = now()
+  where task.project_id = new.project_id
+    and task.organization_id = new.organization_id
+    and task.status = 'backlog'
+    and not exists (
+      select 1
+      from unnest(task.dependency_task_ids) as dependency_id
+      left join public.developer_tasks as dependency
+        on dependency.id = dependency_id
+       and dependency.project_id = task.project_id
+       and dependency.organization_id = task.organization_id
+      where dependency.id is null
+         or dependency.status <> 'accepted'
+    );
+  return new;
+end;
+$$;
+
+revoke all on function public.agentflow_promote_developer_tasks() from public, anon, authenticated;
+
+drop trigger if exists developer_tasks_promote_dependencies on public.developer_tasks;
+create trigger developer_tasks_promote_dependencies
+after update of status on public.developer_tasks
+for each row
+when (new.status = 'accepted' and old.status is distinct from new.status)
+execute function public.agentflow_promote_developer_tasks();
