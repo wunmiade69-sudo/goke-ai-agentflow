@@ -1207,10 +1207,6 @@ async function handleIncoming(input: {
     }
   }).eq("id", outbound.id);
   await admin.from("conversations").update({ last_message_at: new Date().toISOString() }).eq("id", conversationId);
-  if (input.manualReviewOnly) {
-    // X mentions are inbox items only. Do not invoke AI generation or deliver a reply here.
-    return { ok: true };
-  }
   return { ok: delivery.status === "sent", error: delivery.status === "failed" ? "Reply was generated but delivery failed." : undefined };
 }
 
@@ -2867,7 +2863,9 @@ async function ensureXCommunity(channel: Channel): Promise<any | null> {
     platform_space_id: xUserId,
     space_type: "x_account",
     display_name: safeString(channelSettings.x_display_name ?? channelSettings.x_username ?? channel.display_name, 160) || "X account",
-    status: channel.status === "connected" ? "active" : "paused",
+    status: existing?.status === "paused" || existing?.status === "disconnected"
+      ? existing.status
+      : channel.status === "connected" ? "active" : "paused",
     tracking_enabled: true,
     settings: nextSettings,
     connected_at: channel.connected_at ?? new Date().toISOString(),
@@ -2933,6 +2931,9 @@ async function loadXOwnerContext(req: Request, channelId: string): Promise<{ con
 
   const community = await ensureXCommunity(channel);
   if (!community) return { response: json({ error: "The X community record could not be prepared. Refresh and try again." }, 503) };
+  if (community.status !== "active") {
+    return { response: json({ error: "This X community is paused or disconnected. Resume it in Community Operations before sending or reviewing content." }, 403) };
+  }
   const { data: policy, error: policyError } = await admin.from("community_channel_policies")
     .select("enabled,publish_posts,reply_comments")
     .eq("organization_id", channel.organization_id)
@@ -3036,16 +3037,27 @@ async function xManualReply(req: Request): Promise<Response> {
   const inbound = await findXInboundMention(context.channel, tweetId);
   if (!inbound) return json({ error: "This mention is not present in the connected X account's reviewed inbox." }, 404);
 
-  const { data: existingReply } = await admin.from("messages")
-    .select("id")
+  const { data: previousOutbound } = await admin.from("messages")
+    .select("id,metadata,created_at")
     .eq("organization_id", context.channel.organization_id)
     .eq("conversation_id", inbound.conversation.id)
     .eq("provider", "x")
     .eq("direction", "outbound")
-    .filter("metadata->>reply_to_tweet_id", "eq", tweetId)
-    .limit(1)
-    .maybeSingle();
-  if (existingReply) return json({ error: "This X mention already has a recorded reply. X allows only one automated response per interaction; review the conversation before taking further action." }, 409);
+    .order("created_at", { ascending: false })
+    .limit(100);
+  const exactReplyExists = (previousOutbound ?? []).some((item: any) =>
+    safeString(item.metadata?.reply_to_tweet_id, 100) === tweetId
+  );
+  const legacyReplyMayExist = (previousOutbound ?? []).some((item: any) =>
+    !safeString(item.metadata?.reply_to_tweet_id, 100)
+    && Date.parse(String(item.created_at ?? "")) >= Date.parse(String(inbound.message.created_at ?? ""))
+  );
+  if (exactReplyExists || legacyReplyMayExist) {
+    return json({ error: exactReplyExists
+      ? "This X mention already has a recorded reply."
+      : "An earlier reply exists in this X conversation without a target ID. Check the thread on X before sending another reply."
+    }, 409);
+  }
 
   const idempotencyKey = "x-reply:" + context.channel.id + ":" + tweetId;
   const created = await createXActionJob(context, "reply_comment", idempotencyKey, {
@@ -3236,6 +3248,7 @@ async function xSync(req: Request): Promise<Response> {
     credentials = await refreshXCredentials(channel, credentials);
     const community = await ensureXCommunity(channel);
     if (!community) throw new Error("The X community record could not be prepared.");
+    if (community.status !== "active") return json({ error: "This X community is paused. Resume it in Community Operations before syncing mentions." }, 403);
     const username = safeString(credentials.x_username, 100).replace(/^@/, "");
     const userId = safeString(credentials.x_user_id, 100);
     if (!username || !userId) throw new Error("The connected X account identity is incomplete.");
