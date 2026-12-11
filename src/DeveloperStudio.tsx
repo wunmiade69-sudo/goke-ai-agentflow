@@ -199,7 +199,9 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
     if (!selectedProject || !isAdmin) return;
     const value = Number(budgetDraft);
     if (!Number.isFinite(value) || value <= 0) { setNotice("Budget must be greater than zero."); return; }
-    const { error } = await supabase.from("developer_projects").update({ budget_limit_usd: value, status: Number(selectedProject.reported_external_spend_usd) + Number(selectedProject.goke_spend_usd) >= value ? "budget_paused" : "building", updated_at: new Date().toISOString() }).eq("id", selectedProject.id);
+    const totalSpent = Number(selectedProject.reported_external_spend_usd) + Number(selectedProject.goke_spend_usd);
+    const nextStatus = selectedProject.status === "budget_paused" ? (totalSpent >= value ? "budget_paused" : "building") : selectedProject.status;
+    const { error } = await supabase.from("developer_projects").update({ budget_limit_usd: value, status: nextStatus, updated_at: new Date().toISOString() }).eq("id", selectedProject.id);
     if (error) setNotice(error.message); else { setNotice("Project budget updated."); await load(true); }
   }
 
