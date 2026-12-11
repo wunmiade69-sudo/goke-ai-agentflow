@@ -21,7 +21,7 @@ export default function CommunityOperations({organizationId,role,currentUserId}:
  const [loading,setLoading]=useState(true),[refreshing,setRefreshing]=useState(false),[saving,setSaving]=useState(false);
  const [error,setError]=useState(''),[notice,setNotice]=useState('');
  const [spaces,setSpaces]=useState<Space[]>([]),[policies,setPolicies]=useState<Policy[]>([]),[members,setMembers]=useState<Member[]>([]),[events,setEvents]=useState<EventRow[]>([]);
- const [campaigns,setCampaigns]=useState<Campaign[]>([]),[tasks,setTasks]=useState<Task[]>([]),[reviews,setReviews]=useState<Participation[]>([]),[cases,setCases]=useState<CaseRow[]>([]),[jobs,setJobs]=useState<ActionJob[]>([]);
+ const [campaigns,setCampaigns]=useState<Campaign[]>([]),[reviews,setReviews]=useState<Participation[]>([]),[cases,setCases]=useState<CaseRow[]>([]),[jobs,setJobs]=useState<ActionJob[]>([]);
  const [communityId,setCommunityId]=useState(''),[tab,setTab]=useState<'overview'|'campaigns'|'reviews'|'moderation'>('overview');
  const [search,setSearch]=useState(''),[formOpen,setFormOpen]=useState(false),[reviewing,setReviewing]=useState('');
  const [draft,setDraft]=useState({communityId:'',title:'',description:'',points:'10'});
@@ -48,7 +48,7 @@ export default function CommunityOperations({organizationId,role,currentUserId}:
   }).filter((x):x is Participation=>Boolean(x));
   const nextCases=((results[7].data??[]) as any[]).map((x):CaseRow=>({...x,memberName:x.member_id?(memberMap.get(x.member_id)?.display_name||memberMap.get(x.member_id)?.username||'Observed member'):'Unknown member'}));
   setSpaces(nextSpaces);setPolicies((results[1].data??[]) as Policy[]);setMembers(nextMembers);setEvents((results[3].data??[]) as EventRow[]);
-  setCampaigns(nextCampaigns);setTasks(nextTasks);setReviews(nextReviews);setCases(nextCases);setJobs((results[8].data??[]) as ActionJob[]);
+  setCampaigns(nextCampaigns);setReviews(nextReviews);setCases(nextCases);setJobs((results[8].data??[]) as ActionJob[]);
   setCommunityId(old=>nextSpaces.some(x=>x.id===old)?old:nextSpaces[0]?.id??'');
   setDraft(old=>({...old,communityId:nextSpaces.some(x=>x.id===old.communityId)?old.communityId:nextSpaces[0]?.id??''}));
   setLoading(false);setRefreshing(false);
@@ -59,7 +59,6 @@ export default function CommunityOperations({organizationId,role,currentUserId}:
  const week=Date.now()-7*86400000,month=Date.now()-30*86400000;
  const active=useMemo(()=>members.filter(x=>x.last_activity_at&&new Date(x.last_activity_at).getTime()>=week&&!['left','banned'].includes(x.membership_status)).length,[members,week]);
  const eventsThisWeek=events.filter(x=>new Date(x.occurred_at).getTime()>=week);
- const joined=events.filter(x=>x.event_type==='member_joined'&&new Date(x.occurred_at).getTime()>=month).length;
  const pendingReviews=reviews.filter(x=>x.status==='pending_review'),openCases=cases.filter(x=>['open','needs_review'].includes(x.status));
  const displayedMembers=members.filter(x=>x.community_id===communityId&&[x.display_name,x.username,x.external_member_id].some(v=>String(v??'').toLowerCase().includes(search.toLowerCase())));
 
