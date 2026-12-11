@@ -107,6 +107,7 @@ const toolDefinitions = [
   { name: "load_skill", description: "Load the full instructions for one Goke skill when its topic matches the current task.", inputSchema: { type: "object", properties: { skill_name: { type: "string" } }, required: ["skill_name"], additionalProperties: false } },
   { name: "research_web", description: "Search current public web information for project planning and implementation. Returns source URLs and snippets; verify important details against official documentation.", inputSchema: { type: "object", properties: { query: { type: "string" } }, required: ["query"], additionalProperties: false } },
   { name: "get_project_context", description: "Get the Goke-owned project brief, repository, instructions, budget rules and current build status. Call this before starting work.", inputSchema: { type: "object", properties: {}, additionalProperties: false } },
+  { name: "submit_project_plan", description: "Submit a research-backed phased implementation plan. Goke stores the tasks and asks the owner to approve the plan before coding tasks become ready.", inputSchema: { type: "object", properties: { overview: { type: "string" }, tasks: { type: "array", items: { type: "object", properties: { phase: { type: "integer", minimum: 1, maximum: 100 }, title: { type: "string" }, description: { type: "string" }, priority: { type: "string", enum: ["low","medium","high","critical"] }, acceptance_criteria: { type: "array", items: { type: "string" } }, depends_on: { type: "array", items: { type: "integer" } } }, required: ["title","description","acceptance_criteria"], additionalProperties: false } } }, required: ["overview","tasks"], additionalProperties: false } },
   { name: "list_project_tasks", description: "List the current tasks and their dependencies/status for this project.", inputSchema: { type: "object", properties: { status: { type: "string", description: "Optional status filter." } }, additionalProperties: false } },
   { name: "claim_next_task", description: "Claim one ready task whose dependencies are accepted. Pass a task_id to claim a specific task.", inputSchema: { type: "object", properties: { task_id: { type: "string" }, agent_name: { type: "string" }, session_id: { type: "string" } }, additionalProperties: false } },
   { name: "report_progress", description: "Report progress, current phase, blockers or a wait state while implementing a task.", inputSchema: { type: "object", properties: { task_id: { type: "string" }, progress_percent: { type: "integer", minimum: 0, maximum: 100 }, status: { type: "string", enum: ["in_progress", "blocked"] }, message: { type: "string" }, blocker: { type: "string" }, session_id: { type: "string" } }, required: ["task_id", "message"], additionalProperties: false } },
@@ -159,6 +160,43 @@ async function callTool(name: string, args: any, ctx: any) {
     const { data: tasks } = await admin.from("developer_tasks").select("id,title,phase,status,priority,progress_percent,acceptance_criteria,dependency_task_ids")
       .eq("project_id", project.id).eq("organization_id", project.organization_id).order("phase").order("created_at");
     return { project: { id: project.id, name: project.name, repository_url: project.repository_url, default_branch: project.default_branch, brief: project.brief, instructions: project.instructions, status: project.status, budget_limit_usd: Number(project.budget_limit_usd), reported_external_spend_usd: Number(project.reported_external_spend_usd), require_human_merge: project.require_human_merge, enabled_skills: project.enabled_skills ?? [] }, tasks: tasks ?? [], available_skills: Object.entries(skillLibrary).map(([slug, skill]) => ({ slug, name: skill.name, description: skill.description, enabled: (project.enabled_skills ?? []).includes(slug) })), rules: ["Work only in this project's repository and scope.", "Read the brief, instructions and acceptance criteria before each task.", "Never expose or commit secrets.", "Do not change scope without request_plan_change and explicit human approval.", "Do not merge or deploy. Human approval is required for production changes.", "Report progress and costs honestly; do not invent test results."] };
+  }
+  if (name === "submit_project_plan") {
+    const overview = asText(args.overview, 5000);
+    const items = Array.isArray(args.tasks) ? args.tasks.slice(0, 40) : [];
+    if (overview.length < 20 || !items.length) throw new Error("A meaningful project overview and at least one task are required.");
+    if (["budget_paused","archived","completed"].includes(String(project.status))) throw new Error("This project cannot accept a new plan in its current status.");
+    const ids = items.map(() => crypto.randomUUID());
+    const rows = items.map((item: any, index: number) => {
+      const title = asText(item?.title, 180);
+      const description = asText(item?.description, 4000);
+      const criteria = Array.isArray(item?.acceptance_criteria) ? item.acceptance_criteria.map((v: unknown) => asText(v, 600)).filter(Boolean).slice(0, 12) : [];
+      if (title.length < 2 || description.length < 10 || !criteria.length) throw new Error("Every plan task needs a title, detailed description and acceptance criteria.");
+      const dependencies = Array.isArray(item?.depends_on) ? item.depends_on.map((v: unknown) => Number(v)).filter((v: number) => Number.isInteger(v) && v >= 0 && v < items.length && v !== index).map((v: number) => ids[v]) : [];
+      return {
+        id: ids[index], organization_id: project.organization_id, project_id: project.id,
+        phase: Math.max(1, Math.min(100, Math.round(Number(item?.phase ?? 1)))),
+        title, description, acceptance_criteria: criteria, dependency_task_ids: dependencies,
+        priority: ["low","medium","high","critical"].includes(item?.priority) ? item.priority : "medium",
+        status: "backlog"
+      };
+    });
+    const { error: insertError } = await admin.from("developer_tasks").insert(rows);
+    if (insertError) throw new Error("The proposed project tasks could not be saved. Check the plan and try again.");
+    const { data: approval, error: approvalError } = await admin.from("developer_approvals").insert({
+      organization_id: project.organization_id, project_id: project.id, approval_type: "plan_change",
+      title: "Approve implementation plan: " + project.name,
+      summary: overview,
+      payload: { plan_submission: true, task_ids: ids, task_count: rows.length },
+      risk_level: "medium"
+    }).select("id").single();
+    if (approvalError || !approval) {
+      await admin.from("developer_tasks").delete().in("id", ids).eq("project_id", project.id);
+      throw new Error("The plan approval request could not be created; no plan was activated.");
+    }
+    await admin.from("developer_projects").update({ status: "awaiting_review", updated_at: new Date().toISOString() }).eq("id", project.id);
+    await writeEvent(project, null, "project_plan_submitted", "A research-backed plan with " + rows.length + " tasks is waiting for owner approval.", "coding_agent", asText(token.label || token.provider, 80), { approval_id: approval.id, overview, task_count: rows.length });
+    return { approval_id: approval.id, task_count: rows.length, status: "awaiting_review", message: "Plan saved. Coding tasks remain in backlog until the project owner approves this plan." };
   }
   if (name === "list_project_tasks") {
     let query = admin.from("developer_tasks").select("*").eq("project_id", project.id).eq("organization_id", project.organization_id).order("phase").order("created_at");
