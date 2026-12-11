@@ -1696,8 +1696,12 @@ async function telegramOperatorCommand(
   if (command === "review_submissions") {
     const community = await findTelegramCommunity(channel.id, safeString(args, 80));
     if (!community) return "Use: /review_submissions CHAT_ID. Find the chat ID with /community.";
-    const { data: rows } = await admin.from("community_participations").select("id,task_id,member_id,submission,submitted_at")
-      .eq("community_id", community.id).eq("status", "pending_review")
+    const { data: campaigns } = await admin.from("community_campaigns").select("id")
+      .eq("community_id", community.id).eq("organization_id", channel.organization_id);
+    const campaignIds = (campaigns ?? []).map((row: any) => row.id);
+    if (!campaignIds.length) return "There are no task submissions awaiting review.";
+    const { data: rows } = await admin.from("community_participations").select("id,campaign_id,task_id,member_id,submission,submitted_at")
+      .in("campaign_id", campaignIds).eq("organization_id", channel.organization_id).eq("status", "pending_review")
       .order("submitted_at", { ascending: true }).limit(15);
     if (!rows?.length) return "There are no task submissions awaiting review.";
     const taskIds = [...new Set(rows.map((row: any) => row.task_id))];
