@@ -159,7 +159,18 @@ async function callTool(name: string, args: any, ctx: any) {
   if (name === "get_project_context") {
     const { data: tasks } = await admin.from("developer_tasks").select("id,title,phase,status,priority,progress_percent,acceptance_criteria,dependency_task_ids")
       .eq("project_id", project.id).eq("organization_id", project.organization_id).order("phase").order("created_at");
-    return { project: { id: project.id, name: project.name, repository_url: project.repository_url, default_branch: project.default_branch, brief: project.brief, instructions: project.instructions, status: project.status, budget_limit_usd: Number(project.budget_limit_usd), reported_external_spend_usd: Number(project.reported_external_spend_usd), require_human_merge: project.require_human_merge, enabled_skills: project.enabled_skills ?? [] }, tasks: tasks ?? [], available_skills: Object.entries(skillLibrary).map(([slug, skill]) => ({ slug, name: skill.name, description: skill.description, enabled: (project.enabled_skills ?? []).includes(slug) })), rules: ["Work only in this project's repository and scope.", "Read the brief, instructions and acceptance criteria before each task.", "Never expose or commit secrets.", "Do not change scope without request_plan_change and explicit human approval.", "Do not merge or deploy. Human approval is required for production changes.", "Report progress and costs honestly; do not invent test results."] };
+    return { project: { id: project.id, name: project.name, repository_url: project.repository_url, default_branch: project.default_branch, brief: project.brief, instructions: project.instructions, status: project.status, budget_limit_usd: Number(project.budget_limit_usd), reported_external_spend_usd: Number(project.reported_external_spend_usd), require_human_merge: project.require_human_merge, enabled_skills: project.enabled_skills ?? [] }, tasks: tasks ?? [], available_skills: Object.entries(skillLibrary).map(([slug, skill]) => ({ slug, name: skill.name, description: skill.description, enabled: (project.enabled_skills ?? []).includes(slug) })), rules: [
+        "Work only in this project's repository and scope.",
+        "Read the brief, permanent instructions and acceptance criteria before each task.",
+        "Inspect AGENTS.md, CLAUDE.md, README, CONTRIBUTING and existing code/test conventions before editing when present.",
+        "Research current official documentation before depending on APIs, framework behaviour or package versions.",
+        "Use the smallest safe change that satisfies the acceptance criteria; preserve unrelated user work.",
+        "Run relevant tests, lint and build checks and report the exact commands and actual outcomes. Never invent test results.",
+        "Never expose, log or commit secrets or credentials.",
+        "Do not change scope or architecture without request_plan_change and explicit human approval.",
+        "Do not merge pull requests or deploy production. Production, migrations, authentication, billing and secrets require human review.",
+        "Report progress, blockers, commits, changed files and provider spend honestly. Pause when project status, dependencies, approvals or budget prevent work."
+      ] };
   }
   if (name === "submit_project_plan") {
     const overview = asText(args.overview, 5000);
