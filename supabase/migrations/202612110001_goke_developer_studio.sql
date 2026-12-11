@@ -16,6 +16,7 @@ create table if not exists public.developer_projects (
   reported_external_spend_usd numeric(12,6) not null default 0 check (reported_external_spend_usd >= 0),
   auto_accept_safe_results boolean not null default true,
   require_human_merge boolean not null default true,
+  enabled_skills text[] not null default ARRAY['project-planning','web-research','testing-qa','security-review'],
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -80,6 +81,24 @@ create table if not exists public.developer_approvals (
 );
 
 -- Store only a SHA-256 digest. The raw connector token is shown once at creation and is never persisted.
+create table if not exists public.developer_project_integrations (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  project_id uuid not null references public.developer_projects(id) on delete cascade,
+  integration_key text not null,
+  display_name text not null,
+  integration_type text not null check (integration_type in ('mcp','plugin','skill_source')),
+  endpoint_url text,
+  auth_mode text not null default 'oauth' check (auth_mode in ('oauth','project_token','local_env','none')),
+  status text not null default 'configured' check (status in ('configured','connected','needs_auth','disabled','error')),
+  scopes text[] not null default '{}',
+  metadata jsonb not null default '{}'::jsonb,
+  created_by uuid references auth.users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique(project_id, integration_key)
+);
+
 create table if not exists public.developer_agent_tokens (
   id uuid primary key default gen_random_uuid(),
   organization_id uuid not null references public.organizations(id) on delete cascade,
@@ -106,6 +125,7 @@ alter table public.developer_tasks enable row level security;
 alter table public.developer_project_events enable row level security;
 alter table public.developer_approvals enable row level security;
 alter table public.developer_agent_tokens enable row level security;
+alter table public.developer_project_integrations enable row level security;
 
 drop policy if exists developer_projects_select_member on public.developer_projects;
 create policy developer_projects_select_member on public.developer_projects
@@ -135,6 +155,14 @@ drop policy if exists developer_tasks_delete_admin on public.developer_tasks;
 create policy developer_tasks_delete_admin on public.developer_tasks
 for delete to authenticated using (private.has_org_role(organization_id, array['owner','admin']));
 
+drop policy if exists developer_integrations_select_member on public.developer_project_integrations;
+create policy developer_integrations_select_member on public.developer_project_integrations
+for select to authenticated using (private.is_org_member(organization_id));
+drop policy if exists developer_integrations_manage_admin on public.developer_project_integrations;
+create policy developer_integrations_manage_admin on public.developer_project_integrations
+for all to authenticated using (private.has_org_role(organization_id, array['owner','admin']))
+with check (private.has_org_role(organization_id, array['owner','admin']));
+
 drop policy if exists developer_events_select_member on public.developer_project_events;
 create policy developer_events_select_member on public.developer_project_events
 for select to authenticated using (private.is_org_member(organization_id));
@@ -150,9 +178,9 @@ with check (private.has_org_role(organization_id, array['owner','admin']));
 -- Token hashes and event/approval writes are server-side only.
 revoke all on public.developer_agent_tokens from anon, authenticated;
 revoke all on public.developer_project_events from anon, authenticated;
-grant all on public.developer_projects, public.developer_tasks, public.developer_approvals to authenticated;
+grant all on public.developer_projects, public.developer_tasks, public.developer_approvals, public.developer_project_integrations to authenticated;
 grant select on public.developer_project_events to authenticated;
-grant all on public.developer_projects, public.developer_tasks, public.developer_project_events, public.developer_approvals, public.developer_agent_tokens to service_role;
+grant all on public.developer_projects, public.developer_tasks, public.developer_project_events, public.developer_approvals, public.developer_agent_tokens, public.developer_project_integrations to service_role;
 
 -- Automatically release the next dependent task when all prerequisites are accepted.
 create or replace function public.agentflow_promote_developer_tasks()
