@@ -625,21 +625,6 @@ export default function App() {
   async function createBusinessAccount(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!session?.user || orgName.trim().length < 2) return;
-    const planCode = subscription?.plan_code ?? 'starter';
-    const maxTools = planToolLimits[planCode] ?? 1;
-    const enabledToolCount = Object.values(agentToolFlags).filter(Boolean).length;
-    if (enabledToolCount > maxTools) {
-      setError(`Your ${pretty(planCode)} plan allows up to ${maxTools} enabled tool${maxTools === 1 ? '' : 's'} per agent.`);
-      return;
-    }
-    if (agentToolFlags.create_follow_up && !['growth', 'business'].includes(planCode)) {
-      setError('Follow-up task creation is included with Growth and Business. You can still view this capability in Agent skills & tools.');
-      return;
-    }
-    if (agentToolFlags.create_customer && planCode !== 'business') {
-      setError('Customer record creation is included with Business. You can still view this capability in Agent skills & tools.');
-      return;
-    }
     setBusy(true); setError('');
     const baseSlug = orgName.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'business';
     const slug = baseSlug + '-' + crypto.randomUUID().slice(0, 5);
@@ -693,6 +678,21 @@ export default function App() {
     if (agentDraft.name.trim().length < 2) { setError('Agent name must contain at least 2 characters.'); return; }
     if (!allowedModelProvidersForPlan(subscription?.plan_code).includes(agentDraft.model_provider as ProviderKey) && (!editingAgent || editingAgent.model_provider !== agentDraft.model_provider)) {
       setError('That AI provider is not included in your current plan. Upgrade your plan to unlock it.'); return;
+    }
+    const planCode = subscription?.plan_code ?? 'starter';
+    const maxTools = planToolLimits[planCode] ?? 1;
+    const enabledToolCount = Object.values(agentToolFlags).filter(Boolean).length;
+    if (enabledToolCount > maxTools) {
+      setError(`Your ${pretty(planCode)} plan allows up to ${maxTools} enabled tool${maxTools === 1 ? '' : 's'} per agent.`);
+      return;
+    }
+    if (agentToolFlags.create_follow_up && !['growth', 'business'].includes(planCode)) {
+      setError('Follow-up task creation is included with Growth and Business. You can still view this capability in Agent skills & tools.');
+      return;
+    }
+    if (agentToolFlags.create_customer && planCode !== 'business') {
+      setError('Customer record creation is included with Business. You can still view this capability in Agent skills & tools.');
+      return;
     }
     setBusy(true); setError('');
     const payload = {
