@@ -30,6 +30,8 @@ const DEVELOPER_SKILLS = [
   { slug: "testing-qa", name: "Testing & QA", category: "Quality", description: "Acceptance-driven unit, integration, browser, accessibility and end-to-end testing." },
   { slug: "security-review", name: "Security review", category: "Quality", description: "Authentication, RLS, tenant isolation, secrets, SSRF and dependency risk review." },
   { slug: "website-audit", name: "Website audit", category: "Quality", description: "Review authorized websites for UX, accessibility, SEO, mobile behavior and broken journeys." },
+  { slug: "browser-automation", name: "Browser automation", category: "Browser", description: "Use an approved Playwright or Browserbase session to inspect authorized pages, test journeys and capture evidence." },
+  { slug: "github-workflows", name: "GitHub engineering", category: "Platform", description: "Work with repositories, branches, pull requests, issues, Actions and code review." },
   { slug: "api-integrations", name: "API & MCP integrations", category: "Integrations", description: "Connect external services with OAuth, scoped credentials, retries and approvals." },
   { slug: "cost-management", name: "Cost management", category: "Operations", description: "Estimate and monitor model, hosting, database and third-party service costs." }
 ];
@@ -37,6 +39,9 @@ const DEVELOPER_CONNECTORS = [
   { key: "supabase-mcp", name: "Supabase MCP", type: "mcp", endpoint: "https://mcp.supabase.com/mcp?project_ref=YOUR_SUPABASE_PROJECT_REF&read_only=true&features=docs%2Cdatabase%2Cdebugging%2Cdevelopment%2Cfunctions", auth: "OAuth", description: "Project-scoped database, docs, debugging and functions. Requires a target project ref and starts in read-only mode." },
   { key: "vercel-mcp", name: "Vercel MCP", type: "mcp", endpoint: "https://mcp.vercel.com", auth: "OAuth", description: "Search Vercel docs, inspect projects, deployments and logs." },
   { key: "cloudflare-mcp", name: "Cloudflare MCP", type: "mcp", endpoint: "https://mcp.cloudflare.com/mcp", auth: "OAuth", description: "Cloudflare Workers, DNS, account, security and platform operations." },
+  { key: "github-mcp", name: "GitHub MCP", type: "mcp", endpoint: "https://api.githubcopilot.com/mcp/", auth: "OAuth", description: "Repositories, code search, branches, issues, pull requests and Actions. Grant only the repository permissions this project needs." },
+  { key: "playwright-mcp", name: "Playwright MCP · local browser", type: "mcp", endpoint: "npx @playwright/mcp@latest", auth: "Local stdio", description: "Local browser automation in the developer's coding-agent environment. Use only owner-authorized domains and test accounts." },
+  { key: "browserbase-mcp", name: "Browserbase MCP · cloud browser", type: "mcp", endpoint: "https://mcp.browserbase.com/mcp?browserbaseApiKey=YOUR_BROWSERBASE_API_KEY", auth: "API key in local secret", description: "Remote browser sessions for authorised website QA. Replace the key placeholder locally; never paste a real key into Goke or commit it." },
   { key: "openai-docs-mcp", name: "OpenAI Developer Docs", type: "mcp", endpoint: "https://developers.openai.com/mcp", auth: "Read-only", description: "Current OpenAI API, Codex, Agents SDK and platform documentation." },
   { key: "context7-mcp", name: "Context7", type: "mcp", endpoint: "https://mcp.context7.com/mcp", auth: "OAuth / API key", description: "Fetch current library and framework docs into a coding agent's context." },
   { key: "cloudflare-skills", name: "Cloudflare Skills", type: "skill_source", endpoint: "https://github.com/cloudflare/skills", auth: "Public repository", description: "Reusable Cloudflare skills for Workers, storage, AI, networking and security." },
@@ -56,7 +61,7 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
   const [connectors, setConnectors] = useState<Connector[]>([]);
   const [projectIntegrations, setProjectIntegrations] = useState<ProjectIntegration[]>([]);
   const [workspaceTab, setWorkspaceTab] = useState<"board" | "skills" | "connections">("board");
-  const [selectedSkills, setSelectedSkills] = useState<string[]>(["project-planning", "web-research", "supabase-engineering", "vercel-deployments", "cloudflare-engineering", "testing-qa", "security-review"]);
+  const [selectedSkills, setSelectedSkills] = useState<string[]>(["project-planning", "web-research", "supabase-engineering", "vercel-deployments", "cloudflare-engineering", "testing-qa", "security-review", "website-audit", "browser-automation", "github-workflows"]);
   const [integrationBusy, setIntegrationBusy] = useState("");
   const [supabaseProjectRef, setSupabaseProjectRef] = useState("");
   const [selectedId, setSelectedId] = useState("");
@@ -222,7 +227,7 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
         organization_id: organizationId, project_id: selectedProject.id, integration_key: item.key,
         display_name: item.name, integration_type: item.type, endpoint_url: integrationEndpoint,
         auth_mode: item.auth.toLowerCase().includes("oauth") ? "oauth" : item.auth.toLowerCase().includes("key") ? "local_env" : "none",
-        status: item.auth === "Read-only" || item.auth === "Public repository" ? "configured" : "needs_auth",
+        status: item.auth === "Read-only" || item.auth === "Public repository" || item.auth === "Local stdio" ? "configured" : "needs_auth",
         scopes: item.key === "supabase-mcp" ? ["docs", "database", "debugging", "development", "functions"] : [],
         created_by: userId, metadata: { description: item.description, authentication: item.auth }
       }, { onConflict: "project_id,integration_key" });
@@ -411,7 +416,9 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
         return <article key={item.key} className="developer-connector-card">
           <div className="developer-connector-top"><div className="developer-skill-icon">{item.type === "mcp" ? <Server size={17}/> : item.type === "plugin" ? <Puzzle size={17}/> : <BookOpen size={17}/>}</div><span className={"developer-status " + (existing ? existing.status : "paused")}>{existing ? statusLabel(existing.status) : "Not added"}</span></div>
           <span className="eyebrow">{statusLabel(item.type)} · {item.auth}</span><strong>{item.name}</strong><p>{item.description}</p>
-          <a href={integrationUrl} target="_blank" rel="noreferrer">{integrationUrl} <ExternalLink size={12}/></a>
+          {integrationUrl.startsWith("https://") && !integrationUrl.includes("YOUR_BROWSERBASE_API_KEY")
+            ? <a href={integrationUrl} target="_blank" rel="noreferrer">{integrationUrl} <ExternalLink size={12}/></a>
+            : <div className="developer-local-command"><small>{item.auth === "Local stdio" ? "Run in your coding-agent client" : "Configure with a local secret"}</small><code>{integrationUrl}</code></div>}
           <div className="developer-connector-actions"><button className="button ghost small" onClick={() => void copyText(integrationUrl)}><Copy size={13}/> Copy endpoint</button>{isAdmin && <button className="button ghost small" disabled={integrationBusy === item.key} onClick={() => void toggleIntegration(item)}>{integrationBusy === item.key ? "Saving…" : existing ? "Disable" : "Add to project"}</button>}</div>
         </article>;
       })}</div>
