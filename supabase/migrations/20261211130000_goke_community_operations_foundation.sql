@@ -125,7 +125,8 @@ create table if not exists public.community_tasks (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   unique (campaign_id, task_key),
-  unique (id, organization_id)
+  unique (id, organization_id),
+  unique (id, campaign_id, organization_id)
 );
 
 create table if not exists public.community_participations (
@@ -235,6 +236,10 @@ create index if not exists community_action_jobs_org_status_idx
 -- to another tenant's channel, community, campaign, task or member.
 alter table public.channels
   add constraint channels_id_org_uidx unique (id, organization_id);
+alter table public.agents
+  add constraint agents_id_org_uidx unique (id, organization_id);
+alter table public.tool_approvals
+  add constraint tool_approvals_id_org_uidx unique (id, organization_id);
 
 alter table public.community_spaces
   add constraint community_spaces_channel_org_fk
@@ -261,7 +266,9 @@ alter table public.community_member_events
 alter table public.community_campaigns
   add constraint community_campaigns_community_org_fk
   foreign key (community_id, organization_id) references public.community_spaces(id, organization_id)
-  on delete cascade;
+  on delete cascade,
+  add constraint community_campaigns_agent_org_fk
+  foreign key (agent_id, organization_id) references public.agents(id, organization_id);
 
 alter table public.community_tasks
   add constraint community_tasks_campaign_org_fk
@@ -274,6 +281,9 @@ alter table public.community_participations
   on delete cascade,
   add constraint community_participations_task_org_fk
   foreign key (task_id, organization_id) references public.community_tasks(id, organization_id)
+  on delete cascade,
+  add constraint community_participations_task_campaign_org_fk
+  foreign key (task_id, campaign_id, organization_id) references public.community_tasks(id, campaign_id, organization_id)
   on delete cascade,
   add constraint community_participations_member_org_fk
   foreign key (member_id, organization_id) references public.community_members(id, organization_id)
@@ -303,7 +313,11 @@ alter table public.community_moderation_cases
 alter table public.community_action_jobs
   add constraint community_actions_community_org_fk
   foreign key (community_id, organization_id) references public.community_spaces(id, organization_id)
-  on delete cascade;
+  on delete cascade,
+  add constraint community_actions_agent_org_fk
+  foreign key (requested_by_agent_id, organization_id) references public.agents(id, organization_id),
+  add constraint community_actions_approval_org_fk
+  foreign key (approval_id, organization_id) references public.tool_approvals(id, organization_id);
 
 -- Every community table is tenant-scoped and protected by RLS.
 alter table public.community_spaces enable row level security;
