@@ -1333,6 +1333,7 @@ async function flagTelegramSpam(
   const links = textValue.match(/https?:\/\/\S+/gi) ?? [];
   const { data: recent } = await admin.from("community_member_events").select("metadata")
     .eq("community_id", community.id).eq("event_type", "message_observed")
+    .gte("occurred_at", new Date(Date.now() - 10 * 60 * 1000).toISOString())
     .order("occurred_at", { ascending: false }).limit(30);
   const duplicates = (recent ?? []).filter((item: any) => item.metadata?.content_hash === contentHash).length;
   let detectionType = "";
@@ -1708,6 +1709,10 @@ async function telegramOperatorCommand(
     const { data: item } = await admin.from("community_moderation_cases").select("*")
       .eq("id", caseId).eq("organization_id", channel.organization_id).eq("status", "needs_review").maybeSingle();
     if (!item || item.recommended_action !== "delete_message") return "This moderation case is not available for deletion approval.";
+    const { data: claimedCase } = await admin.from("community_moderation_cases").update({
+      status: "action_queued", reviewed_at: new Date().toISOString()
+    }).eq("id", item.id).eq("status", "needs_review").select("id").maybeSingle();
+    if (!claimedCase) return "This moderation case is already being handled.";
     const { data: community } = await admin.from("community_spaces").select("id,channel_id")
       .eq("id", item.community_id).eq("channel_id", channel.id).maybeSingle();
     const policy = community ? await getTelegramCommunityPolicy(community.id) : null;
@@ -1742,6 +1747,7 @@ async function processTelegramCommunityMessage(
   if (!senderId || message.from?.is_bot) return false;
   const command = telegramCommand(safeString(message.text, 4000));
   const publicCommands = ["tasks", "leaderboard", "complete", "help", "start"];
+  const tracked = chatType !== "private" ? await trackTelegramGroupMessage(channel, community, message, updateId) : { member: null };
   if (command && chatType !== "private" && publicCommands.includes(command.name)) {
     if (command.name === "tasks") await telegramCommunityTasks(token, community, message.chat.id);
     else if (command.name === "leaderboard") await telegramCommunityLeaderboard(token, community, message.chat.id);
@@ -1751,7 +1757,6 @@ async function processTelegramCommunityMessage(
     return true;
   }
   if (chatType !== "private") {
-    const tracked = await trackTelegramGroupMessage(channel, community, message, updateId);
     const settings = channel.settings && typeof channel.settings === "object" ? channel.settings as Record<string, unknown> : {};
     const botUsername = safeString(settings.bot_username, 80).toLowerCase().replace(/^@/, "");
     const mentioned = Boolean(botUsername && safeString(message.text, 4000).toLowerCase().includes("@" + botUsername));
@@ -2308,21 +2313,25 @@ async function channelStatus(req: Request): Promise<Response> {
       const info = await telegramApi(token, "getWebhookInfo");
       const expectedUrl = BASE_URL + "/telegram?channel_id=" + channel.id;
       const actualUrl = safeString(info.url, 2000);
+      const existingUpdates = Array.isArray(info.allowed_updates) ? info.allowed_updates as string[] : [];
+      const updatesNeedRepair = !TELEGRAM_COMMUNITY_UPDATES.every((updateType) => existingUpdates.includes(updateType));
       let repaired = false;
-      if (repairWebhook && actualUrl !== expectedUrl) {
+      if (repairWebhook && (actualUrl !== expectedUrl || updatesNeedRepair)) {
         await telegramApi(token, "setWebhook", { url: expectedUrl, secret_token: webhookSecret, allowed_updates: TELEGRAM_COMMUNITY_UPDATES, drop_pending_updates: false });
         repaired = true;
       }
       const refreshed = repaired ? await telegramApi(token, "getWebhookInfo") : info;
       const webhookMatches = safeString(refreshed.url, 2000) === expectedUrl;
+      const configuredUpdates = Array.isArray(refreshed.allowed_updates) ? refreshed.allowed_updates as string[] : [];
+      const communityUpdatesMatch = TELEGRAM_COMMUNITY_UPDATES.every((updateType) => configuredUpdates.includes(updateType));
       const lastError = safeString(refreshed.last_error_message, 500);
-      const status = webhookMatches && !lastError ? "connected" : "needs_attention";
+      const status = webhookMatches && communityUpdatesMatch && !lastError ? "connected" : "needs_attention";
       if (status === "connected") {
         await admin.from("channels").update({ status: "connected", connected_at: channel.connected_at ?? new Date().toISOString(), updated_at: new Date().toISOString() }).eq("id", channel.id);
       } else {
         await admin.from("channels").update({ status: "error", updated_at: new Date().toISOString() }).eq("id", channel.id);
       }
-      return json({ ok: true, status, message: status === "connected" ? "Telegram bot @" + safeString(bot.username, 100) + " is reachable and its webhook is registered." : "Telegram bot responds, but its webhook needs attention." + (lastError ? " Provider message: " + lastError : ""), details: { botUsername: safeString(bot.username, 100), webhookUrl: safeString(refreshed.url, 2000), expectedWebhookUrl: expectedUrl, webhookMatches, pendingUpdates: Number(refreshed.pending_update_count ?? 0), lastWebhookError: lastError || null, repaired } });
+      return json({ ok: true, status, message: status === "connected" ? "Telegram bot @" + safeString(bot.username, 100) + " is reachable and its webhook is registered." : "Telegram bot responds, but its webhook needs attention." + (lastError ? " Provider message: " + lastError : ""), details: { botUsername: safeString(bot.username, 100), webhookUrl: safeString(refreshed.url, 2000), expectedWebhookUrl: expectedUrl, webhookMatches, communityUpdatesMatch, configuredUpdates, pendingUpdates: Number(refreshed.pending_update_count ?? 0), lastWebhookError: lastError || null, repaired } });
     }
 
     if (channel.channel_type === "whatsapp") {
