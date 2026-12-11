@@ -123,3 +123,33 @@ Supported initial commands:
 The Telegram follow-up and customer-creation paths are intentionally approval-gated. The initial rollout does not expose arbitrary SQL, unrestricted CRM changes, payment actions or general-purpose shell execution to the bot. Starter has one tool slot and the initial customer-lookup tool; Growth has two slots and can use follow-up approval when enabled; Business has three slots and can use customer creation approval when enabled. Users can view the capability catalogue on every plan, but display does not unlock a paid action.
 
 The Telegram operator list is empty until an owner adds each trusted staff member's numeric Telegram user ID. A connected bot identity is known to Goke automatically; it must not ask the owner to repeat its saved bot username.
+
+
+## Expanded skills and tools library
+
+The Skills & Tools board includes the original 12 core skills plus specialist, on-demand skill packs for e-commerce, Google Analytics, AI applications and model evaluation, advanced chatbots, Telegram, flight booking, premium UI/UX, Web3 wallets, fintech ledgers and fraud controls, defensive security, AppSec testing, movie metadata, media licensing, software architecture, mobile apps and OS work, Play Store releases, game/football/fighting game development, trading bots, browser extensions, task marketplaces, payments/airtime/data, calculators, education platforms, data engineering, premium delivery economics, MCP integration, observability and remote coding-agent control.
+
+Each skill can be downloaded individually as a Markdown `.md` file. The coding agent can also load enabled specialist skills through the project-scoped MCP `list_skills` and `load_skill` tools. Enabling a skill supplies task guidance only; it does not grant credentials, account access or permission to perform a protected action.
+
+The integrations catalogue includes Google Analytics 4 and Search Console, Shopify, WooCommerce, Paystack, Flutterwave, Monnify, Reloadly, Amadeus, Duffel, TMDB, OMDb, Reown AppKit/WalletConnect, Privy, OpenZeppelin, Cloudflare WAF, Sentry, Semgrep, OWASP ZAP, GitHub CodeQL, Hugging Face, OpenRouter, Vercel AI SDK, Figma, Godot, Alpaca, CCXT, Android AOSP, Playwright and Browserbase. Individual setup templates can be downloaded as JSON.
+
+**Connector status is deliberate:** adding a catalogue item stores its project-level setup metadata. It does not log in to the provider or create a live authenticated integration. Finish the provider's OAuth/API-key flow and verify its scopes before using it. Credentials must stay in a local secret manager or provider vault, not in Goke project metadata or Git.
+
+### Provider and product safeguards
+
+- GA4 reports are read through the authorised property and must follow consent and data-minimisation rules.
+- Flight search providers have different coverage and commercial models. Amadeus documents free monthly request quotas, with charges after the quota; Duffel publishes per-order and ancillary fees. Reprice and reconfirm the itinerary before payment or ticketing.
+- TMDB's free developer API is for non-commercial use with attribution; commercial projects need a separate licence. Movie metadata does not grant a right to stream the film. Secure content distribution rights independently.
+- Trading bots begin in paper/sandbox mode, with hard loss limits and a kill switch. Paper fills are simulations, not a guarantee of live results.
+- Wallet integrations must not request seed phrases. Show transaction details and require the user to approve every signature.
+- Defensive security skills operate only on owned or explicitly authorised assets. Scans, blocking and remediation must respect the approved scope and escalation rules.
+- Payment, payout, ticket purchase, wallet signing, production deployment, destructive migrations and secret changes remain approval-gated.
+
+### GitHub-first release workflow
+
+The feature work stays on `feature/developer-studio-mcp` and is reviewed through PR #9. Push and validate source through GitHub Actions. Do not use a direct Vercel deployment for this workflow. The repository's Git-connected Vercel project should create branch previews and deploy production only after the configured production branch is updated; confirm the Vercel Git production-branch setting before merging. Supabase migrations and Edge Functions are applied separately to the selected Supabase project and are not triggered by a frontend Git push.
+
+### Phone-based coding-agent controller (planned)
+
+The remote-control skill defines a future mobile/browser controller for OpenCode and other local coding agents: explicit device pairing, short-lived revocable sessions, outbound relay from the workstation, task and approval controls, logs/diffs with redaction, cancellation and audit history. It must not expose an unrestricted public shell or SSH endpoint. The first milestone is a browser control surface, followed by an Android client after the local bridge and session security are reviewed.
+
