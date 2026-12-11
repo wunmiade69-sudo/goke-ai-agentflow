@@ -155,16 +155,39 @@ The remote-control skill defines a future mobile/browser controller for OpenCode
 
 
 
-## OpenCode phone control
+## Goke-managed OpenCode phone control
 
-The Developer Studio **Phone control** tab provides a mobile-friendly hand-off to the official OpenCode remote web client.
+The Developer Studio **Phone control** tab now manages the workstation pairing and remote session workflow directly through the Goke remote-bridge Edge Function.
 
-1. Install OpenCode on the workstation that contains the project and open a terminal in that project folder.
-2. Run `opencode pair --remote`. The first run asks you to accept enabling the remote tunnel.
-3. Scan the QR code printed by OpenCode on your phone, or copy its one-time HTTPS `/auth/connect/` URL and paste it into Goke's Phone control tab.
-4. Complete OpenCode's own authentication in the new tab. The OpenCode web UI is where live session output, permission approvals, interrupt and continuation controls are handled.
-5. When finished, disable the remote tunnel on the workstation with `opencode service set remote false`. To stop the background service as well, run `opencode service stop`.
+### What it supports
 
-OpenCode's remote pairing URL is single-use and expires after five minutes. Keep it private and only enable the tunnel on a workstation you own or are authorised to administer. The feature does not give Goke an unrestricted shell, SSH access or a copy of the OpenCode session token, terminal output or provider API credentials.
+- Owner/admin-generated one-time pairing codes (five-minute expiry, one successful use).
+- A local outbound-only workstation companion that connects to the official OpenCode JavaScript client. No inbound workstation port, public shell endpoint or SSH tunnel is created.
+- A project-scoped, 30-day workstation credential that is stored as a SHA-256 hash in Supabase and saved locally with owner-only file permissions.
+- Workstation heartbeat, session list, streamed assistant text and tool lifecycle summaries, plus OpenCode permission request status.
+- Four typed remote actions only: create a session, send a prompt to a session in the paired workspace, interrupt the session, and approve a requested operation once or reject it.
+- Explicit workstation revocation, command expiry, per-device rate limits and project-budget enforcement for new sessions and prompts.
+- Goke never exposes an arbitrary remote shell command, arbitrary URL fetch, terminal transcript, hidden reasoning, or raw tool arguments. The bridge redacts common credential patterns from streamed assistant text.
 
-The PWA manifest and conservative service worker allow Goke's static application shell to be added to an Android home screen. Authentication, database, storage and Edge Function routes are excluded from offline caching. This is not a signed native Android APK; a native client remains a separate build and release task.
+### Workstation setup
+
+From a workstation with Node.js 22+ and OpenCode installed:
+
+1. Check out the Goke repository and keep its local Supabase URL and publishable key in `.env.local` or `.env`. A service-role key must never be used by the local companion.
+2. OpenCode must have a healthy local background service. Start it in the intended project with `opencode serve --service` when needed.
+3. In Goke Developer Studio, open a project → **Phone control** → generate a one-time pairing code.
+4. Install the helper: `npm --prefix tools/goke-remote-bridge install`.
+5. Pair the workstation with the one-time code and the exact project directory using the command displayed by Goke.
+6. Start the paired bridge process. Keep it running while you use the phone interface.
+
+The local credential is written under `~/.config/goke-agentflow/remote-bridge/` (POSIX directory mode 0700 and file mode 0600). Do not commit or share that file. Revoke a workstation from Goke if it is lost or no longer trusted.
+
+### Permission and budget boundaries
+
+Goke exposes only **Approve once** and **Reject**. It never offers OpenCode's persistent “always allow” choice from the phone interface. OpenCode's own permission rules remain enabled on the workstation.
+
+New session creation and prompts are blocked when the Developer Studio project budget is paused or its combined Goke plus reported external spend has reached the configured limit. Stop and permission-reply commands remain available so an owner can interrupt or safely reject an operation.
+
+### Current implementation boundary
+
+Goke manages pairing, commands, device status, session summaries and the approval queue. OpenCode remains the local execution engine and the source of truth for complete session history. The native Android APK and native terminal UI are still separate later milestones; the current phone interface is a responsive installable web app.

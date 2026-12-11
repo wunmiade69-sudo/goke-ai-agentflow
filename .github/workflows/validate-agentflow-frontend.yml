@@ -9,6 +9,9 @@ on:
       - main
     paths:
       - "src/**"
+      - "tools/**"
+      - "supabase/functions/**"
+      - "supabase/migrations/**"
       - "reference-modules/**"
       - "package.json"
       - "tsconfig*.json"
@@ -33,8 +36,28 @@ jobs:
         with:
           node-version: 22
 
+      - name: Set up Deno for Edge Function validation
+        uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed
+        with:
+          deno-version: v2.9.9
+          cache: true
+
+      - name: Type-check the remote workstation Edge Function
+        run: deno check --no-lock --node-modules-dir=none supabase/functions/agentflow-remote-bridge/index.ts
+
       - name: Install frontend dependencies
         run: npm install --no-package-lock --no-audit --no-fund
+
+
+      - name: Install OpenCode workstation bridge dependency
+        run: npm install --prefix tools/goke-remote-bridge --no-audit --no-fund
+
+      - name: Verify OpenCode SDK and local bridge tests
+        run: |
+          node --check tools/goke-remote-bridge/bridge.mjs
+          cd tools/goke-remote-bridge
+          node --input-type=module -e "import { OpenCode } from '@opencode/client'; import { Service } from '@opencode/client/service'; if (!OpenCode?.make || !Service?.discover || !Service?.headers) process.exit(1)"
+          npm test
 
       - name: Run TypeScript and Vite production build
         run: npm run build

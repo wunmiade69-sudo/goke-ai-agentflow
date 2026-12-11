@@ -433,7 +433,10 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
       <button className={workspaceTab === "connections" ? "active" : ""} onClick={() => setWorkspaceTab("connections")}><Link2 size={14}/> MCP & plugins</button>
       <button className={workspaceTab === "remote" ? "active" : ""} onClick={() => setWorkspaceTab("remote")}><Smartphone size={14}/> Phone control</button>
     </div>
-    {workspaceTab === "remote" && <RemoteControlPanel />}
+    {workspaceTab === "remote" && (selectedProject
+      ? <RemoteControlPanel organizationId={organizationId} projectId={selectedProject.id} projectName={selectedProject.name} role={role} />
+      : <section className="panel"><div className="remote-empty">Create or select a Developer Studio project before pairing a workstation.</div></section>
+    )}
     {workspaceTab === "skills" && <section className="panel developer-catalog">
       <div className="panel-heading"><div><div className="eyebrow">ON-DEMAND CAPABILITIES</div><h3>Developer skills library</h3></div><span className="count-pill">{ALL_DEVELOPER_SKILLS.length} skills</span></div>
       <p className="muted">Download individual Markdown skills for OpenCode, Codex or Claude Code. Enable only the guidance needed by each project; skills do not grant account or production permissions.</p>

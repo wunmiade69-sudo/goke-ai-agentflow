@@ -5,3 +5,6 @@ verify_jwt = false
 
 [functions.agentflow-developer-mcp]
 verify_jwt = false
+
+[functions.agentflow-remote-bridge]
+verify_jwt = false
