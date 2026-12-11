@@ -1487,10 +1487,17 @@ async function telegramCompleteTask(
   }
   const member = await recordTelegramMember(channel, community, message.from, "observed", false);
   if (!member) return;
-  const { data: task } = await admin.from("community_tasks").select("id,campaign_id,title,task_type,verification_method,points,config")
-    .eq("organization_id", channel.organization_id).eq("task_key", taskKey).maybeSingle();
-  const { data: campaign } = task ? await admin.from("community_campaigns").select("id,status,starts_at,ends_at")
-    .eq("id", task.campaign_id).eq("community_id", community.id).eq("organization_id", channel.organization_id).maybeSingle() : { data: null };
+  const { data: activeCampaigns } = await admin.from("community_campaigns").select("id,status,starts_at,ends_at")
+    .eq("community_id", community.id).eq("organization_id", channel.organization_id).eq("status", "active");
+  const liveCampaigns = (activeCampaigns ?? []).filter((item: any) =>
+    (!item.starts_at || new Date(item.starts_at).getTime() <= Date.now()) &&
+    (!item.ends_at || new Date(item.ends_at).getTime() >= Date.now())
+  );
+  const { data: task } = liveCampaigns.length ? await admin.from("community_tasks")
+    .select("id,campaign_id,title,task_type,verification_method,points,config")
+    .eq("organization_id", channel.organization_id).eq("task_key", taskKey)
+    .in("campaign_id", liveCampaigns.map((item: any) => item.id)).limit(1).maybeSingle() : { data: null };
+  const campaign = task ? liveCampaigns.find((item: any) => item.id === task.campaign_id) ?? null : null;
   const now = Date.now();
   if (!task || !campaign || campaign.status !== "active"
       || (campaign.starts_at && new Date(campaign.starts_at).getTime() > now)
