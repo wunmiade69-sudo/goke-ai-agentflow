@@ -19,6 +19,7 @@ export type ChannelConfigureInput = {
   displayName: string;
   allowedOrigins?: string[];
   botToken?: string;
+  operatorTelegramUserIds?: string[];
   accessToken?: string;
   appSecret?: string;
   phoneNumberId?: string;
