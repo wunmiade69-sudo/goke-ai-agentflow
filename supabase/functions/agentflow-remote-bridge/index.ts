@@ -253,9 +253,14 @@ async function listState(req: Request, body: any) {
   const auth = await authorizeProject(req, body);
   if (auth.response) return auth.response;
   const deviceId = asText(body.deviceId, 64);
-  await admin.from("developer_remote_devices").update({ status: "expired" })
+  const { data: expiredDevices } = await admin.from("developer_remote_devices").update({ status: "expired" })
     .eq("organization_id", auth.project.organization_id).eq("project_id", auth.project.id)
-    .eq("status", "active").lte("expires_at", nowIso());
+    .eq("status", "active").lte("expires_at", nowIso()).select("id");
+  const expiredIds = (expiredDevices ?? []).map((item: any) => item.id);
+  if (expiredIds.length) {
+    await admin.from("developer_remote_snapshots").delete().in("device_id", expiredIds);
+    await admin.from("developer_remote_events").delete().in("device_id", expiredIds);
+  }
   let devicesQuery = admin.from("developer_remote_devices")
     .select("id,device_name,status,token_prefix,created_at,last_seen_at,expires_at,revoked_at")
     .eq("organization_id", auth.project.organization_id).eq("project_id", auth.project.id)
@@ -352,6 +357,9 @@ async function revokeDevice(req: Request, body: any) {
   if (error || !device) return json({ error: "That workstation is already disconnected or was not found." }, 404);
   await admin.from("developer_remote_commands").update({ status: "cancelled", completed_at: nowIso(), payload: {} })
     .eq("device_id", deviceId).in("status", ["queued", "claimed"]);
+  // Clear stored session text and permission snapshots when a device is revoked.
+  await admin.from("developer_remote_snapshots").delete().eq("device_id", deviceId);
+  await admin.from("developer_remote_events").delete().eq("device_id", deviceId);
   await admin.from("developer_project_events").insert({
     organization_id: auth.project.organization_id,
     project_id: auth.project.id,
