@@ -9,8 +9,9 @@ import type { Session } from '@supabase/supabase-js';
 import { supabase } from './lib/supabase';
 import { AgentflowGatewayClient, type AgentflowChannel } from '../reference-modules/ai-identity-and-channels/src/lib/agentflow-channel-client';
 import DeveloperStudio from './DeveloperStudio';
+import AgentCapabilities from './AgentCapabilities';
 
-type Page = 'overview' | 'agents' | 'customers' | 'tasks' | 'knowledge' | 'automations' | 'channels' | 'inbox' | 'approvals' | 'developer' | 'usage' | 'settings';
+type Page = 'overview' | 'agents' | 'customers' | 'tasks' | 'knowledge' | 'automations' | 'channels' | 'inbox' | 'approvals' | 'capabilities' | 'developer' | 'usage' | 'settings';
 type Agent = {
   id: string; organization_id: string; name: string; description: string; agent_type: string;
   status: string; autonomy_level: string; model_provider: string; model_name: string;
@@ -89,6 +90,7 @@ const navigation: { id: Page; label: string; icon: typeof LayoutDashboard }[] = 
   { id: 'automations', label: 'Workflows', icon: CalendarClock },
   { id: 'channels', label: 'Channels', icon: Globe },
   { id: 'approvals', label: 'Action approvals', icon: ShieldCheck },
+  { id: 'capabilities', label: 'Agent skills & tools', icon: Sparkles },
   { id: 'developer', label: 'Developer Studio', icon: Code2 },
   { id: 'usage', label: 'Plan & billing', icon: CreditCard },
   { id: 'settings', label: 'Settings', icon: Settings }
@@ -104,7 +106,7 @@ const blankAgent = {
 };
 const pageTitle: Record<Page, string> = {
   overview: 'Overview', agents: 'AI agents', customers: 'Customers', tasks: 'Tasks', knowledge: 'Business knowledge',
-  channels: 'Channels', inbox: 'Inbox', approvals: 'Action approvals', developer: 'Developer Studio', automations: 'Workflows',
+  channels: 'Channels', inbox: 'Inbox', approvals: 'Action approvals', capabilities: 'Agent skills & tools', developer: 'Developer Studio', automations: 'Workflows',
   usage: 'Plan & billing', settings: 'Business settings'
 };
 
@@ -1284,6 +1286,8 @@ export default function App() {
     // This renderer is declared before the authentication/business-account guards below.
     // Narrow the nullable state again inside the closure for strict TypeScript.
     if (!org || !session) return null;
+
+    if (page === 'capabilities') return <AgentCapabilities planCode={subscription?.plan_code ?? 'starter'} />;
 
     if (page === 'developer') return <DeveloperStudio organizationId={org.id} userId={session.user.id} role={role} />;
 
