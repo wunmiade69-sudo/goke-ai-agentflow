@@ -118,6 +118,7 @@ Supported initial commands:
 
 - `find customer Jane Doe` — read-only lookup in this business account's customer records. Only the verified staff sender receives the result.
 - `create follow-up: Call Jane Doe | Confirm tomorrow's appointment | 2026-12-15T12:00:00Z` — when the plan and agent tool permit it, this creates a pending approval request. It does not create the task until an owner/admin approves it.
+- `create customer: Jane Doe | jane@example.com | +2348000000000` — Business only, when the agent tool is enabled. This creates a pending approval request and does not create the customer until an owner/admin approves it.
 
 The Telegram follow-up and customer-creation paths are intentionally approval-gated. The initial rollout does not expose arbitrary SQL, unrestricted CRM changes, payment actions or general-purpose shell execution to the bot. Starter has one tool slot and the initial customer-lookup tool; Growth has two slots and can use follow-up approval when enabled; Business has three slots and can use customer creation approval when enabled. Users can view the capability catalogue on every plan, but display does not unlock a paid action.
 
