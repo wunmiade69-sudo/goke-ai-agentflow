@@ -31,6 +31,16 @@ const planToolLimits: Record<string, number> = { starter: 1, growth: 2, business
 type Conversation = { id: string; subject: string | null; status: string; last_message_at: string | null; created_at: string; agent_id: string; channel_id?: string | null };
 type Approval = { id: string; action_summary: string; tool_key: string; status: string; created_at: string; agent_id: string };
 type Usage = { id: string; event_type: string; quantity: number; unit: string; created_at: string };
+type PlatformProfitReport = {
+  periodStart: string; periodEnd: string; grossReceiptsByCurrency: { currency: string; paymentCount: number; grossAmount: number }[];
+  grossUsdReceipts: number; confirmedPaymentCount: number; failedCheckoutCount: number; aiCalls: number;
+  inputTokens: number; outputTokens: number; totalTokens: number; estimatedAiProviderCostUsd: number;
+  aiCallsWithoutKnownPrice: number; usdContributionBeforeProcessorFeesHostingAndTaxes: number; contributionNote: string;
+  providerCosts: { provider: string; model: string; successfulCalls: number; inputTokens: number; outputTokens: number; totalTokens: number; unknownPriceCalls: number; estimatedCostUsd: number }[];
+  activeSubscriptionsByPlan: { planCode: string; currency: string; activeSubscriptions: number }[];
+  trialCreditsIssued: number; trialCreditValueUsd: number;
+  unitEconomicsByPlan: { planCode: string; monthlyPriceUsd: number; aiCostCapUsd: number; regularContributionBeforePaymentFeesUsd: number; welcomeFirstPaymentUsd: number; firstPaymentContributionBeforeFeesUsd: number; regularContributionIfMerchantAbsorbsLocalCardFeeUsd: number; regularContributionIfMerchantAbsorbsInternationalCardFeeUsd: number; firstPaymentContributionIfMerchantAbsorbsLocalCardFeeUsd: number; firstPaymentContributionIfMerchantAbsorbsInternationalCardFeeUsd: number }[];
+};
 type UsageSummary = {
   monthStart: string; monthEnd?: string; billingPeriodStart?: string; billingPeriodEnd?: string; planCode?: string;
   subscriptionStatus?: string; trialCreditUsd?: number | null; trialStartedAt?: string | null; trialExpiresAt?: string | null;
@@ -279,6 +289,9 @@ export default function App() {
   const [taskFilter, setTaskFilter] = useState('all');
   const [usage, setUsage] = useState<Usage[]>([]);
   const [monthlyUsage, setMonthlyUsage] = useState<UsageSummary | null>(null);
+  const [platformProfitReport, setPlatformProfitReport] = useState<PlatformProfitReport | null>(null);
+  const [platformProfitLoading, setPlatformProfitLoading] = useState(false);
+  const [platformProfitError, setPlatformProfitError] = useState('');
   const [monthlyUsageLoading, setMonthlyUsageLoading] = useState(false);
   const [usagePolicyDraft, setUsagePolicyDraft] = useState<UsageAllowanceDraft>({ maxMonthlyAiRequests: '', maxMonthlyAiTokens: '', maxMonthlyEstimatedSpendUsd: '', warningThresholds: '50,80,90,100', enforcementMode: 'off' });
   const [usagePolicyAlertsEnabled, setUsagePolicyAlertsEnabled] = useState(true);
@@ -446,6 +459,27 @@ export default function App() {
       }
     }
     setMonthlyUsageLoading(false);
+    if (data && !invokeError && !data.error && (data as UsageSummary).isPlatformAdmin) {
+      void loadPlatformProfitReport();
+    } else {
+      setPlatformProfitReport(null);
+      setPlatformProfitError('');
+    }
+  }
+
+  async function loadPlatformProfitReport() {
+    setPlatformProfitLoading(true);
+    setPlatformProfitError('');
+    const { data, error: invokeError } = await supabase.functions.invoke('agentflow-agent-chat', {
+      body: { action: 'platform_profit_summary' }
+    });
+    if (invokeError || data?.error || !data?.report) {
+      setPlatformProfitReport(null);
+      setPlatformProfitError(data?.error || 'Platform financial reporting is not available right now.');
+    } else {
+      setPlatformProfitReport(data.report as PlatformProfitReport);
+    }
+    setPlatformProfitLoading(false);
   }
 
   async function saveUsagePolicy(event: FormEvent<HTMLFormElement>) {
@@ -1488,6 +1522,47 @@ export default function App() {
             {alert.acknowledged_at ? <StatusTag value="completed" /> : <button className="button ghost small" onClick={() => void acknowledgeUsageAlert(alert)}>Dismiss</button>}
           </div>)}
         </section> : null}
+
+        {monthlyUsage?.isPlatformAdmin && <section className="panel platform-finance-panel">
+          <PanelTitle eyebrow="PLATFORM FINANCES" title="Subscription revenue and cost overview" action={<button className="button ghost small" onClick={() => void loadPlatformProfitReport()} disabled={platformProfitLoading}><RefreshCw size={13} className={platformProfitLoading ? 'spin' : ''} /> Refresh finances</button>} />
+          {platformProfitLoading ? <div className="quiet-state">Loading verified payment and usage totals…</div>
+            : platformProfitError ? <Notice kind="info">{platformProfitError}</Notice>
+            : platformProfitReport ? <>
+              <p className="connection-note">Reporting period {dateLabel(platformProfitReport.periodStart)} – {dateLabel(platformProfitReport.periodEnd)}. Values below are sourced from confirmed payments and recorded AI usage.</p>
+              <div className="platform-finance-stats">
+                <div className="platform-finance-stat"><span>Confirmed USD receipts</span><strong>${Number(platformProfitReport.grossUsdReceipts ?? 0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}</strong><small>{Number(platformProfitReport.confirmedPaymentCount ?? 0).toLocaleString()} successful payments</small></div>
+                <div className="platform-finance-stat"><span>Estimated AI provider cost</span><strong>${Number(platformProfitReport.estimatedAiProviderCostUsd ?? 0).toFixed(4)}</strong><small>{Number(platformProfitReport.aiCalls ?? 0).toLocaleString()} recorded AI calls</small></div>
+                <div className="platform-finance-stat"><span>Contribution before other costs</span><strong>${Number(platformProfitReport.usdContributionBeforeProcessorFeesHostingAndTaxes ?? 0).toFixed(2)}</strong><small>USD receipts less estimated AI cost only</small></div>
+                <div className="platform-finance-stat"><span>Trial credits issued</span><strong>${Number(platformProfitReport.trialCreditValueUsd ?? 0).toFixed(2)}</strong><small>{Number(platformProfitReport.trialCreditsIssued ?? 0).toLocaleString()} trial grants · tracked separately</small></div>
+              </div>
+              {platformProfitReport.grossReceiptsByCurrency?.length ? <div className="platform-finance-block">
+                <h4>Confirmed receipts by currency</h4>
+                <div className="platform-finance-table-wrap"><table className="platform-finance-table"><thead><tr><th>Currency</th><th>Payments</th><th>Gross receipts</th></tr></thead><tbody>
+                  {platformProfitReport.grossReceiptsByCurrency.map((item) => <tr key={item.currency}><td>{item.currency}</td><td>{Number(item.paymentCount).toLocaleString()}</td><td>{Number(item.grossAmount).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}</td></tr>)}
+                </tbody></table></div>
+              </div> : null}
+              {platformProfitReport.unitEconomicsByPlan?.length ? <div className="platform-finance-block">
+                <h4>Plan-level unit economics (USD)</h4>
+                <div className="platform-finance-table-wrap"><table className="platform-finance-table"><thead><tr><th>Plan</th><th>Monthly price</th><th>AI cap</th><th>Contribution before fees</th><th>Local-card scenario</th><th>International-card scenario</th></tr></thead><tbody>
+                  {platformProfitReport.unitEconomicsByPlan.map((item) => <tr key={item.planCode}><td>{pretty(item.planCode)}</td><td>${Number(item.monthlyPriceUsd).toFixed(2)}</td><td>${Number(item.aiCostCapUsd).toFixed(2)}</td><td>${Number(item.regularContributionBeforePaymentFeesUsd).toFixed(2)}</td><td>${Number(item.regularContributionIfMerchantAbsorbsLocalCardFeeUsd).toFixed(2)}</td><td>${Number(item.regularContributionIfMerchantAbsorbsInternationalCardFeeUsd).toFixed(2)}</td></tr>)}
+                </tbody></table></div>
+              </div> : null}
+              {platformProfitReport.providerCosts?.length ? <div className="platform-finance-block">
+                <h4>AI cost by provider and model</h4>
+                <div className="platform-finance-table-wrap"><table className="platform-finance-table"><thead><tr><th>Provider / model</th><th>Calls</th><th>Tokens</th><th>Estimated cost</th><th>Unpriced calls</th></tr></thead><tbody>
+                  {platformProfitReport.providerCosts.map((item) => <tr key={item.provider + ':' + item.model}><td>{pretty(item.provider)} · {item.model}</td><td>{Number(item.successfulCalls).toLocaleString()}</td><td>{Number(item.totalTokens).toLocaleString()}</td><td>${Number(item.estimatedCostUsd).toFixed(4)}</td><td>{Number(item.unknownPriceCalls).toLocaleString()}</td></tr>)}
+                </tbody></table></div>
+              </div> : null}
+              {platformProfitReport.activeSubscriptionsByPlan?.length ? <div className="platform-finance-block">
+                <h4>Active subscriptions</h4>
+                <div className="platform-finance-table-wrap"><table className="platform-finance-table"><thead><tr><th>Plan</th><th>Currency</th><th>Active</th></tr></thead><tbody>
+                  {platformProfitReport.activeSubscriptionsByPlan.map((item, index) => <tr key={item.planCode + ':' + item.currency + ':' + index}><td>{pretty(item.planCode)}</td><td>{item.currency}</td><td>{Number(item.activeSubscriptions).toLocaleString()}</td></tr>)}
+                </tbody></table></div>
+              </div> : null}
+              {Number(platformProfitReport.aiCallsWithoutKnownPrice ?? 0) > 0 && <Notice kind="info">{Number(platformProfitReport.aiCallsWithoutKnownPrice).toLocaleString()} AI calls have no known provider price and are not included in the estimated AI cost total.</Notice>}
+              <Notice kind="info">This is not net profit. {platformProfitReport.contributionNote} Trial-credit value is reported separately and is not deducted from this contribution figure. Processor fees in the plan table are illustrative scenarios, not settled fee records. The combined 30% cost ceiling is not yet enforced.</Notice>
+            </> : <Notice kind="info">No platform finance data is available for this period.</Notice>}
+        </section>}
 
         {monthlyUsage?.isPlatformAdmin && <section className="panel">
           <PanelTitle eyebrow="PLATFORM ADMINISTRATION" title="Default allowances by plan" />
