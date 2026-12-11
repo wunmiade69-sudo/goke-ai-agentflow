@@ -70,3 +70,15 @@ Goke's own planning and coordination inference uses the organisation's normal Ag
 
 ## Deployment boundary
 The SQL migration and MCP function source remain on the development branch until the production migration and function rollout are separately approved. The MCP Edge Function must be deployed with JWT verification disabled at the Supabase gateway because it uses its own hashed project token for MCP calls; token-creation and token-management actions still verify the signed-in Supabase user internally.
+## Telegram operator mode
+
+The Telegram channel settings include an optional comma-separated list of numeric Telegram user IDs. Configure only trusted staff accounts there; do not use @usernames. When editing an existing Telegram channel, the bot token can be left blank to reuse the securely stored credential.
+
+The operator gate uses the Telegram sender's numeric ID, not the chat ID or bot ID. Public customers remain in customer-safe mode. Internal CRM commands are available only when the sender is allowlisted and the matching tool is enabled within the agent's plan allowance.
+
+Supported initial commands:
+
+- `find customer Jane Doe` — read-only lookup in this business account's customer records. Only the verified staff sender receives the result.
+- `create follow-up: Call Jane Doe | Confirm tomorrow's appointment | 2026-12-15T12:00:00Z` — when the plan and agent tool permit it, this creates a pending approval request. It does not create the task until an owner/admin approves it.
+
+The Telegram follow-up path is intentionally approval-gated. The initial rollout does not expose arbitrary SQL, unrestricted CRM changes, payment actions or general-purpose shell execution to the bot.
