@@ -1,102 +1,76 @@
-# Goke AI AgentFlow — complete project source
+# Goke AI AgentFlow
 
-This archive contains the tracked project source at the \`fix/web-browsing-intent-detection\` branch, including the latest AgentFlow visual refresh, chat browsing controls, Supabase Edge Function source, reusable modules, migration files present in the repository, and deployment documentation.
+Goke AI AgentFlow is a multi-tenant AI-agent and business-automation SaaS built with **React 19, TypeScript, Vite and Supabase**.
 
-## Included
+Production application: https://agentflow-paxibot.vercel.app  
+Repository: https://github.com/wunmiade69-sudo/goke-ai-agentflow
 
-- React 19 + TypeScript + Vite frontend (\`src/\`, \`public/\`, \`index.html\`).
-- Global AgentFlow UI system and responsive visual refresh (\`src/index.css\`).
-- Agent chat browsing indicators, clear access errors, message retention, retry controls and resumable test conversations (\`src/App.tsx\`).
-- Scrollable mobile hamburger navigation and subscription-based model access: Starter Gemini, Growth Gemini + OpenAI, Business Gemini + OpenAI + Claude.
-- Optional OpenRouter free-model fallback for eligible text-only requests; configure \`OPENROUTER_API_KEY\` as a Supabase Function Secret.
-- Supabase Edge Functions:
-  - \`agentflow-agent-chat\`
-  - \`agentflow-channel-gateway\`
-  - \`flutterwave-billing\`
-  - \`flutterwave-webhook\`
-- Supporting channel and conversation-style modules in \`reference-modules/\`.
-- Supabase configuration and the migration SQL files present in this repository.
-- Source manifest, release notes, QA notes and this deployment guide.
+## Current development and release state
 
-## Latest source and build
+- Phase 1–5 database foundations and community missions/rewards are recorded in production migration history.
+- Phase 6 X Community Engagement is merged into `main`, but its migration and updated channel-gateway routes have not been deployed to production.
+- A responsive page-layout repair, mobile navigation fix, layout regression tests and platform-admin finance summary are under review in [PR #21](https://github.com/wunmiade69-sudo/goke-ai-agentflow/pull/21).
+- The Vercel status last checked for the merged main commit reported a build-rate-limit failure. Do not assume a new frontend preview or production build is ready until Vercel reports READY.
+- See [Phase 1–6 closure audit](docs/PHASE-1-6-CLOSURE-AUDIT.md), [production source manifest](docs/PRODUCTION-SOURCE-MANIFEST.md), and [production migration inventory](supabase/migrations/PRODUCTION-APPLIED-MIGRATIONS.md).
 
-- Source branch: \`fix/web-browsing-intent-detection\`
-- Latest source revision is recorded in \`SOURCE-REVISION.txt\` in the generated source archive.
-- GitHub pull request: https://github.com/wunmiade69-sudo/goke-ai-agentflow/pull/4
-- Vercel preview: Latest preview URL is linked from PR #4 and the deployment guide.
-- The Vercel preview build for this revision reached \`READY\` and its GitHub Vercel status is \`success\`.
-- This verifies the TypeScript/Vite build. It does not verify external provider, channel webhook or live browsing behaviour.
+## Main capabilities in source
+
+- Multi-tenant organizations, owner/admin/member permissions and tenant-scoped business data.
+- AI agents with provider selection, conversation memory, usage allowances, controlled web browsing, tool permissions and approval workflows.
+- Customer records, agent tasks, knowledge sources and scheduled automation.
+- Channel integrations and connection workflows for Telegram, WhatsApp, website chat and X.
+- Community Operations, Telegram task/mission activity, moderation workflows, rewards and redemption.
+- Developer Studio and the secured OpenCode workstation bridge.
+- Subscription billing via Flutterwave, usage reporting and plan-level AI spending safeguards.
+
+Source presence does not prove that a third-party integration has passed its live acceptance tests. Telegram, Meta WhatsApp Groups and X each require dedicated provider accounts, credentials, webhooks and end-to-end validation.
+
+## Subscription allowances currently observed in production
+
+| Plan | Monthly price (USD) | Monthly AI requests | Monthly AI tokens | AI spending ceiling |
+|---|---:|---:|---:|---:|
+| Starter | $8 | 2,000 | 1,200,000 | $1.60 |
+| Growth | $18 | 4,500 | 2,700,000 | $3.60 |
+| Business | $48 | 12,000 | 7,200,000 | $9.60 |
+
+Hard-block enforcement is enabled for the observed plan defaults. Eligible active USD monthly subscriptions are additionally limited to no more than 20% of their latest successful subscription payment. The $1.50 trial-credit migration is recorded as applied in production.
+
+**Important:** the 20% limit controls estimated AI provider spend only. The combined 30% all-in cost ceiling is not yet implemented. The existing profit report excludes settled processor fees, hosting, payroll, taxes, refunds and other operating costs. Trial-credit value is reported separately and is not deducted from the current contribution figure. Do not use the contribution figure as net profit.
 
 ## Run locally
 
-Requirements: Node.js 20.19+ or 22.12+, and npm.
+Requirements: Node.js 22 (or a compatible supported version) and npm.
 
-\`\`\`bash
+```bash
 npm install
 cp .env.example .env.local
 npm run dev
-\`\`\`
+```
 
-Set the public Supabase values in \`.env.local\`:
+Set the public Supabase values in `.env.local`:
 
-- \`VITE_SUPABASE_URL\`
-- \`VITE_SUPABASE_PUBLISHABLE_KEY\`
+- `VITE_SUPABASE_URL`
+- `VITE_SUPABASE_PUBLISHABLE_KEY`
 
-The app also accepts the legacy \`VITE_SUPABASE_ANON_KEY\` alias. Only the public browser key belongs in Vite variables. Never expose service-role or provider secrets in frontend source, \`VITE_\` variables, local storage or browser bundles.
+The app also recognises the legacy `VITE_SUPABASE_ANON_KEY` variable. Only public browser keys belong in Vite environment variables. Never expose service-role keys, provider secrets, bot tokens or OAuth client secrets in frontend code or `VITE_` variables.
 
-To produce the static production build:
+## Validation
 
-\`\`\`bash
+```bash
+npm run test:layout
 npm run build
-npm run preview
-\`\`\`
+```
 
-## Trial allowance
+The GitHub Actions workflow also checks AgentFlow Edge Functions with Deno, shared provider-cost safeguards, the OpenCode workstation bridge and the frontend production build.
 
-The source includes \`supabase/migrations/202612100001_reduce_trial_credit_to_two_usd.sql\` to reduce the introductory AI trial from $3 to $2. It has not been applied to production. Reconcile the production migration history and obtain separate approval before applying it.
+Responsive visual acceptance should be performed at 320, 360, 390, 412, 768, 1024 and desktop widths. The automated layout checks are regression guards, not a replacement for browser testing.
 
-## Existing Supabase project
+## Supabase production safety
 
-- Project ref: \`wfspgiuhyiopuduylrpf\`
-- Project URL: \`https://wfspgiuhyiopuduylrpf.supabase.co\`
-- Vercel project: \`agentflow-source-fixed\`
-- Production app domain: \`https://agentflow-paxibot.vercel.app\`
+Project ref: `wfspgiuhyiopuduylrpf`
 
-### Important backend rollout boundary
+The production migration inventory is ahead of some retained historical SQL files. Do not run `supabase db push`, reset production or replay included migrations blindly. Recover and compare missing historical migration sources first.
 
-The active production Supabase \`agentflow-agent-chat\` function was last observed at version 32. That deployed version does **not** contain the web-search implementation in this source branch. The source branch includes the updated Google Search grounding path, correct search-intent detection, and a clear \`web_browsing_disabled\` response. These changes only become active after the Edge Function is separately deployed.
+Phase 6 must be released as a matched pair: apply the reviewed X community-engagement migration, then deploy the matching channel-gateway Edge Function. Complete X OAuth and non-customer test-account validation before enabling it for customers.
 
-The production \`Àdmin support\` agent was last observed with web browsing set to \`off\`. After the updated function has been deployed, an owner/admin must edit the agent and set Internet Access to **When asked**. Do not enable browsing before the updated backend is live.
-
-### Deploy the changed Edge Functions
-
-Use the Supabase CLI and the intended Supabase project. First configure the required function secrets through Supabase Function Secrets. The source uses these names where applicable:
-
-- AI providers: \`GOOGLE_AI_API_KEY\` (the function also recognises \`GOOGLE_API_KEY\` and \`GEMINI_API_KEY\`), \`OPENAI_API_KEY\`, \`ANTHROPIC_API_KEY\`.
-- Supabase server access: \`SUPABASE_URL\`, \`SUPABASE_SERVICE_ROLE_KEY\`, and \`SUPABASE_SECRET_KEYS\` where configured by the existing project.
-- Channel/X OAuth: \`X_CLIENT_ID\`, \`X_CLIENT_SECRET\`, \`X_REDIRECT_URI\`, \`AGENTFLOW_APP_URL\`.
-
-Then deploy the changed functions:
-
-\`\`\`bash
-supabase login
-supabase link --project-ref wfspgiuhyiopuduylrpf
-supabase functions deploy agentflow-agent-chat --project-ref wfspgiuhyiopuduylrpf --no-verify-jwt
-supabase functions deploy agentflow-channel-gateway --project-ref wfspgiuhyiopuduylrpf --no-verify-jwt
-\`\`\`
-
-The hosted functions currently use \`verify_jwt=false\` and enforce their own application authentication/authorization. Preserve that configuration only after verifying the function-level checks in this source. Do not deploy billing/webhook functions just because they are in the bundle; they are unchanged by this visual/chat task.
-
-### Database migration warning
-
-The production migration registry lists 22 applied migrations, but this repository does not contain the exact SQL source for all 22. The inventory is in \`supabase/migrations/PRODUCTION-APPLIED-MIGRATIONS.md\`. Some similarly named earlier SQL files are not confirmed byte-for-byte matches for the production registry entries.
-
-**Do not run \`supabase db push\` or replay the included migrations blindly against production.** Recover and reconcile the missing migration SQL first. For the existing production project, this visual update does not require a new database migration; the current schema already contains the agent settings, channels and conversation fields used by the UI.
-
-## Frontend release
-
-The current work is in PR #4 and has not been merged to \`main\`. Once separately approved, merging the PR into \`main\` will trigger the Vercel Git integration. Alternatively, build the frontend locally and deploy the generated \`dist/\` directory to the linked Vercel project after configuring its environment variables.
-
-## Production safety
-
-This source export does not itself deploy anything, change production settings, migrate the database, or enable browsing. Production deployment requires a separate approval. The source ZIP intentionally excludes \`.git\`, \`node_modules\`, local \`.env\` files and untracked secrets.
+The responsive repair in PR #21 does not apply Supabase migrations, deploy Edge Functions or alter production records. Merge and deploy it only after Vercel preview and responsive-device acceptance are complete.
