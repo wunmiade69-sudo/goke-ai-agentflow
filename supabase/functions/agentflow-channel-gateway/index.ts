@@ -1275,7 +1275,9 @@ async function recordTelegramMember(
     .eq("community_id", community.id).eq("external_member_id", externalId).maybeSingle();
   const now = new Date().toISOString();
   if (prior) {
-    const nextStatus = status === "observed" ? prior.membership_status : status;
+    const nextStatus = status === "observed"
+      ? (["left", "banned", "unknown"].includes(prior.membership_status) ? "member" : prior.membership_status)
+      : status;
     const { data, error } = await admin.from("community_members").update({
       username, display_name: safeString(fullName || username || externalId, 160),
       membership_status: nextStatus, last_seen_at: now,
@@ -1288,7 +1290,7 @@ async function recordTelegramMember(
   const { data, error } = await admin.from("community_members").insert({
     organization_id: channel.organization_id, community_id: community.id,
     external_member_id: externalId, username, display_name: safeString(fullName || username || externalId, 160),
-    membership_status: status, first_seen_at: now, last_seen_at: now,
+    membership_status: status === "observed" && activity ? "member" : status, first_seen_at: now, last_seen_at: now,
     last_activity_at: activity ? now : null, activity_count: activity ? 1 : 0,
     metadata: { telegram_user_id: externalId }
   }).select("id,activity_count,membership_status").single();
@@ -1445,7 +1447,7 @@ async function telegramJoinTask(channel: Channel, community: TelegramCommunity, 
     await answerTelegramCallback(token, String(callback.id), "Your Telegram account could not be identified.");
     return;
   }
-  const { data: task } = await admin.from("community_tasks").select("id,campaign_id,title")
+  const { data: task } = await admin.from("community_tasks").select("id,campaign_id,title,task_key")
     .eq("id", taskId).eq("organization_id", channel.organization_id).maybeSingle();
   const { data: campaign } = task ? await admin.from("community_campaigns").select("id,status,starts_at,ends_at")
     .eq("id", task.campaign_id).eq("community_id", community.id).eq("organization_id", channel.organization_id).maybeSingle() : { data: null };
@@ -1465,10 +1467,8 @@ async function telegramJoinTask(channel: Channel, community: TelegramCommunity, 
     return;
   }
   await answerTelegramCallback(token, String(callback.id), error ? "You have already joined this task." : "You are registered!");
-  if (callback.message?.chat?.id) {
-    await sendTelegramCommunityMessage(token, callback.message.chat.id,
-      error ? "You are already registered for: " + task.title : "You joined: " + task.title + "\nComplete it and submit using /complete " + task.id + " | your proof.");
-  }
+  // Keep participation confirmation private to the button callback; do not spam the group.
+
 }
 async function telegramCompleteTask(
   channel: Channel, community: TelegramCommunity, token: string, message: any, args: string
