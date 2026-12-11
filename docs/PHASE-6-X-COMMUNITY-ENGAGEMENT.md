@@ -9,15 +9,15 @@ X mentions are synchronized into an owner/admin review inbox. The system does no
 ## Backend changes
 
 - On successful X OAuth, register an x_account row in community_spaces and initialize a conservative policy row if one does not exist.
-- Preserve an administrator-paused/disconnected community state; syncing must not silently reactivate it.
-- Bound mention retrieval to 25 posts per sync after the initial baseline, and retain the existing channel rate limit.
+- Preserve an administrator-paused community state; syncing must not silently reactivate it. If the underlying X channel is reauthorized after a disconnect, the community can resume unless an owner/admin explicitly paused it.
+- Fetch up to 100 mentions per API page after the initial baseline, persist X pagination cursors, and retain the existing channel rate limit. Continue older pages on subsequent manual syncs; do not advance the since_id watermark until all pages are processed.
 - Persist mention messages using the existing conversation pipeline, with manualReviewOnly returning before generateAgentReply.
 - Add the service-role-only agentflow_record_x_community_mention RPC. It atomically claims the X event, upserts the observed member, increments activity once and links the member to the event.
 - Add x-reply, x-publish and x-flag gateway routes. Each route revalidates the session, organization owner/admin role, connected channel, active community and relevant per-community permission server-side.
 - Log public actions to community_action_jobs with an idempotency key, actor, approval timestamp, state and provider result. A retry with an uncertain/failed result is blocked for operator review instead of risking a duplicate public action.
 - A manual reply is limited to 260 characters and requires the owner/admin to attest that the mention is a valid opt-in. The backend rejects a second reply to the same mention and conservatively blocks a reply where an older un-targeted outbound message exists in that conversation.
 - A manual post is limited to 260 characters and requires explicit confirmation and a request ID.
-- A moderation flag creates an open community_moderation_cases item with recommended_action = no_action. It does not delete, hide, mute, restrict or block an account.
+- Owners/admins can pause or resume the X community; pause blocks sync and all public actions. A moderation flag creates an open community_moderation_cases item with recommended_action = no_action. It does not delete, hide, mute, restrict or block an account.
 
 ## Frontend changes
 
