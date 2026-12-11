@@ -176,7 +176,7 @@ export default function RemoteControlPanel({
     }, response === "once" ? "One-time approval" : "Rejection");
   }
   async function revokeDevice(device: RemoteDevice) {
-    if (!isAdmin || !window.confirm("Revoke " + device.device_name + "? This workstation will no longer be able to connect to Goke.")) return;
+    if (!isAdmin || !window.confirm("Revoke " + device.device_name + "? This blocks future Goke commands and clears the stored remote session feed. Any OpenCode operation that has already started may continue locally until stopped on the workstation.")) return;
     setBusy("revoke");
     try {
       await invokeBridge("revoke_device", { organizationId, projectId, deviceId: device.id });
@@ -323,7 +323,8 @@ export default function RemoteControlPanel({
         <ShieldAlert size={16}/>
         <div><strong>Access and safety</strong>
           <p>Goke sends typed prompts and one-time permission decisions only to the paired OpenCode workspace. The bridge opens no inbound shell port, never forwards hidden reasoning or raw tool arguments, and redacts common credential patterns in streamed assistant text.</p>
-          <p>Keep OpenCode's native permission prompts enabled. Revoke a workstation immediately if it is lost or no longer trusted. The bridge credential expires after 30 days.</p>
+          <p>Keep OpenCode's native permission prompts enabled. Revoke a workstation immediately if it is lost or no longer trusted. Revocation blocks future commands and clears the stored remote session feed, but cannot guarantee that an operation already running on the workstation will stop. Stop that operation locally if needed.</p>
+          <p>Recent remote session activity is visible to project owners/admins. The bridge prunes older events during active heartbeats and clears the session snapshot/feed when a device expires or is revoked.</p>
         </div>
       </section>
       <div className="remote-footnote"><Clock3 size={13}/> Device heartbeat and session state refresh automatically. Last activity: {timeLabel(selectedDevice?.last_seen_at)}. Project: {projectName}.</div>
