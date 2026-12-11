@@ -1056,14 +1056,17 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
   const conversationMemoryEnabled = agentSettings.conversation_memory_enabled !== false;
   const browsingMode = resolveWebBrowsingMode(agentSettings);
   const explicitWebBrowsingRequest = isExplicitWebBrowsingRequest(message);
-  if (explicitWebBrowsingRequest && browsingMode === 'off') {
+  // Developer Studio plan requests are owner/admin-only and project-scoped above.
+  // They always research current official documentation, even when the business agent's
+  // ordinary customer-chat browsing permission is disabled.
+  if (explicitWebBrowsingRequest && browsingMode === 'off' && !developerProjectId) {
     return json({
       ok: false,
       error: 'Web search is turned off for this agent. Ask a business owner or admin to enable “Only when the user asks” in Agent Settings.',
       code: 'web_browsing_disabled'
     }, 409);
   }
-  const webBrowsingRequested = shouldUseWebBrowsing(browsingMode, message);
+  const webBrowsingRequested = Boolean(developerProjectId) || shouldUseWebBrowsing(browsingMode, message);
   const requestedMemoryTurns = Number(agentSettings.conversation_memory_turns ?? 12);
   const planMemoryMaximum = subscription.plan_code === 'business' ? 20 : subscription.plan_code === 'growth' ? 12 : 6;
   const memoryTurns = Math.min(planMemoryMaximum, [6, 12, 20].includes(requestedMemoryTurns) ? requestedMemoryTurns : 12);
@@ -1100,6 +1103,7 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
   const systemPrompt = [
     agent.system_prompt,
     customerIdentityPrompt,
+    developerProjectId ? 'DEVELOPER STUDIO PLAN MODE: This is an owner/admin request for a specific software project. Internet research is enabled for this planning task. Research current official vendor documentation, frameworks, package release notes and security advisories using the supplied public search results. Include source URLs and distinguish verified facts from assumptions. Do not change production systems or claim repository access; the selected coding agent will inspect and modify the repository after the plan is approved.' : '',
     planCapabilityPrompt,
     channelContextPrompt,
     'You are assisting a customer or previewing the appointed business agent. Use only tools explicitly made available in this request.',
