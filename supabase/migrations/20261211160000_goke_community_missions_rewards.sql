@@ -9,7 +9,7 @@ create table if not exists public.community_rewards (
   reward_key text not null check (char_length(reward_key) between 3 and 80),
   title text not null check (char_length(title) between 3 and 160),
   description text not null default '',
-  points_cost integer not null check (points_cost between 1 and 100000000),
+  points_cost integer not null check (points_cost between 1 and 1000000),
   status text not null default 'draft'
     check (status in ('draft','active','paused','archived')),
   inventory_limit integer check (inventory_limit is null or inventory_limit > 0),
