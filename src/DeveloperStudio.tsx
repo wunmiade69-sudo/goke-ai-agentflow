@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { Activity, AlertTriangle, ArrowRight, Bot, CheckCircle2, CircleDollarSign, Clock3, Copy, GitBranch, KeyRound, Plus, RefreshCw, ShieldCheck, Sparkles, Terminal, Users, X, XCircle } from "lucide-react";
+import { Activity, AlertTriangle, ArrowRight, BookOpen, Bot, Check, CheckCircle2, CircleDollarSign, Cloud, Clock3, Copy, Database, ExternalLink, FileText, GitBranch, Globe2, KeyRound, Link2, LockKeyhole, Plus, Puzzle, RefreshCw, Server, ShieldAlert, ShieldCheck, Sparkles, Terminal, Users, X, XCircle, Zap } from "lucide-react";
 import { supabase } from "./lib/supabase";
 import "./developer-studio.css";
 
 type Project = {
   id: string; organization_id: string; name: string; repository_url: string; default_branch: string;
   brief: string; instructions: string; status: string; budget_limit_usd: number;
-  goke_spend_usd: number; reported_external_spend_usd: number; created_at: string;
+  goke_spend_usd: number; reported_external_spend_usd: number; enabled_skills?: string[]; created_at: string;
 };
 type Task = {
   id: string; project_id: string; phase: number; title: string; description: string;
@@ -20,6 +20,28 @@ type Approval = { id: string; task_id: string | null; approval_type: string; tit
 type Agent = { id: string; name: string; status: string; model_provider: string; model_name: string };
 type Connector = { id: string; label: string; provider: string; token_prefix: string; created_at: string; last_used_at: string | null; revoked_at: string | null };
 type Provider = "opencode" | "codex" | "claude_code" | "other";
+type ProjectIntegration = { id: string; project_id: string; integration_key: string; display_name: string; integration_type: string; endpoint_url: string | null; auth_mode: string; status: string; metadata: Record<string, unknown> };
+const DEVELOPER_SKILLS = [
+  { slug: "project-planning", name: "Project planning", category: "Planning", description: "Break product goals into phases, dependencies, milestones and acceptance criteria." },
+  { slug: "web-research", name: "Live web research", category: "Research", description: "Research current libraries, APIs, release notes, pricing and official vendor documentation." },
+  { slug: "supabase-engineering", name: "Supabase engineering", category: "Platform", description: "Schema design, SQL migrations, RLS, Auth, Edge Functions, Storage and Realtime." },
+  { slug: "vercel-deployments", name: "Vercel deployments", category: "Platform", description: "Preview builds, deployment logs, runtime diagnostics and release safety." },
+  { slug: "cloudflare-engineering", name: "Cloudflare engineering", category: "Platform", description: "Workers, Pages, D1, R2, Queues, Durable Objects and security configuration." },
+  { slug: "testing-qa", name: "Testing & QA", category: "Quality", description: "Acceptance-driven unit, integration, browser, accessibility and end-to-end testing." },
+  { slug: "security-review", name: "Security review", category: "Quality", description: "Authentication, RLS, tenant isolation, secrets, SSRF and dependency risk review." },
+  { slug: "website-audit", name: "Website audit", category: "Quality", description: "Review authorized websites for UX, accessibility, SEO, mobile behavior and broken journeys." },
+  { slug: "api-integrations", name: "API & MCP integrations", category: "Integrations", description: "Connect external services with OAuth, scoped credentials, retries and approvals." },
+  { slug: "cost-management", name: "Cost management", category: "Operations", description: "Estimate and monitor model, hosting, database and third-party service costs." }
+];
+const DEVELOPER_CONNECTORS = [
+  { key: "supabase-mcp", name: "Supabase MCP", type: "mcp", endpoint: "https://mcp.supabase.com/mcp?read_only=true&features=docs%2Cdatabase%2Cdebugging%2Cdevelopment%2Cfunctions", auth: "OAuth", description: "Project-scoped database, docs, debugging and functions. Starts in read-only mode; scope to the user's project before use." },
+  { key: "vercel-mcp", name: "Vercel MCP", type: "mcp", endpoint: "https://mcp.vercel.com", auth: "OAuth", description: "Search Vercel docs, inspect projects, deployments and logs." },
+  { key: "cloudflare-mcp", name: "Cloudflare MCP", type: "mcp", endpoint: "https://mcp.cloudflare.com/mcp", auth: "OAuth", description: "Cloudflare Workers, DNS, account, security and platform operations." },
+  { key: "openai-docs-mcp", name: "OpenAI Developer Docs", type: "mcp", endpoint: "https://developers.openai.com/mcp", auth: "Read-only", description: "Current OpenAI API, Codex, Agents SDK and platform documentation." },
+  { key: "context7-mcp", name: "Context7", type: "mcp", endpoint: "https://mcp.context7.com/mcp", auth: "OAuth / API key", description: "Fetch current library and framework docs into a coding agent's context." },
+  { key: "cloudflare-skills", name: "Cloudflare Skills", type: "skill_source", endpoint: "https://github.com/cloudflare/skills", auth: "Public repository", description: "Reusable Cloudflare skills for Workers, storage, AI, networking and security." },
+  { key: "openai-developer-plugin", name: "OpenAI Developers plugin", type: "plugin", endpoint: "https://developers.openai.com/learn/developers-codex-plugin", auth: "Client install", description: "OpenAI API setup guidance, docs and Agents SDK workflows for supported coding clients." }
+];
 
 const endpoint = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/agentflow-developer-mcp`;
 const statusLabel = (value: string) => value.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
@@ -31,7 +53,7 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
   const [events, setEvents] = useState<Event[]>([]);
   const [approvals, setApprovals] = useState<Approval[]>([]);
   const [agents, setAgents] = useState<Agent[]>([]);
-  const [connectors, setConnectors] = useState<Connector[]>([]);
+  const [connectors, setConnectors] = useState<Connector[]>([]);\n  const [projectIntegrations, setProjectIntegrations] = useState<ProjectIntegration[]>([]);\n  const [workspaceTab, setWorkspaceTab] = useState<"board" | "skills" | "connections">("board");\n  const [selectedSkills, setSelectedSkills] = useState<string[]>(["project-planning", "web-research", "supabase-engineering", "vercel-deployments", "cloudflare-engineering", "testing-qa", "security-review"]);\n  const [integrationBusy, setIntegrationBusy] = useState("");
   const [selectedId, setSelectedId] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -73,18 +95,18 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
     if (selectedId && !list.some((item) => item.id === selectedId)) setSelectedId(list[0]?.id ?? "");
     const projectId = selectedId || list[0]?.id;
     if (projectId) {
-      const [t, e, ap] = await Promise.all([
+      const [t, e, ap, integrations] = await Promise.all([
         supabase.from("developer_tasks").select("*").eq("organization_id", organizationId).eq("project_id", projectId).order("phase").order("created_at"),
         supabase.from("developer_project_events").select("*").eq("organization_id", organizationId).eq("project_id", projectId).order("created_at", { ascending: false }).limit(30),
         supabase.from("developer_approvals").select("*").eq("organization_id", organizationId).eq("project_id", projectId).order("requested_at", { ascending: false }).limit(30)
       ]);
       setTasks((t.data ?? []) as Task[]);
       setEvents((e.data ?? []) as Event[]);
-      setApprovals((ap.data ?? []) as Approval[]);
+      setApprovals((ap.data ?? []) as Approval[]);\n      setProjectIntegrations((integrations.data ?? []) as ProjectIntegration[]);
       const { data: tokenData } = await supabase.functions.invoke("agentflow-developer-mcp", { body: { action: "list_tokens", organizationId, projectId } });
       setConnectors((tokenData?.tokens ?? []) as Connector[]);
     } else {
-      setTasks([]); setEvents([]); setApprovals([]);
+      setTasks([]); setEvents([]); setApprovals([]); setProjectIntegrations([]);
     }
     setLoading(false);
   }, [organizationId, selectedId]);
@@ -100,7 +122,7 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
     if (!agent) throw new Error("Create and activate a Goke AI agent before asking Goke to plan this project.");
     const prompt = [
       "Act as Goke's senior software architect and project delivery lead.",
-      "Create an implementation plan for this software project. Break it into small, independently verifiable tasks in dependency order. Include setup, architecture, backend, frontend, tests, security, deployment preparation and handover when relevant.",
+      "Research online before planning. Use current official vendor docs, framework guides, API references, release notes and security advisories. Include sources in the summary and distinguish verified facts from assumptions. The Developer Studio plan mode has internet access for this request.\nCreate an implementation plan for this software project. Break it into small, independently verifiable tasks in dependency order. Include setup, architecture, backend, frontend, tests, security, deployment preparation and handover when relevant.",
       "Return ONLY valid JSON with this exact shape: { \"summary\": string, \"phases\": [{ \"phase\": number, \"name\": string, \"tasks\": [{ \"title\": string, \"description\": string, \"acceptance_criteria\": string[], \"priority\": \"low\"|\"medium\"|\"high\"|\"critical\", \"depends_on\": number[] }] }] }.",
       "depends_on contains earlier task indexes in the flattened task list, starting at zero. Do not include markdown fences.",
       "Project: " + project.name,
@@ -173,6 +195,35 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
     } catch (planError) {
       setNotice(planError instanceof Error ? planError.message : "Project saved, but Goke could not finish the plan.");
     }
+    setSaving(false);
+  }
+
+  async function toggleIntegration(item: typeof DEVELOPER_CONNECTORS[number]) {
+    if (!selectedProject || !isAdmin) return;
+    setIntegrationBusy(item.key); setNotice("");
+    const existing = projectIntegrations.find((row) => row.integration_key === item.key && row.status !== "disabled");
+    if (existing) {
+      const { error } = await supabase.from("developer_project_integrations").update({ status: "disabled", updated_at: new Date().toISOString() }).eq("id", existing.id).eq("project_id", selectedProject.id);
+      if (error) setNotice(error.message); else setNotice(item.name + " disabled for this project.");
+    } else {
+      const { error } = await supabase.from("developer_project_integrations").insert({
+        organization_id: organizationId, project_id: selectedProject.id, integration_key: item.key,
+        display_name: item.name, integration_type: item.type, endpoint_url: item.endpoint,
+        auth_mode: item.auth.toLowerCase().includes("oauth") ? "oauth" : item.auth.toLowerCase().includes("key") ? "local_env" : "none",
+        status: item.auth === "Read-only" || item.auth === "Public repository" ? "configured" : "needs_auth",
+        scopes: item.key === "supabase-mcp" ? ["docs", "database", "debugging", "development", "functions"] : [],
+        created_by: userId, metadata: { description: item.description, authentication: item.auth }
+      });
+      if (error) setNotice(error.message); else setNotice(item.name + " added. Complete provider authentication inside your coding-agent client.");
+    }
+    await load(true); setIntegrationBusy("");
+  }
+
+  async function saveProjectSkills() {
+    if (!selectedProject || !isAdmin) return;
+    setSaving(true);
+    const { error } = await supabase.from("developer_projects").update({ enabled_skills: selectedSkills, updated_at: new Date().toISOString() }).eq("id", selectedProject.id).eq("organization_id", organizationId);
+    if (error) setNotice(error.message); else { setNotice("Project skill permissions saved."); await load(true); }
     setSaving(false);
   }
 
