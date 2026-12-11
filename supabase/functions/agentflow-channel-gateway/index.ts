@@ -1195,7 +1195,7 @@ async function handleIncoming(input: {
 
 type TelegramCommunity = {
   id: string; organization_id: string; channel_id: string; platform_space_id: string | null;
-  space_type: string; display_name: string; status: string; settings?: Record<string, unknown>;
+  space_type: string; display_name: string; status: string; connected_at?: string | null; settings?: Record<string, unknown>;
 };
 type TelegramMember = { id: string; activity_count: number; membership_status: string };
 
@@ -1220,7 +1220,7 @@ function telegramDisplayName(chat: any): string {
   return safeString(chat?.title ?? [chat?.first_name, chat?.last_name].filter(Boolean).join(" ") ?? chat?.username, 160) || "Telegram community";
 }
 async function findTelegramCommunity(channelId: string, chatId: string): Promise<TelegramCommunity | null> {
-  const { data, error } = await admin.from("community_spaces").select("id,organization_id,channel_id,platform_space_id,space_type,display_name,status,settings")
+  const { data, error } = await admin.from("community_spaces").select("id,organization_id,channel_id,platform_space_id,space_type,display_name,status,connected_at,settings")
     .eq("channel_id", channelId).eq("platform_space_id", chatId).maybeSingle();
   return error || !data ? null : data as TelegramCommunity;
 }
@@ -1244,7 +1244,7 @@ async function ensureTelegramCommunity(channel: Channel, chat: any, botStatus = 
   };
   const { data, error } = await admin.from("community_spaces")
     .upsert(payload, { onConflict: "channel_id,platform_space_id" })
-    .select("id,organization_id,channel_id,platform_space_id,space_type,display_name,status,settings").single();
+    .select("id,organization_id,channel_id,platform_space_id,space_type,display_name,status,connected_at,settings").single();
   if (error || !data) {
     console.error("Telegram community registration failed:", error?.message ?? "unknown");
     return previous;
