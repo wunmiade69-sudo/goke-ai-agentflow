@@ -166,7 +166,7 @@ async function buildSnapshot(client, workspace, workspaceLabel, knownSessionIds)
   const pending = [];
   for (const session of rawSessions.slice(0, 25)) {
     try {
-      const result = await client.session.permission.list({ sessionID: session.id });
+      const result = await client.permission.list({ sessionID: session.id });
       for (const request of unwrapList(result)) {
         pending.push({
           session_id: session.id,
@@ -209,7 +209,7 @@ async function executeCommand(client, workspace, command) {
       if (!sessionID || !payload.request_id || !["once", "reject"].includes(payload.response)) {
         throw new Error("Only one-time permission approval or rejection is supported.");
       }
-      await client.session.permission.reply({
+      await client.permission.reply({
         sessionID,
         requestID: String(payload.request_id),
         decision: payload.response
