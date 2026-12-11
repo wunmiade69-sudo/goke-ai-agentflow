@@ -48,12 +48,50 @@ claude mcp add --transport http --scope user --header "Authorization: Bearer $GO
 
 Keep tokens in local environment/secret storage, not a shared project file.
 
+## Skills and integrations
+
+Goke's Developer Studio exposes twelve on-demand skills:
+
+- Project planning and dependency-aware delivery.
+- Live web research using public search results, with source links and current official vendor documentation.
+- Supabase engineering: schemas, migrations, RLS, Auth, Storage, Realtime and Edge Functions.
+- Vercel deployments and build/runtime diagnostics.
+- Cloudflare Workers, Pages, D1, R2, Queues, Durable Objects and platform security.
+- Testing/QA, accessibility and acceptance-criteria coverage.
+- Security review, tenant isolation, secrets and dependency checks.
+- Website audits for authorised domains.
+- API/MCP integrations and least-privilege authentication.
+- Cost/usage estimation and budget controls.
+- Browser automation.
+- GitHub repository/branch/PR/Actions engineering.
+
+A coding client calls `list_skills` and then `load_skill` for a skill enabled on that project. The project brief and enabled skills are returned by `get_project_context`. Skills provide instructions, not additional authority to use a vendor account. External actions still require the correct connected MCP/plugin, credentials and scopes.
+
+## Recommended project connectors
+
+The Developer Studio connection hub includes:
+
+- **Goke AgentFlow MCP**: project-scoped brief, skills, tasks, approvals and spend.
+- **Supabase MCP**: set the user's own project ref in the endpoint; the example starts read-only. OAuth and project selection are completed in the coding-agent client.
+- **Vercel MCP**: OAuth-based project, deployment and logs access.
+- **Cloudflare MCP**: OAuth-based Workers and platform access.
+- **GitHub MCP**: repository, issues, branches, pull requests and Actions. Grant only the repositories/scopes required.
+- **Playwright MCP**: local browser command `npx @playwright/mcp@latest`.
+- **Browserbase MCP**: remote browser endpoint. Keep the Browserbase API key in the local client environment/secret manager and replace the UI placeholder locally.
+- **OpenAI Developer Docs MCP** and **Context7** for current API/framework documentation.
+- **Cloudflare Skills** and the OpenAI developer plugin listing for reusable vendor guidance.
+
+The connection hub saves only endpoint metadata, type, scopes and connection status. It does not claim that an OAuth connection is complete merely because an endpoint was added. Browser automation is limited to websites/environments the owner has authorised. It must not bypass authentication, MFA, WAFs, paywalls or access controls. Production writes, live payments, customer messaging, DNS, secrets, migrations and deployments require human review.
+
 ## MCP tools
 - get_project_context: project brief, repository, instructions, task queue, budget and delivery rules.
 - list_project_tasks: current tasks and dependencies.
 - claim_next_task: atomically claim a ready task after dependencies are accepted.
 - report_progress: report progress or mark a blocker.
 - submit_task_result: submit commit, PR, changed files and test result. Low-risk tasks can be accepted as task-complete when evidence is supplied; risky or incomplete submissions go to human review.
+- list_skills / load_skill: inspect the skill catalogue and retrieve instructions for project-enabled skills.
+- research_web: research current public technical documentation, release notes, security advisories and pricing; results include source links and are untrusted reference data.
+- submit_project_plan: submit a phased plan and tasks for owner/admin approval before implementation tasks are released.
 - request_plan_change: pause affected work and ask the owner/admin to approve scope changes.
 - report_external_spend: record spend reported by the coding provider.
 
@@ -81,4 +119,6 @@ Supported initial commands:
 - `find customer Jane Doe` — read-only lookup in this business account's customer records. Only the verified staff sender receives the result.
 - `create follow-up: Call Jane Doe | Confirm tomorrow's appointment | 2026-12-15T12:00:00Z` — when the plan and agent tool permit it, this creates a pending approval request. It does not create the task until an owner/admin approves it.
 
-The Telegram follow-up path is intentionally approval-gated. The initial rollout does not expose arbitrary SQL, unrestricted CRM changes, payment actions or general-purpose shell execution to the bot.
+The Telegram follow-up and customer-creation paths are intentionally approval-gated. The initial rollout does not expose arbitrary SQL, unrestricted CRM changes, payment actions or general-purpose shell execution to the bot. Starter has one tool slot and the initial customer-lookup tool; Growth has two slots and can use follow-up approval when enabled; Business has three slots and can use customer creation approval when enabled. Users can view the capability catalogue on every plan, but display does not unlock a paid action.
+
+The Telegram operator list is empty until an owner adds each trusted staff member's numeric Telegram user ID. A connected bot identity is known to Goke automatically; it must not ask the owner to repeat its saved bot username.
