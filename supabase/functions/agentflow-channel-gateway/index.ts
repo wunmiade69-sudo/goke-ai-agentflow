@@ -1529,7 +1529,7 @@ async function telegramRedeemReward(
 ): Promise<void> {
   const rewardId = safeString(callback.data, 100).slice("redeem:".length);
   const telegramUser = callback.from;
-  if (!uuid(rewardId) || !telegramUser?.id) {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(rewardId) || !telegramUser?.id) {
     await answerTelegramCallback(token, String(callback.id), "This reward button is invalid.");
     return;
   }
@@ -2196,7 +2196,7 @@ async function handleTelegram(req: Request, url: URL): Promise<Response> {
           ? settings.operator_telegram_user_ids.map((value: unknown) => safeString(value, 32)).filter(Boolean)
           : [];
         const help = allowed.includes(senderId)
-          ? "Goke Telegram operator help\n/community — connected communities and activity\n/members CHAT_ID — observed member activity\n/create_task CHAT_ID | title | description | points\n/publish_post CHAT_ID | text\n/approve_action ACTION_ID\n/review_submissions CHAT_ID\n/verify_submission SUBMISSION_ID\n/reject_submission SUBMISSION_ID | reason\n/moderation CHAT_ID\n/approve_moderation CASE_ID\n\nYou can also say: Create a task in CHAT_ID: title | instructions | points. Or: Publish this to Telegram channel CHAT_ID: your message.\nMembers can use /tasks, /leaderboard and /complete in their community."
+          ? "Goke Telegram operator help\n/community — connected communities and activity\n/members CHAT_ID — observed member activity\n/create_task CHAT_ID | title | description | points\n/publish_post CHAT_ID | text\n/approve_action ACTION_ID\n/review_submissions CHAT_ID\n/verify_submission SUBMISSION_ID\n/reject_submission SUBMISSION_ID | reason\n/moderation CHAT_ID\n/approve_moderation CASE_ID\n\nYou can also say: Create a task in CHAT_ID: title | instructions | points. Or: Publish this to Telegram channel CHAT_ID: your message.\nMembers can use the owner link to start a private community menu, then /tasks, /points, /rewards, /leaderboard and /complete."
           : "I am the business's Goke AI agent. Ask me a question, or use /whoami if you need the business owner to grant staff access.";
         await sendTelegramCommunityMessage(token, message.chat.id, help);
         return json({ ok: true });
