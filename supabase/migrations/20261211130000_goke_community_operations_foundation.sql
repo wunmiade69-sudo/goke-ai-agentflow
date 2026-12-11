@@ -389,7 +389,7 @@ create policy community_actions_update_admin on public.community_action_jobs
 revoke all on public.community_spaces, public.community_channel_policies, public.community_members,
   public.community_member_events, public.community_campaigns, public.community_tasks,
   public.community_participations, public.community_points_ledger, public.community_moderation_cases,
-  public.community_action_jobs from anon;
+  public.community_action_jobs from anon, authenticated;
 grant select, insert, update, delete on public.community_spaces, public.community_channel_policies,
   public.community_members, public.community_member_events, public.community_campaigns,
   public.community_tasks, public.community_participations, public.community_points_ledger,
