@@ -16,7 +16,7 @@ create table if not exists public.developer_projects (
   reported_external_spend_usd numeric(12,6) not null default 0 check (reported_external_spend_usd >= 0),
   auto_accept_safe_results boolean not null default true,
   require_human_merge boolean not null default true,
-  enabled_skills text[] not null default ARRAY['project-planning','web-research','supabase-engineering','vercel-deployments','cloudflare-engineering','testing-qa','security-review','website-audit','browser-automation','github-workflows'],
+  enabled_skills text[] not null default ARRAY['project-planning','web-research','supabase-engineering','vercel-deployments','cloudflare-engineering','testing-qa','security-review','website-audit','api-integrations','cost-management','browser-automation','github-workflows'],
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
