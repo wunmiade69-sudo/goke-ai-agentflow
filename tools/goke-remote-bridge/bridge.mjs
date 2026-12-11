@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
+import { createInterface } from "node:readline/promises";
 import { OpenCode } from "@opencode/client";
 import { Service } from "@opencode/client/service";
 import { normalizeSnapshot, normalizeWorkspacePath, summarizeOpenCodeEvent } from "./bridge-core.mjs";
@@ -23,6 +24,20 @@ function readArgs(argv) {
     else result[item.slice(2)] = argv[index + 1]?.startsWith("--") ? true : argv[++index];
   }
   return result;
+}
+
+async function readPairCode(args) {
+  const supplied = String(args.code ?? "").trim();
+  if (supplied) return supplied;
+  if (!process.stdin.isTTY) {
+    throw new Error("Run this pairing command in an interactive terminal so you can enter the one-time code without storing it in shell history.");
+  }
+  const terminal = createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    return (await terminal.question("Paste the one-time Goke pairing code (expires in five minutes): ")).trim();
+  } finally {
+    terminal.close();
+  }
 }
 
 function parseEnvFile(content) {
@@ -91,7 +106,7 @@ async function loadDeviceConfig(filename) {
 }
 
 async function pair(args) {
-  const code = String(args.code ?? "");
+  const code = await readPairCode(args);
   const appRoot = path.resolve(String(args["app-root"] ?? process.cwd()));
   const workspace = normalizeWorkspacePath(args.workspace ?? process.cwd());
   const stat = await fs.stat(workspace).catch(() => null);
