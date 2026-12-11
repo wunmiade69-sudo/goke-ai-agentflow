@@ -163,7 +163,7 @@ The Developer Studio **Phone control** tab provides a mobile-friendly hand-off t
 2. Run `opencode pair --remote`. The first run asks you to accept enabling the remote tunnel.
 3. Scan the QR code printed by OpenCode on your phone, or copy its one-time HTTPS `/auth/connect/` URL and paste it into Goke's Phone control tab.
 4. Complete OpenCode's own authentication in the new tab. The OpenCode web UI is where live session output, permission approvals, interrupt and continuation controls are handled.
-5. When finished, stop the OpenCode service on the workstation with `opencode service stop`.
+5. When finished, disable the remote tunnel on the workstation with `opencode service set remote false`. To stop the background service as well, run `opencode service stop`.
 
 OpenCode's remote pairing URL is single-use and expires after five minutes. Keep it private and only enable the tunnel on a workstation you own or are authorised to administer. The feature does not give Goke an unrestricted shell, SSH access or a copy of the OpenCode session token, terminal output or provider API credentials.
 
