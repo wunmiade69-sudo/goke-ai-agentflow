@@ -47,7 +47,7 @@ async function authorizeProject(req: Request, body: any) {
   if (!membership || !["owner", "admin"].includes(membership.role)) {
     return { response: json({ error: "Only a business owner or admin can control a remote workstation." }, 403) };
   }
-  const { data: project } = await admin.from("developer_projects").select("id,organization_id,name")
+  const { data: project } = await admin.from("developer_projects").select("id,organization_id,name,status,budget_limit_usd,goke_spend_usd,reported_external_spend_usd")
     .eq("id", projectId).eq("organization_id", organizationId).maybeSingle();
   if (!project) return { response: json({ error: "Developer Studio project not found in this business account." }, 404) };
   return { user, project };
@@ -93,6 +93,12 @@ async function pairDevice(body: any) {
     .select("id,organization_id,project_id,created_by")
     .maybeSingle();
   if (consumeError || !pairing) return json({ error: "The one-time pairing code is invalid, expired or already used. Generate a new code in Goke." }, 401);
+
+  const { data: membership } = await admin.from("organization_members").select("role,status")
+    .eq("organization_id", pairing.organization_id).eq("user_id", pairing.created_by).eq("status", "active").maybeSingle();
+  if (!membership || !["owner", "admin"].includes(membership.role)) {
+    return json({ error: "The person who generated this pairing code is no longer an active project administrator. Generate a new code." }, 403);
+  }
 
   const token = randomSecret("goke_remote_");
   const { data: device, error } = await admin.from("developer_remote_devices").insert({
@@ -206,8 +212,8 @@ async function poll(req: Request, body: any) {
     }, { onConflict: "device_id" });
   }
   await admin.from("developer_remote_devices").update({ last_seen_at: nowIso() }).eq("id", device.id);
-  await admin.from("developer_remote_commands").update({ status: "expired", completed_at: nowIso() })
-    .eq("device_id", device.id).eq("status", "queued").lte("expires_at", nowIso());
+  await admin.from("developer_remote_commands").update({ status: "expired", completed_at: nowIso(), payload: {} })
+    .eq("device_id", device.id).in("status", ["queued", "claimed"]).lte("expires_at", nowIso());
   await admin.from("developer_remote_events").delete()
     .eq("device_id", device.id).lt("created_at", new Date(Date.now() - 14 * 24 * 60 * 60_000).toISOString());
 
@@ -276,6 +282,14 @@ async function queueCommand(req: Request, body: any) {
   const allowed = new Set(["session.create", "session.prompt", "session.interrupt", "permission.reply"]);
   if (!allowed.has(commandType)) return json({ error: "That remote command is not supported." }, 400);
 
+  if (commandType === "session.create" || commandType === "session.prompt") {
+    const spend = Number(auth.project.goke_spend_usd ?? 0) + Number(auth.project.reported_external_spend_usd ?? 0);
+    const limit = Number(auth.project.budget_limit_usd ?? 0);
+    if (auth.project.status === "budget_paused" || (limit > 0 && spend >= limit)) {
+      return json({ error: "The Developer Studio project budget has been reached. Review the project budget before starting or continuing coding work." }, 402);
+    }
+  }
+
   const { data: device } = await admin.from("developer_remote_devices").select("id")
     .eq("id", deviceId).eq("organization_id", auth.project.organization_id).eq("project_id", auth.project.id)
     .eq("status", "active").is("revoked_at", null).gt("expires_at", nowIso()).maybeSingle();
@@ -333,7 +347,7 @@ async function revokeDevice(req: Request, body: any) {
     .eq("id", deviceId).eq("organization_id", auth.project.organization_id).eq("project_id", auth.project.id)
     .eq("status", "active").select("id,device_name").maybeSingle();
   if (error || !device) return json({ error: "That workstation is already disconnected or was not found." }, 404);
-  await admin.from("developer_remote_commands").update({ status: "cancelled", completed_at: nowIso() })
+  await admin.from("developer_remote_commands").update({ status: "cancelled", completed_at: nowIso(), payload: {} })
     .eq("device_id", deviceId).in("status", ["queued", "claimed"]);
   await admin.from("developer_project_events").insert({
     organization_id: auth.project.organization_id,
