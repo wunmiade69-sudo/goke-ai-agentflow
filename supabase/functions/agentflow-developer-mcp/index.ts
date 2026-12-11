@@ -279,13 +279,19 @@ async function callTool(name: string, args: any, ctx: any) {
     return data;
   };
   if (name === "get_project_context") {
-    const { data: tasks } = await admin.from("developer_tasks").select("id,title,phase,status,priority,progress_percent,acceptance_criteria,dependency_task_ids")
-      .eq("project_id", project.id).eq("organization_id", project.organization_id).order("phase").order("created_at");
-    return { project: { id: project.id, name: project.name, repository_url: project.repository_url, default_branch: project.default_branch, brief: project.brief, instructions: project.instructions, status: project.status, budget_limit_usd: Number(project.budget_limit_usd), goke_spend_usd: Number(project.goke_spend_usd ?? 0), reported_external_spend_usd: Number(project.reported_external_spend_usd), combined_spend_usd: Number(project.goke_spend_usd ?? 0) + Number(project.reported_external_spend_usd ?? 0), remaining_budget_usd: Math.max(0, Number(project.budget_limit_usd) - Number(project.goke_spend_usd ?? 0) - Number(project.reported_external_spend_usd ?? 0)), auto_accept_safe_results: project.auto_accept_safe_results === true, require_human_merge: project.require_human_merge, enabled_skills: project.enabled_skills ?? [] }, tasks: tasks ?? [], available_skills: Object.entries(skillLibrary).map(([slug, skill]) => ({ slug, name: skill.name, description: skill.description, enabled: (project.enabled_skills ?? []).includes(slug) })), rules: [
+    const [{ data: tasks }, { data: integrations }] = await Promise.all([
+      admin.from("developer_tasks").select("id,title,phase,status,priority,progress_percent,acceptance_criteria,dependency_task_ids")
+        .eq("project_id", project.id).eq("organization_id", project.organization_id).order("phase").order("created_at"),
+      admin.from("developer_project_integrations")
+        .select("integration_key,display_name,integration_type,endpoint_url,auth_mode,status,scopes,metadata")
+        .eq("project_id", project.id).eq("organization_id", project.organization_id).neq("status", "disabled")
+        .order("display_name")
+    ]);
+    return { project: { id: project.id, name: project.name, repository_url: project.repository_url, default_branch: project.default_branch, brief: project.brief, instructions: project.instructions, status: project.status, budget_limit_usd: Number(project.budget_limit_usd), goke_spend_usd: Number(project.goke_spend_usd ?? 0), reported_external_spend_usd: Number(project.reported_external_spend_usd), combined_spend_usd: Number(project.goke_spend_usd ?? 0) + Number(project.reported_external_spend_usd ?? 0), remaining_budget_usd: Math.max(0, Number(project.budget_limit_usd) - Number(project.goke_spend_usd ?? 0) - Number(project.reported_external_spend_usd ?? 0)), auto_accept_safe_results: project.auto_accept_safe_results === true, require_human_merge: project.require_human_merge, enabled_skills: project.enabled_skills ?? [] }, tasks: tasks ?? [], integrations: (integrations ?? []).map((item: any) => ({ ...item, credential_values_included: false })), available_skills: Object.entries(skillLibrary).map(([slug, skill]) => ({ slug, name: skill.name, description: skill.description, enabled: (project.enabled_skills ?? []).includes(slug) })), rules: [
         "Work only in this project's repository and scope.",
-        "Read the brief, permanent instructions and acceptance criteria before each task.",
+        "Read the brief, permanent instructions, project integrations and acceptance criteria before each task.",
         "Inspect AGENTS.md, CLAUDE.md, README, CONTRIBUTING and existing code/test conventions before editing when present.",
-        "Research current official documentation before depending on APIs, framework behaviour or package versions.",
+        "Research current official documentation before depending on APIs, framework behaviour or package versions. Use only integrations listed for this project and complete the provider login inside the configured coding-agent client.",
         "Use the smallest safe change that satisfies the acceptance criteria; preserve unrelated user work.",
         "Run relevant tests, lint and build checks and report the exact commands and actual outcomes. Never invent test results.",
         "Never expose, log or commit secrets or credentials.",
