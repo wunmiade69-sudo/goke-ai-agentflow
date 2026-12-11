@@ -2962,10 +2962,13 @@ async function channelStatus(req: Request): Promise<Response> {
       const communityUpdatesMatch = TELEGRAM_COMMUNITY_UPDATES.every((updateType) => configuredUpdates.includes(updateType));
       const lastError = safeString(refreshed.last_error_message, 500);
       const status = webhookMatches && communityUpdatesMatch && !lastError ? "connected" : "needs_attention";
+      const botUsername = safeString(bot.username, 80).replace(/^@/, "");
+      const channelSettings = channel.settings && typeof channel.settings === "object" ? channel.settings : {};
+      const settings = botUsername ? { ...channelSettings, bot_username: botUsername } : channelSettings;
       if (status === "connected") {
-        await admin.from("channels").update({ status: "connected", connected_at: channel.connected_at ?? new Date().toISOString(), updated_at: new Date().toISOString() }).eq("id", channel.id);
+        await admin.from("channels").update({ status: "connected", settings, connected_at: channel.connected_at ?? new Date().toISOString(), updated_at: new Date().toISOString() }).eq("id", channel.id).eq("organization_id", channel.organization_id);
       } else {
-        await admin.from("channels").update({ status: "error", updated_at: new Date().toISOString() }).eq("id", channel.id);
+        await admin.from("channels").update({ status: "error", settings, updated_at: new Date().toISOString() }).eq("id", channel.id).eq("organization_id", channel.organization_id);
       }
       return json({ ok: true, status, message: status === "connected" ? "Telegram bot @" + safeString(bot.username, 100) + " is reachable and its webhook is registered." : "Telegram bot responds, but its webhook needs attention." + (lastError ? " Provider message: " + lastError : ""), details: { botUsername: safeString(bot.username, 100), webhookUrl: safeString(refreshed.url, 2000), expectedWebhookUrl: expectedUrl, webhookMatches, communityUpdatesMatch, configuredUpdates, pendingUpdates: Number(refreshed.pending_update_count ?? 0), lastWebhookError: lastError || null, repaired } });
     }
