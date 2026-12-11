@@ -36,6 +36,15 @@ jobs:
         with:
           node-version: 22
 
+      - name: Set up Deno for Edge Function validation
+        uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed
+        with:
+          deno-version: v2.9.9
+          cache: true
+
+      - name: Type-check the remote workstation Edge Function
+        run: deno check --no-lock supabase/functions/agentflow-remote-bridge/index.ts
+
       - name: Install frontend dependencies
         run: npm install --no-package-lock --no-audit --no-fund
 
