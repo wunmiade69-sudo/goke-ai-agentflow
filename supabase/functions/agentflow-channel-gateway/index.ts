@@ -353,6 +353,12 @@ async function configureChannel(req: Request): Promise<Response> {
     credentials = { bot_token: botToken, webhook_secret: webhookSecret, bot_id: String(bot.id), bot_username: String(bot.username ?? "") };
     settings.bot_username = String(bot.username ?? "");
     settings.bot_id = String(bot.id);
+    const rawOperatorIds = Array.isArray(body.operatorTelegramUserIds) ? body.operatorTelegramUserIds : [];
+    const operatorIds = [...new Set(rawOperatorIds.map((value: unknown) => safeString(value, 32)).filter((value: string) => /^\d{1,30}$/.test(value)))].slice(0, 20);
+    if (rawOperatorIds.length && operatorIds.length !== rawOperatorIds.length) {
+      return json({ error: "Telegram operator IDs must be numeric user IDs, up to 20 unique entries." }, 400, req.headers.get("origin") || "*");
+    }
+    settings.operator_telegram_user_ids = operatorIds;
     webhookSecretHash = await sha256(webhookSecret);
     responseDetails = { botUsername: bot.username ?? null };
   } else {
