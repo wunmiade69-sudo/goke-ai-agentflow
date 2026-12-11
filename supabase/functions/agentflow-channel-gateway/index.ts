@@ -2876,8 +2876,8 @@ async function ensureXCommunity(channel: Channel): Promise<any | null> {
     platform_space_id: xUserId,
     space_type: "x_account",
     display_name: safeString(channelSettings.x_display_name ?? channelSettings.x_username ?? channel.display_name, 160) || "X account",
-    status: existing?.status === "paused" || existing?.status === "disconnected"
-      ? existing.status
+    status: existing?.status === "paused"
+      ? "paused"
       : channel.status === "connected" ? "active" : "paused",
     tracking_enabled: true,
     settings: nextSettings,
@@ -3200,6 +3200,7 @@ async function xFlagMention(req: Request): Promise<Response> {
   const loaded = await loadXOwnerContext(req, channelId);
   if (!loaded.context) return loaded.response!;
   const context = loaded.context;
+  if (context.policy.enabled !== true) return json({ error: "Enable X community controls before flagging mentions." }, 403);
   if (!await rateLimit(context.channel.id, req, 10)) return json({ error: "Please wait before flagging more X mentions." }, 429);
 
   const inbound = await findXInboundMention(context.channel, tweetId);
@@ -3270,7 +3271,7 @@ async function xSync(req: Request): Promise<Response> {
     const settings = channel.settings ?? {};
     const needsBaseline = settings.x_baseline_initialized !== true;
     const params = new URLSearchParams({
-      max_results: needsBaseline ? "5" : "25",
+      max_results: needsBaseline ? "5" : "100",
       "tweet.fields": "author_id,conversation_id,created_at,referenced_tweets",
       expansions: "author_id",
       "user.fields": "id,name,username"
