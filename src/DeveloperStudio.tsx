@@ -164,7 +164,7 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
         acceptance_criteria: Array.isArray(item.acceptance_criteria) ? item.acceptance_criteria : [],
         dependency_task_ids: depends,
         priority: ["low", "medium", "high", "critical"].includes(item.priority) ? item.priority : "medium",
-        status: depends.length ? "backlog" : "ready"
+        status: "ready"
       }).select("id").single();
       if (insertError || !saved) throw new Error("The plan was generated, but one task could not be saved. Refresh and check the saved tasks before retrying.");
       ids.push(saved.id);
@@ -276,15 +276,9 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
     if (item.approval_type === "plan_change" && item.payload?.plan_submission === true) {
       const taskIds = Array.isArray(item.payload.task_ids) ? item.payload.task_ids.filter((value: unknown) => typeof value === "string") : [];
       if (taskIds.length) {
-        const nextTaskStatus = decision === "approved" ? "backlog" : decision === "rejected" ? "rejected" : "blocked";
+        const nextTaskStatus = decision === "approved" ? "ready" : decision === "rejected" ? "rejected" : "blocked";
         await supabase.from("developer_tasks").update({ status: nextTaskStatus, updated_at: new Date().toISOString() })
           .in("id", taskIds).eq("project_id", selectedProject.id).eq("organization_id", organizationId);
-        if (decision === "approved") {
-          const { data: plannedTasks } = await supabase.from("developer_tasks").select("id,dependency_task_ids")
-            .in("id", taskIds).eq("project_id", selectedProject.id).eq("organization_id", organizationId);
-          const readyIds = (plannedTasks ?? []).filter((task: any) => !Array.isArray(task.dependency_task_ids) || task.dependency_task_ids.length === 0).map((task: any) => task.id);
-          if (readyIds.length) await supabase.from("developer_tasks").update({ status: "ready", updated_at: new Date().toISOString() }).in("id", readyIds);
-        }
       }
       await supabase.from("developer_projects").update({ status: decision === "approved" ? "ready" : "blocked", updated_at: new Date().toISOString() }).eq("id", selectedProject.id);
     } else {
