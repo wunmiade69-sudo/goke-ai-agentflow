@@ -253,3 +253,50 @@ $$;
 
 revoke all on function public.agentflow_add_developer_goke_spend(uuid, uuid, numeric) from public, anon, authenticated;
 grant execute on function public.agentflow_add_developer_goke_spend(uuid, uuid, numeric) to service_role;
+
+-- Atomically accumulate the externally reported coding-agent spend.
+create or replace function public.agentflow_increment_developer_external_spend(
+  p_project_id uuid,
+  p_organization_id uuid,
+  p_amount_usd numeric
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  updated_project public.developer_projects%rowtype;
+begin
+  if p_amount_usd is null or p_amount_usd < 0 then
+    raise exception 'p_amount_usd must be non-negative';
+  end if;
+
+  update public.developer_projects as project
+  set reported_external_spend_usd = project.reported_external_spend_usd + p_amount_usd,
+      status = case
+        when project.reported_external_spend_usd + p_amount_usd + project.goke_spend_usd >= project.budget_limit_usd
+          then 'budget_paused'
+        else project.status
+      end,
+      updated_at = now()
+  where project.id = p_project_id
+    and project.organization_id = p_organization_id
+  returning * into updated_project;
+
+  if not found then
+    raise exception 'developer project not found in organisation';
+  end if;
+
+  return jsonb_build_object(
+    'reported_external_spend_usd', updated_project.reported_external_spend_usd,
+    'goke_spend_usd', updated_project.goke_spend_usd,
+    'combined_spend_usd', updated_project.reported_external_spend_usd + updated_project.goke_spend_usd,
+    'budget_limit_usd', updated_project.budget_limit_usd,
+    'project_status', updated_project.status
+  );
+end;
+$$;
+
+revoke all on function public.agentflow_increment_developer_external_spend(uuid, uuid, numeric) from public, anon, authenticated;
+grant execute on function public.agentflow_increment_developer_external_spend(uuid, uuid, numeric) to service_role;
