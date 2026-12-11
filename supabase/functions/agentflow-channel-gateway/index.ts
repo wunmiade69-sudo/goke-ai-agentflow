@@ -2323,7 +2323,9 @@ async function handleWhatsAppGroups(req: Request): Promise<Response> {
     }
 
     if (action === "send_message") {
-      const message = safeString(body.message, 4000), idempotencyKey = safeString(body.idempotencyKey, 200) || crypto.randomUUID();
+      const message = safeString(body.message, 4000);
+      const suppliedIdempotencyKey = safeString(body.idempotencyKey, 200);
+      const idempotencyKey = suppliedIdempotencyKey.length >= 8 ? suppliedIdempotencyKey : crypto.randomUUID();
       if (!message) return json({ error: "Enter a message to send to this group." }, 400, origin);
       const { data: policy } = await admin.from("community_channel_policies").select("enabled,publish_posts")
         .eq("organization_id", channel.organization_id).eq("community_id", community.id).maybeSingle();
