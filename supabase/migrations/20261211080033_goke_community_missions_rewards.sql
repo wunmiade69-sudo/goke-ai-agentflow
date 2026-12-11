@@ -152,6 +152,7 @@ declare
   v_balance bigint := 0;
   v_member_claims bigint := 0;
   v_total_claims bigint := 0;
+  v_rewards_enabled boolean := false;
   v_redemption_id uuid;
 begin
   if p_organization_id is null or p_community_id is null or p_reward_id is null or p_member_id is null
@@ -165,6 +166,9 @@ begin
   from public.community_reward_redemptions
   where organization_id=p_organization_id and idempotency_key=p_idempotency_key;
   if found then
+    if v_existing.community_id <> p_community_id or v_existing.member_id <> p_member_id or v_existing.reward_id <> p_reward_id then
+      return jsonb_build_object('ok',false,'error','invalid_request');
+    end if;
     select coalesce(sum(points),0) into v_balance
     from public.community_points_ledger
     where organization_id=p_organization_id and community_id=v_existing.community_id and member_id=v_existing.member_id;
@@ -178,6 +182,13 @@ begin
   where id=p_member_id and organization_id=p_organization_id and community_id=p_community_id
   for update;
   if not found then return jsonb_build_object('ok',false,'error','member_not_found'); end if;
+
+  select coalesce(bool_or(enabled and award_points),false) into v_rewards_enabled
+  from public.community_channel_policies
+  where organization_id=p_organization_id and community_id=p_community_id;
+  if not v_rewards_enabled then
+    return jsonb_build_object('ok',false,'error','rewards_disabled');
+  end if;
 
   select * into v_reward from public.community_rewards
   where id=p_reward_id and organization_id=p_organization_id and community_id=p_community_id
