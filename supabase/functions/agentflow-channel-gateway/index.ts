@@ -2855,7 +2855,7 @@ async function ensureXCommunity(channel: Channel): Promise<any | null> {
   if (!xUserId) return null;
 
   const { data: existing } = await admin.from("community_spaces")
-    .select("id,settings")
+    .select("id,status,settings")
     .eq("organization_id", channel.organization_id)
     .eq("channel_id", channel.id)
     .eq("platform_space_id", xUserId)
