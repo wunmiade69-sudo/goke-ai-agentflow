@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { estimateProviderCost } from "../_shared/provider-cost.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const legacyServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -804,8 +805,8 @@ async function generateAgentReply(channel: Channel, message: string, conversatio
   const planProviders = subscription.plan_code === "business" ? ["google", "openai", "anthropic"] : subscription.plan_code === "growth" ? ["google", "openai"] : ["google"];
   if (!planProviders.includes(provider)) return { error: "The " + String(subscription.plan_code).toUpperCase() + " plan does not include this channel AI provider. Upgrade or select a provider included in the plan." };
   if (!key) return { error: "The " + provider + " API key is not configured in Supabase Edge Function secrets." };
-  const rates = costForChannelProvider(provider, model, 1, 1);
-  if (!rates) return { error: "This model does not have a verified token price in AgentFlow, so no channel AI request was sent. Select a supported model to preserve your plan spending cap." };
+  const rates = estimateProviderCost(provider, model, 1, 1);
+  if (rates.usd === null) return { error: "This model does not have a verified token price in AgentFlow, so no channel AI request was sent. Select a supported model to preserve your plan spending cap." };
   const agentSettings = agent.settings && typeof agent.settings === "object" ? agent.settings as Record<string, unknown> : {};
   const enabledAgentSkills = new Set(Array.isArray(agentSettings.enabled_skills)
     ? (agentSettings.enabled_skills as unknown[]).map((item) => String(item))
@@ -903,8 +904,8 @@ async function generateAgentReply(channel: Channel, message: string, conversatio
   if (estimateInput > maxInput) return { error: "This conversation is too long for the current plan. Please shorten the message or start a new conversation." };
 
   const projectedInput = estimateInput * maxCalls;
-  const projectedCost = costForChannelProvider(provider, model, projectedInput, maxResponse);
-  if (!projectedCost) return { error: "AI cost could not be established, so this request was not sent." };
+  const projectedCost = estimateProviderCost(provider, model, projectedInput, maxResponse);
+  if (projectedCost.usd === null) return { error: "AI cost could not be established, so this request was not sent." };
   const searchReserveUsd = 0;
   const { data: billingActor } = await admin.from("organization_members").select("user_id")
     .eq("organization_id", channel.organization_id).eq("role", "owner").eq("status", "active")
@@ -958,13 +959,22 @@ async function generateAgentReply(channel: Channel, message: string, conversatio
       else contents.push({ role: "model", parts: [{ text: String(result.text ?? "") }] });
       contents.push({ role: "user", parts: [{ text: "Continue from the exact point where you stopped. Do not repeat previous text." }] });
     }
-    const actualCost = costForChannelProvider(provider, model, totalInput, totalOutput);
+    const actualCost = estimateProviderCost(provider, model, totalInput, totalOutput);
+    if (actualCost.usd === null) {
+      await admin.rpc("finalize_ai_usage", {
+        p_reservation_id: reservationId, p_success: false,
+        p_input_tokens: totalInput, p_output_tokens: totalOutput,
+        p_estimated_cost_usd: null, p_cost_source: null,
+        p_error_code: "unknown_model_cost_after_response", p_provider_http_status: null
+      });
+      return { error: "AgentFlow could not verify the final model cost, so this response was withheld. Choose a supported model with a verified price." };
+    }
     const searchCostUsd = 0;
     await admin.rpc("finalize_ai_usage", {
       p_reservation_id: reservationId, p_success: Boolean(reply.trim()),
       p_input_tokens: totalInput, p_output_tokens: totalOutput,
-      p_estimated_cost_usd: actualCost ? actualCost.usd + searchCostUsd : null,
-      p_cost_source: actualCost?.source ?? null,
+      p_estimated_cost_usd: actualCost.usd + searchCostUsd,
+      p_cost_source: actualCost.source,
       p_error_code: reply.trim() ? null : "empty_channel_response",
       p_provider_http_status: null
     });
@@ -977,7 +987,7 @@ async function generateAgentReply(channel: Channel, message: string, conversatio
     };
   } catch (error) {
     failureCode = error instanceof Error && error.name === "TimeoutError" ? "provider_timeout" : "provider_request_failed";
-    const actualCost = costForChannelProvider(provider, model, totalInput, totalOutput);
+    const actualCost = estimateProviderCost(provider, model, totalInput, totalOutput);
     await admin.rpc("finalize_ai_usage", {
       p_reservation_id: reservationId, p_success: false,
       p_input_tokens: totalInput, p_output_tokens: totalOutput,

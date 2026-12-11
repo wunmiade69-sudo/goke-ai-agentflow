@@ -42,8 +42,14 @@ jobs:
           deno-version: v2.9.9
           cache: true
 
-      - name: Type-check the remote workstation Edge Function
-        run: deno check --no-lock --node-modules-dir=none supabase/functions/agentflow-remote-bridge/index.ts
+      - name: Type-check all AgentFlow Edge Functions
+        run: |
+          deno check --no-lock --node-modules-dir=none supabase/functions/agentflow-agent-chat/index.ts
+          deno check --no-lock --node-modules-dir=none supabase/functions/agentflow-channel-gateway/index.ts
+          deno check --no-lock --node-modules-dir=none supabase/functions/agentflow-remote-bridge/index.ts
+
+      - name: Test shared AI provider cost safeguards
+        run: deno test --no-lock --node-modules-dir=none supabase/functions/_shared/provider-cost.test.ts
 
       - name: Install frontend dependencies
         run: npm install --no-package-lock --no-audit --no-fund
