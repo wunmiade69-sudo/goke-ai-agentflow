@@ -1881,31 +1881,20 @@ async function telegramOperatorCommand(
   if (command === "verify_submission") {
     const participationId = safeString(args, 80);
     if (!/^[0-9a-f-]{36}$/i.test(participationId)) return "Use: /verify_submission SUBMISSION_ID";
-    const { data: participation } = await admin.from("community_participations").select("id,campaign_id,task_id,member_id,status")
-      .eq("id", participationId).eq("organization_id", channel.organization_id).eq("status", "pending_review").maybeSingle();
-    if (!participation) return "This task submission is not pending review.";
-    const { data: task } = await admin.from("community_tasks").select("id,title,points")
-      .eq("id", participation.task_id).eq("organization_id", channel.organization_id).maybeSingle();
-    const { data: community } = await admin.from("community_campaigns").select("community_id")
-      .eq("id", participation.campaign_id).eq("organization_id", channel.organization_id).maybeSingle();
-    if (!task || !community) return "The task or community could not be confirmed.";
-    const { data: reviewed } = await admin.from("community_participations").update({
-      status: "verified", reviewed_at: new Date().toISOString(), review_note: "Verified by authorised Telegram operator."
-    }).eq("id", participation.id).eq("status", "pending_review").select("id").maybeSingle();
-    if (!reviewed) return "This submission has already been reviewed.";
-    const policy = await getTelegramCommunityPolicy(community.community_id);
-    let pointsAwarded = 0;
-    if (policy?.award_points !== false && Number(task.points) > 0) {
-      const { error } = await admin.from("community_points_ledger").insert({
-        organization_id: channel.organization_id, community_id: community.community_id,
-        member_id: participation.member_id, campaign_id: participation.campaign_id,
-        task_id: task.id, participation_id: participation.id, points: Number(task.points),
-        reason: "Verified task: " + safeString(task.title, 120),
-        idempotency_key: "task:" + task.id + ":member:" + participation.member_id
-      });
-      if (!error || error.code === "23505") pointsAwarded = Number(task.points);
+    const { data, error } = await admin.rpc("agentflow_review_community_participation", {
+      p_organization_id: channel.organization_id,
+      p_participation_id: participationId,
+      p_decision: "verify",
+      p_reviewer_id: null,
+      p_review_note: "Verified by authorised Telegram operator."
+    });
+    if (error) {
+      const message = error.message.toLowerCase();
+      if (message.includes("already reviewed")) return "This task submission has already been reviewed.";
+      if (message.includes("not found")) return "The task submission could not be found in this business.";
+      return "The submission could not be verified. Check the community review service and try again.";
     }
-    return "Submission verified for " + task.title + ". Points awarded: " + pointsAwarded + ".";
+    return "Submission verified. Points awarded: " + Number(data?.pointsAwarded ?? 0) + ".";
   }
   if (command === "reject_submission") {
     const separator = args.indexOf("|");
