@@ -3070,6 +3070,7 @@ async function xManualReply(req: Request): Promise<Response> {
   if (!created.created) {
     return json({ ok: true, duplicate: true, jobId: created.job?.id, providerPostId: created.job?.platform_result?.post_id ?? null });
   }
+  if (!created.job) return json({ error: "The X action audit record could not be loaded. No post was sent." }, 500);
 
   try {
     let credentials = await getCredentials(context.channel.id);
@@ -3146,6 +3147,7 @@ async function xManualPublish(req: Request): Promise<Response> {
   if (!created.created) {
     return json({ ok: true, duplicate: true, jobId: created.job?.id, providerPostId: created.job?.platform_result?.post_id ?? null });
   }
+  if (!created.job) return json({ error: "The X action audit record could not be loaded. No post was sent." }, 500);
 
   try {
     let credentials = await getCredentials(context.channel.id);
