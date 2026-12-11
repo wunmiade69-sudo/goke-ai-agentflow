@@ -180,7 +180,7 @@ export default function WhatsAppGroupsPanel({ organizationId, role, currentUserI
     if (saveError) setError("Group permission was not saved: " + saveError.message);
     else {
       setPolicies((old) => ({ ...old, [group.id]: next }));
-      setNotice(key === "publish_posts" ? (value ? "Group posting permission enabled." : "Group posting permission disabled.") : (value ? "AI replies to direct mentions and replies enabled." : "AI group replies disabled."));
+      setNotice(key === "track_members" ? (value ? "Participant tracking enabled." : "Participant tracking disabled.") : key === "publish_posts" ? (value ? "Group posting permission enabled." : "Group posting permission disabled.") : (value ? "AI replies to direct mentions and replies enabled." : "AI group replies disabled."));
     }
     setBusy(false);
   }
