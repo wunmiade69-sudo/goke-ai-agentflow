@@ -26,7 +26,7 @@ export function normalizeWorkspacePath(value) {
   return resolved;
 }
 
-export function summarizeOpenCodeEvent(event, workspaceDirectory) {
+export function summarizeOpenCodeEvent(event, workspaceDirectory, knownSessionIds = new Set()) {
   if (!event || typeof event !== "object") return null;
   const type = String(event.type ?? "");
   const allowed = new Set([
@@ -48,14 +48,20 @@ export function summarizeOpenCodeEvent(event, workspaceDirectory) {
   if (!allowed.has(type)) return null;
 
   const locationDirectory = event.location?.directory ?? event.data?.directory;
-  if (locationDirectory && path.resolve(String(locationDirectory)) !== path.resolve(workspaceDirectory)) return null;
-
   const data = event.data ?? {};
   const sessionId = String(
     data.sessionID ?? data.sessionId ?? data.session?.id ??
     data.info?.id ?? data.part?.sessionID ?? ""
   ).slice(0, 180);
   if (!sessionId) return null;
+
+  // OpenCode's event location is optional in its V2 event schema. If absent,
+  // accept only sessions already discovered inside the paired project folder.
+  if (locationDirectory) {
+    if (path.resolve(String(locationDirectory)) !== path.resolve(workspaceDirectory)) return null;
+  } else if (!knownSessionIds.has(sessionId)) {
+    return null;
+  }
 
   let summary = type.replaceAll(".", " ");
   const metadata = {};
