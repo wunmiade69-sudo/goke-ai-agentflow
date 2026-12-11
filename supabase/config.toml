@@ -2,3 +2,6 @@ project_id = "wfspgiuhyiopuduylrpf"
 
 [functions.agentflow-agent-chat]
 verify_jwt = false
+
+[functions.agentflow-developer-mcp]
+verify_jwt = false
