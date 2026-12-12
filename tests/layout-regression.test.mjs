@@ -162,3 +162,16 @@ test("mobile drawer scrolls as one surface without a nested navigation scroll tr
   assert.match(drawerFix, /scrollbar-gutter:stable/);
   assert.match(drawerFix, /\\.mobile-drawer-close\\{[^}]*position:sticky/);
 });
+
+
+test("responsive page headings and panel actions wrap without colliding on mobile", () => {
+  const responsiveHeaders = globalCss.split("Responsive page headings and panel actions: prevent title/action collisions on tablets and phones.")[1] ?? "";
+  assert.match(responsiveHeaders, /@media\\(max-width:800px\\)/);
+  assert.match(responsiveHeaders, /\\.page-heading\\{[^}]*flex-direction:column/);
+  assert.match(responsiveHeaders, /\\.page-heading>\\.button,[\\s\\S]*?width:100%/);
+  assert.match(responsiveHeaders, /\\.heading-actions\\{[^}]*flex-wrap:wrap|\\.heading-actions\\{[^}]*justify-content:flex-start/);
+  assert.match(responsiveHeaders, /\\.panel-heading\\{[^}]*flex-wrap:wrap/);
+  assert.match(responsiveHeaders, /\\.panel-heading>\\*\\{[^}]*max-width:100%/);
+  assert.match(responsiveHeaders, /@media\\(max-width:480px\\)/);
+  assert.match(responsiveHeaders, /overflow-wrap:anywhere/);
+});
