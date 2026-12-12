@@ -134,3 +134,17 @@ test("Add customer opens in an accessible dialog instead of expanding inline", (
   assert.match(globalCss, /\.customer-form-dialog \.customer-form\{grid-template-columns:minmax\(0,1fr\)/);
   assert.match(globalCss, /@media\(max-width:700px\)[\s\S]*?\.customer-form-backdrop\{align-items:flex-end/);
 });
+
+
+test("workflow scheduling opens in a responsive dialog", () => {
+  const automationPage = app.slice(app.indexOf("if (page === 'automations')"), app.indexOf("if (page === 'channels')"));
+  assert.match(automationPage, /automation-form-backdrop/);
+  assert.match(automationPage, /role="dialog" aria-modal="true"/);
+  assert.match(automationPage, /aria-labelledby="automation-form-title"/);
+  assert.match(automationPage, /aria-haspopup="dialog" aria-expanded={automationFormOpen}/);
+  assert.doesNotMatch(automationPage, /automation-create-panel/);
+  assert.match(globalCss, /\.automation-form-backdrop\{display:flex/);
+  assert.match(globalCss, /@media\(max-width:700px\)[\s\S]*?\.automation-form-backdrop\{align-items:flex-end/);
+  assert.match(automationPage, /Save workflow/);
+  assert.match(automationPage, /approval request/);
+});
