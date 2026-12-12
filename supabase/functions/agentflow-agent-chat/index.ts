@@ -1,6 +1,7 @@
 import { withSupabase } from 'npm:@supabase/server';
 import { estimateProviderCost } from '../_shared/provider-cost.ts';
 import { calculateTrialCreditRemaining, summarizeUsageCosts } from '../_shared/usage-summary.ts';
+import { shouldUseFreeFallback } from '../_shared/provider-fallback.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -1324,10 +1325,17 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
         const transientProviderFailure = continuationError instanceof TypeError
           || (continuationError instanceof Error && (continuationError.name === 'TimeoutError' || continuationError.name === 'AbortError'))
           || (continuationError instanceof ProviderHttpError && (continuationError.httpStatus === 429 || continuationError.httpStatus >= 500));
-        if (providerCallCount === 0 && activeProvider !== 'openrouter' && fallbackKey && !webBrowsingRequested && !businessActionRequested && transientProviderFailure && !primaryAuthFailure) {
+        if (shouldUseFreeFallback({
+          activeProvider,
+          hasFallbackKey: Boolean(fallbackKey),
+          webBrowsingRequested,
+          businessActionRequested,
+          transientProviderFailure,
+          primaryAuthFailure
+        })) {
           try {
             const fallbackSystem = systemPrompt + '\\n\\nTEMPORARY TEXT-ONLY FALLBACK: Answer general informational and conversational questions normally. Business record lookup, customer changes, follow-up creation, messaging, bookings and other external actions are unavailable in this fallback. Never claim to have performed them; explain that the primary agent service is temporarily recovering and invite the user to retry those actions.';
-            callResult = await callOpenRouterFree(fallbackKey, fallbackSystem, message, conversationHistory, callOutputLimit);
+            callResult = await callOpenRouterFree(fallbackKey, fallbackSystem, continuationMessage, continuationHistory, callOutputLimit);
             activeProvider = 'openrouter';
             activeModel = callResult.model ?? 'openrouter/free';
             activeProviderKey = fallbackKey;
