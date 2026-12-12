@@ -115,3 +115,22 @@ test("channel setup opens in an accessible dialog instead of expanding inline", 
   assert.ok(globalCss.includes(".channel-setup-backdrop{position:fixed"));
   assert.ok(globalCss.includes(".channel-setup-backdrop{align-items:flex-end"));
 });
+
+
+test("Add customer opens in an accessible dialog instead of expanding inline", () => {
+  const customerPage = app.slice(app.indexOf("if (page === 'customers')"), app.indexOf("if (page === 'tasks')"));
+  assert.match(customerPage, /customer-form-backdrop/);
+  assert.match(customerPage, /role="dialog" aria-modal="true"/);
+  assert.match(customerPage, /aria-labelledby="customer-form-title"/);
+  assert.match(customerPage, /aria-describedby="customer-form-description"/);
+  assert.match(customerPage, /ref={customerNameInputRef}/);
+  assert.match(customerPage, /aria-haspopup="dialog" aria-expanded={customerFormOpen}/);
+  assert.doesNotMatch(customerPage, /customer-form-panel/);
+  assert.match(app, /const keepFocusInDialog = \(event: KeyboardEvent\)/);
+  assert.match(app, /querySelectorAll<HTMLElement>\(focusableSelector\)/);
+  assert.match(app, /event.key === 'Escape'[\s\S]*?setCustomerFormOpen\(false\)/);
+  assert.match(app, /previouslyFocused\?\.focus\(\)/);
+  assert.match(globalCss, /\.customer-form-backdrop\{display:flex/);
+  assert.match(globalCss, /\.customer-form-dialog \.customer-form\{grid-template-columns:minmax\(0,1fr\)/);
+  assert.match(globalCss, /@media\(max-width:700px\)[\s\S]*?\.customer-form-backdrop\{align-items:flex-end/);
+});
