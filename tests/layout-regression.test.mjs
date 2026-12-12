@@ -31,6 +31,22 @@ test("mobile drawer prevents background scrolling and closes on Escape", () => {
   assert.match(app, /document\.body\.style\.overflow = previousBodyOverflow/);
 });
 
+test("mobile navigation drawer is a focus-managed dialog with an explicit close control", () => {
+  assert.match(app, /ref={mobileSidebarRef} id="agentflow-navigation"/);
+  assert.match(app, /role={mobileMenu \? 'dialog' : undefined}/);
+  assert.match(app, /aria-modal={mobileMenu \? true : undefined}/);
+  assert.match(app, /className="mobile-drawer-close"/);
+  assert.match(app, /firstFocusable\?\.focus\(\)/);
+  assert.match(app, /event\.key !== 'Tab'/);
+  assert.match(app, /event\.shiftKey && document\.activeElement === first/);
+  assert.match(app, /!event\.shiftKey && document\.activeElement === last/);
+  assert.match(app, /mobileMenuTriggerRef = useRef<HTMLButtonElement>\(null\)/);
+  assert.match(app, /ref={mobileMenuTriggerRef}/);
+  assert.match(app, /previouslyFocused\?\.focus\(\)/);
+  assert.match(globalCss, /\.mobile-drawer-close\{position:absolute/);
+  assert.match(globalCss, /tabIndex={-1}/);
+});
+
 test("navigation and main content expose accessible skip and control targets", () => {
   assert.match(app, /className="skip-link" href="#page-content"/);
   assert.match(app, /id="page-content" className="page-content"/);
