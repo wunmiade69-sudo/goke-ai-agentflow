@@ -44,13 +44,13 @@ test("mobile navigation drawer is a focus-managed dialog with an explicit close 
   assert.match(app, /ref={mobileMenuTriggerRef}/);
   assert.match(app, /if \(previouslyFocused\?\.isConnected\) previouslyFocused\.focus\(\)/);
   assert.match(globalCss, /\.mobile-drawer-close\{position:absolute/);
-  assert.match(globalCss, /tabIndex={-1}/);
+  assert.match(app, /tabIndex={-1}/);
 });
 
 test("navigation and main content expose accessible skip and control targets", () => {
   assert.match(app, /className="skip-link" href="#page-content"/);
   assert.match(app, /id="page-content" className="page-content"/);
-  assert.match(app, /id="agentflow-navigation" aria-label="Main navigation"/);
+  assert.match(app, /id="agentflow-navigation"[^>]*aria-label="Main navigation"/);
   assert.match(app, /aria-controls="agentflow-navigation" aria-expanded=\{mobileMenu\}/);
 });
 
@@ -152,26 +152,40 @@ test("workflow scheduling opens in a responsive dialog", () => {
 
 test("mobile drawer scrolls as one surface without a nested navigation scroll trap", () => {
   const drawerFix = globalCss.split("Mobile drawer scroll fix: keep the whole drawer scrollable on short and tall phones.")[1] ?? "";
-  assert.match(drawerFix, /@media\\(max-width:800px\\)/);
-  assert.match(drawerFix, /\\.sidebar\\{[^}]*overflow-y:auto/);
-  assert.match(drawerFix, /\\.sidebar\\{[^}]*height:100dvh/);
-  assert.match(drawerFix, /\\.sidebar\\{[^}]*overscroll-behavior-y:contain/);
-  assert.match(drawerFix, /\\.side-nav\\{[^}]*flex:0 0 auto/);
-  assert.match(drawerFix, /\\.side-nav\\{[^}]*overflow:visible/);
+  assert.match(drawerFix, /@media\(max-width:800px\)/);
+  assert.match(drawerFix, /\.sidebar\{[^}]*overflow-y:auto/);
+  assert.match(drawerFix, /\.sidebar\{[^}]*height:100dvh/);
+  assert.match(drawerFix, /\.sidebar\{[^}]*overscroll-behavior-y:contain/);
+  assert.match(drawerFix, /\.side-nav\{[^}]*flex:0 0 auto/);
+  assert.match(drawerFix, /\.side-nav\{[^}]*overflow:visible/);
   assert.match(drawerFix, /-webkit-overflow-scrolling:touch/);
   assert.match(drawerFix, /scrollbar-gutter:stable/);
-  assert.match(drawerFix, /\\.mobile-drawer-close\\{[^}]*position:sticky/);
+  assert.match(drawerFix, /\.mobile-drawer-close\{[^}]*position:sticky/);
 });
 
 
 test("responsive page headings and panel actions wrap without colliding on mobile", () => {
   const responsiveHeaders = globalCss.split("Responsive page headings and panel actions: prevent title/action collisions on tablets and phones.")[1] ?? "";
-  assert.match(responsiveHeaders, /@media\\(max-width:800px\\)/);
-  assert.match(responsiveHeaders, /\\.page-heading\\{[^}]*flex-direction:column/);
-  assert.match(responsiveHeaders, /\\.page-heading>\\.button,[\\s\\S]*?width:100%/);
-  assert.match(responsiveHeaders, /\\.heading-actions\\{[^}]*flex-wrap:wrap|\\.heading-actions\\{[^}]*justify-content:flex-start/);
-  assert.match(responsiveHeaders, /\\.panel-heading\\{[^}]*flex-wrap:wrap/);
-  assert.match(responsiveHeaders, /\\.panel-heading>\\*\\{[^}]*max-width:100%/);
-  assert.match(responsiveHeaders, /@media\\(max-width:480px\\)/);
+  assert.match(responsiveHeaders, /@media\(max-width:800px\)/);
+  assert.match(responsiveHeaders, /\.page-heading\{[^}]*flex-direction:column/);
+  assert.match(responsiveHeaders, /\.page-heading>\.button,[\s\S]*?width:100%/);
+  assert.match(responsiveHeaders, /\.heading-actions\{[^}]*flex-wrap:wrap|\.heading-actions\{[^}]*justify-content:flex-start/);
+  assert.match(responsiveHeaders, /\.panel-heading\{[^}]*flex-wrap:wrap/);
+  assert.match(responsiveHeaders, /\.panel-heading>\*\{[^}]*max-width:100%/);
+  assert.match(responsiveHeaders, /@media\(max-width:480px\)/);
   assert.match(responsiveHeaders, /overflow-wrap:anywhere/);
+});
+
+
+test("mobile navigation drawer has a clear visual hierarchy and comfortable touch targets", () => {
+  const visualPolish = globalCss.split("Mobile navigation visual polish: clearer spacing, active state and account hierarchy.")[1] ?? "";
+  assert.match(visualPolish, /@media\(max-width:800px\)/);
+  assert.match(visualPolish, /\.sidebar>\.brand\{[^}]*border-bottom/);
+  assert.match(visualPolish, /\.business-switch\{[^}]*min-height:60px/);
+  assert.match(visualPolish, /\.nav-item\{[^}]*min-height:46px/);
+  assert.match(visualPolish, /\.nav-item\.active\{[^}]*linear-gradient/);
+  assert.match(visualPolish, /\.mobile-drawer-close\{[^}]*border-radius:12px/);
+  assert.match(visualPolish, /\.sidebar-bottom\{[^}]*border-top/);
+  assert.match(visualPolish, /@media\(max-width:420px\)/);
+  assert.match(app, /setPage\(item\.id\); setMobileMenu\(false\)/);
 });
