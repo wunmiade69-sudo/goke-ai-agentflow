@@ -956,3 +956,31 @@ body{overflow-x:clip}
  .automation-form-dialog .modal-heading h2{font-size:19px}
  .automation-form-dialog .form-actions .button{width:100%}
 }
+
+
+/* Mobile drawer scroll fix: make the entire drawer one reliable scroll surface. */
+.sidebar{
+  display:flex;
+  height:100vh;
+  height:100dvh;
+  min-height:0;
+  max-height:100dvh;
+  overflow-x:hidden;
+  overflow-y:auto;
+  overscroll-behavior-y:contain;
+  -webkit-overflow-scrolling:touch;
+  scrollbar-gutter:stable;
+}
+.side-nav{
+  flex:0 0 auto;
+  min-height:auto;
+  overflow:visible;
+  overscroll-behavior:initial;
+  touch-action:auto;
+  padding-bottom:12px;
+}
+.sidebar-bottom{margin-top:10px;flex-shrink:0}
+@media(max-width:800px){
+  .sidebar{touch-action:pan-y}
+  .side-nav{touch-action:pan-y}
+}
