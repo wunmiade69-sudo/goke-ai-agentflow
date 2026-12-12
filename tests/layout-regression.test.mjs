@@ -89,6 +89,21 @@ test("platform finance summary labels contribution as non-net-profit and keeps w
   assert.match(globalCss, /@media\(max-width:520px\)\{\.platform-finance-stats\{grid-template-columns:1fr/);
 });
 
+test("chat workspace keeps message scrolling separate from its anchored multiline composer", () => {
+  assert.match(app, /chatMessagesRef = useRef<HTMLDivElement>\(null\)/);
+  assert.match(app, /messagePane\.scrollTop = messagePane\.scrollHeight/);
+  assert.match(app, /ref={chatMessagesRef} className="chat-messages" role="log"/);
+  assert.match(app, /className="modal-backdrop chat-modal-backdrop"/);
+  assert.match(app, /className="chat-input" rows={1}/);
+  assert.match(app, /event\.key === 'Enter' && !event\.shiftKey/);
+  assert.match(app, /event\.currentTarget\.form\?\.requestSubmit\(\)/);
+  assert.match(globalCss, /\.chat-modal\{[^}]*overflow:hidden/);
+  assert.match(globalCss, /\.chat-modal>\.chat-messages\{[^}]*flex:1 1 0/);
+  assert.match(globalCss, /\.chat-compose \.chat-input\{[^}]*max-height:132px/);
+  assert.match(globalCss, /\.chat-modal-backdrop\{[^}]*align-items:end/);
+  assert.match(globalCss, /env\(safe-area-inset-bottom\)/);
+});
+
 test("channel setup opens in an accessible dialog instead of expanding inline", () => {
   const channelPage = app.slice(app.indexOf("if (page === 'channels')"), app.indexOf("if (page === 'inbox')"));
   assert.ok(app.includes("const [channelSetupOpen, setChannelSetupOpen] = useState(false)"));
