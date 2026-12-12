@@ -994,3 +994,61 @@ body{overflow-x:clip}
   }
   .sidebar-bottom{margin-top:10px;flex-shrink:0}
 }
+
+
+/* Responsive page headings and panel actions: prevent title/action collisions on tablets and phones. */
+@media(max-width:800px){
+  .page-heading{
+    align-items:flex-start;
+    flex-direction:column;
+    gap:12px;
+  }
+  .page-heading>*{
+    min-width:0;
+    max-width:100%;
+  }
+  .page-heading>.button,
+  .page-heading>.heading-actions{
+    width:100%;
+  }
+  .heading-actions{
+    justify-content:flex-start;
+    min-width:0;
+    max-width:100%;
+  }
+  .panel-heading{
+    align-items:flex-start;
+    flex-wrap:wrap;
+  }
+  .panel-heading>*{
+    min-width:0;
+    max-width:100%;
+  }
+  .panel-heading>.button,
+  .panel-heading>.heading-actions{
+    flex:0 1 auto;
+  }
+  .panel-heading .button{
+    white-space:normal;
+  }
+}
+@media(max-width:480px){
+  .page-heading h1,
+  .page-heading p{
+    max-width:100%;
+    overflow-wrap:anywhere;
+  }
+  .page-heading .heading-actions{
+    display:flex;
+    flex-wrap:wrap;
+    gap:8px;
+  }
+  .page-heading .heading-actions>.button{
+    flex:1 1 140px;
+    min-width:0;
+  }
+  .panel-heading .heading-actions{
+    width:100%;
+    justify-content:flex-start;
+  }
+}
