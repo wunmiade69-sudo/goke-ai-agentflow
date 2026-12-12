@@ -44,13 +44,13 @@ test("mobile navigation drawer is a focus-managed dialog with an explicit close 
   assert.match(app, /ref={mobileMenuTriggerRef}/);
   assert.match(app, /if \(previouslyFocused\?\.isConnected\) previouslyFocused\.focus\(\)/);
   assert.match(globalCss, /\.mobile-drawer-close\{position:absolute/);
-  assert.match(globalCss, /tabIndex={-1}/);
+  assert.match(app, /tabIndex={-1}/);
 });
 
 test("navigation and main content expose accessible skip and control targets", () => {
   assert.match(app, /className="skip-link" href="#page-content"/);
   assert.match(app, /id="page-content" className="page-content"/);
-  assert.match(app, /id="agentflow-navigation" aria-label="Main navigation"/);
+  assert.match(app, /id="agentflow-navigation"[^>]*aria-label="Main navigation"/);
   assert.match(app, /aria-controls="agentflow-navigation" aria-expanded=\{mobileMenu\}/);
 });
 
