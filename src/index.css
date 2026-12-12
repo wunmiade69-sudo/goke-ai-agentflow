@@ -921,3 +921,22 @@ body{overflow-x:clip}
   .chat-compose .chat-input{min-height:48px;padding:12px;font-size:16px}
   .chat-footnote{font-size:9px}
 }
+
+
+/* Customer creation: focused desktop dialog and mobile bottom sheet. */
+.customer-form-backdrop{display:flex;align-items:center;justify-content:center;padding:20px}
+.customer-form-dialog{width:min(500px,100%);max-height:min(88dvh,760px);overflow-y:auto;overscroll-behavior:contain;padding:22px;scrollbar-width:thin}
+.customer-form-dialog .modal-heading{align-items:flex-start;gap:16px;margin-bottom:18px}
+.customer-form-dialog .modal-heading>div{display:grid;gap:6px;min-width:0}
+.customer-form-dialog .modal-heading h2{margin:0;color:#142744;font-size:21px;letter-spacing:-.035em}
+.customer-form-dialog .modal-heading p{margin:0;color:#72829a;font-size:12px;line-height:1.55}
+.customer-form-dialog .customer-form{grid-template-columns:minmax(0,1fr);gap:14px}
+.customer-form-dialog .customer-form .form-actions{margin-top:4px}
+.customer-form-dialog .icon-button:focus-visible{outline:3px solid #67c4dc;outline-offset:2px}
+@media(max-width:700px){
+  .customer-form-backdrop{align-items:flex-end;padding:0}
+  .customer-form-dialog{width:100%;max-height:92dvh;padding:18px 16px calc(18px + env(safe-area-inset-bottom));border-right:0;border-bottom:0;border-left:0;border-radius:22px 22px 0 0}
+  .customer-form-dialog .modal-heading{margin-bottom:16px}
+  .customer-form-dialog .modal-heading h2{font-size:19px}
+  .customer-form-dialog .customer-form .form-actions{display:grid;grid-template-columns:1fr 1fr}
+}
