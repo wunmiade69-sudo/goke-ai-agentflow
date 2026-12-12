@@ -1,0 +1,44 @@
+import {
+  calculateTrialCreditRemaining,
+  summarizeUsageCosts
+} from "./usage-summary.ts";
+
+function assertEquals(actual: unknown, expected: unknown, message: string): void {
+  if (JSON.stringify(actual) !== JSON.stringify(expected)) {
+    throw new Error(message + ": expected " + JSON.stringify(expected) + ", got " + JSON.stringify(actual));
+  }
+}
+
+Deno.test("includes costs from successful and failed AI provider attempts", () => {
+  const summary = summarizeUsageCosts([
+    { event_type: "agent_message", metadata: { provider: "google", estimated_cost_usd: 0.0003957 } },
+    { event_type: "agent_message_failed", metadata: { provider: "google", estimated_cost_usd: 0.0001 } },
+    { event_type: "agent_message", metadata: { provider: "openai", estimated_cost_usd: 0.00125 } }
+  ]);
+
+  assertEquals(summary.estimatedCostUsd, 0.0017457, "All AI attempt costs");
+  assertEquals(summary.knownCostEvents, 3, "Known-cost event count");
+  assertEquals(summary.byProvider, {
+    google: { estimatedCostUsd: 0.0004957, knownCostEvents: 2 },
+    openai: { estimatedCostUsd: 0.00125, knownCostEvents: 1 }
+  }, "Per-provider costs include failed attempts");
+});
+
+Deno.test("ignores unrelated events and missing, negative or non-numeric cost metadata", () => {
+  const summary = summarizeUsageCosts([
+    { event_type: "agent_message", metadata: { estimated_cost_usd: 0.0002 } },
+    { event_type: "agent_message_failed", metadata: { estimated_cost_usd: -1 } },
+    { event_type: "agent_message", metadata: { estimated_cost_usd: "0.5" } },
+    { event_type: "community_event", metadata: { provider: "google", estimated_cost_usd: 9 } },
+    { event_type: "agent_message_failed", metadata: { provider: "google" } }
+  ]);
+
+  assertEquals(summary.estimatedCostUsd, 0.0002, "Only valid AI cost metadata");
+  assertEquals(summary.knownCostEvents, 1, "Only one known-cost event");
+});
+
+Deno.test("calculates a precise remaining trial balance and clamps it at zero", () => {
+  assertEquals(calculateTrialCreditRemaining(1.5, 0.0187782), 1.4812218, "Remaining trial credit");
+  assertEquals(calculateTrialCreditRemaining(1.5, 1.6), 0, "No negative credit balance");
+  assertEquals(calculateTrialCreditRemaining(null, 0.1), null, "No trial balance for paid subscriptions");
+});

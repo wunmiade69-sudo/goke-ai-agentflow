@@ -48,8 +48,10 @@ jobs:
           deno check --no-lock --node-modules-dir=none supabase/functions/agentflow-channel-gateway/index.ts
           deno check --no-lock --node-modules-dir=none supabase/functions/agentflow-remote-bridge/index.ts
 
-      - name: Test shared AI provider cost safeguards
-        run: deno test --no-lock --node-modules-dir=none supabase/functions/_shared/provider-cost.test.ts
+      - name: Test shared AI usage accounting safeguards
+        run: |
+          deno test --no-lock --node-modules-dir=none supabase/functions/_shared/provider-cost.test.ts
+          deno test --no-lock --node-modules-dir=none supabase/functions/_shared/usage-summary.test.ts
 
       - name: Install frontend dependencies
         run: npm install --no-package-lock --no-audit --no-fund

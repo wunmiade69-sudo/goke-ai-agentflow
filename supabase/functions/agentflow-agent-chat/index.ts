@@ -1,5 +1,6 @@
 import { withSupabase } from 'npm:@supabase/server';
 import { estimateProviderCost } from '../_shared/provider-cost.ts';
+import { calculateTrialCreditRemaining, summarizeUsageCosts } from '../_shared/usage-summary.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -640,13 +641,14 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
     }
 
     const events = usageResult.data ?? [];
+    const usageCostSummary = summarizeUsageCosts(events);
+    const estimatedCostUsd = usageCostSummary.estimatedCostUsd;
+    const knownCostEvents = usageCostSummary.knownCostEvents;
     let requestCount = 0;
     let totalTokens = 0;
     let inputTokens = 0;
     let outputTokens = 0;
     let failedRequests = 0;
-    let estimatedCostUsd = 0;
-    let knownCostEvents = 0;
     let totalProviderCalls = 0;
     let totalContinuationCalls = 0;
     const byProvider: Record<string, { requests: number; failedRequests: number; tokens: number; estimatedCostUsd: number; knownCostEvents: number; providerCalls: number; continuationCalls: number }> = {};
@@ -670,20 +672,11 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
         totalTokens += quantity;
         inputTokens += eventInput;
         outputTokens += eventOutput;
-        const eventCost = typeof metadata.estimated_cost_usd === 'number' ? Math.max(0, metadata.estimated_cost_usd) : null;
-        if (eventCost !== null) {
-          estimatedCostUsd += eventCost;
-          knownCostEvents += 1;
-        }
         if (!byProvider[providerName]) byProvider[providerName] = { requests: 0, failedRequests: 0, tokens: 0, estimatedCostUsd: 0, knownCostEvents: 0, providerCalls: 0, continuationCalls: 0 };
         byProvider[providerName].requests += 1;
         byProvider[providerName].providerCalls += eventProviderCalls;
         byProvider[providerName].continuationCalls += eventContinuationCalls;
         byProvider[providerName].tokens += quantity;
-        if (eventCost !== null) {
-          byProvider[providerName].estimatedCostUsd += eventCost;
-          byProvider[providerName].knownCostEvents += 1;
-        }
       }
     }
 
@@ -733,6 +726,9 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
       planCode: activeSubscription.plan_code,
       subscriptionStatus: activeSubscription.status,
       trialCreditUsd: activeSubscription.status === 'trial' ? Number(activeSubscription.trial_credit_usd ?? 1.5) : null,
+      trialCreditRemainingUsd: activeSubscription.status === 'trial'
+        ? calculateTrialCreditRemaining(Number(activeSubscription.trial_credit_usd ?? 1.5), estimatedCostUsd)
+        : null,
       trialStartedAt: activeSubscription.trial_started_at ?? null,
       trialExpiresAt: activeSubscription.trial_expires_at ?? activeSubscription.current_period_end ?? null,
       requestCount,
@@ -746,7 +742,10 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
       estimatedCostUsd: Number(estimatedCostUsd.toFixed(8)),
       knownCostEvents,
       costDisclaimer: 'Provider cost figures are estimates using published standard paid-tier token rates where a model price is known. Actual charges can differ; free-tier usage may cost less. Unknown model prices are not estimated.',
-      byProvider: Object.fromEntries(Object.entries(byProvider).map(([name, usage]) => [name, { ...usage, estimatedCostUsd: Number(usage.estimatedCostUsd.toFixed(8)) }])),
+      byProvider: Object.fromEntries(Object.entries(byProvider).map(([name, usage]) => {
+        const cost = usageCostSummary.byProvider[name] ?? { estimatedCostUsd: 0, knownCostEvents: 0 };
+        return [name, { ...usage, ...cost }];
+      })),
       truncated: events.length >= 10000,
       planAllowance,
       organizationPolicy: policy,

@@ -43,7 +43,7 @@ type PlatformProfitReport = {
 };
 type UsageSummary = {
   monthStart: string; monthEnd?: string; billingPeriodStart?: string; billingPeriodEnd?: string; planCode?: string;
-  subscriptionStatus?: string; trialCreditUsd?: number | null; trialStartedAt?: string | null; trialExpiresAt?: string | null;
+  subscriptionStatus?: string; trialCreditUsd?: number | null; trialCreditRemainingUsd?: number | null; trialStartedAt?: string | null; trialExpiresAt?: string | null;
   requestCount: number; failedRequests?: number; totalRequests?: number; totalTokens: number; inputTokens: number; outputTokens: number;
   estimatedCostUsd?: number; knownCostEvents?: number; costDisclaimer?: string;
   byProvider: Record<string, { requests: number; failedRequests?: number; tokens: number; estimatedCostUsd?: number; knownCostEvents?: number }>;
@@ -1464,7 +1464,7 @@ export default function App() {
           {monthlyUsageLoading ? <div className="quiet-state">Calculating this billing period’s usage…</div> : monthlyUsage ? <>
             <p className="connection-note">{monthlyUsage.billingPeriodStart ? `Billing period ${dateLabel(monthlyUsage.billingPeriodStart)} – ${dateLabel(monthlyUsage.billingPeriodEnd)}` : 'Current billing period'} · {pretty(monthlyUsage.planCode ?? subscription?.plan_code ?? 'starter')} plan</p>
             {monthlyUsage.subscriptionStatus === 'trial' && <div className="trial-credit-panel">
-              <div className="trial-credit-head"><div><div className="eyebrow">7-DAY FREE TRIAL</div><strong>${Number(monthlyUsage.trialCreditUsd ?? 1.5).toFixed(2)} AI credits included</strong><small>Use AgentFlow during your trial. AI requests stop when the credit limit or trial period ends.</small></div><div className="trial-credit-used"><strong>${Number(monthlyUsage.estimatedCostUsd ?? 0).toFixed(4)}</strong><small>estimated used</small></div></div>
+              <div className="trial-credit-head"><div><div className="eyebrow">7-DAY FREE TRIAL</div><strong>${Number(monthlyUsage.trialCreditRemainingUsd ?? Math.max(0, Number(monthlyUsage.trialCreditUsd ?? 1.5) - Number(monthlyUsage.estimatedCostUsd ?? 0))).toFixed(4)} remaining AI credit</strong><small>From your ${Number(monthlyUsage.trialCreditUsd ?? 1.5).toFixed(2)} trial allowance. AI requests stop when the credit limit or trial period ends.</small></div><div className="trial-credit-used"><strong>${Number(monthlyUsage.estimatedCostUsd ?? 0).toFixed(4)}</strong><small>estimated used</small></div></div>
               <div className="usage-progress"><span style={{ width: `${Math.min(100, Number(monthlyUsage.estimatedCostUsd ?? 0) / Math.max(0.01, Number(monthlyUsage.trialCreditUsd ?? 1.5)) * 100)}%` }} /></div>
               <small className="field-help">{monthlyUsage.trialExpiresAt ? `Trial ends ${dateLabel(monthlyUsage.trialExpiresAt)}.` : 'Your trial is limited to seven days.'} Unused trial credit does not convert to cash.</small>
             </div>}
