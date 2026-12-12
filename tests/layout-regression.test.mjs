@@ -152,27 +152,27 @@ test("workflow scheduling opens in a responsive dialog", () => {
 
 test("mobile drawer scrolls as one surface without a nested navigation scroll trap", () => {
   const drawerFix = globalCss.split("Mobile drawer scroll fix: keep the whole drawer scrollable on short and tall phones.")[1] ?? "";
-  assert.match(drawerFix, /@media\\(max-width:800px\\)/);
-  assert.match(drawerFix, /\\.sidebar\\{[^}]*overflow-y:auto/);
-  assert.match(drawerFix, /\\.sidebar\\{[^}]*height:100dvh/);
-  assert.match(drawerFix, /\\.sidebar\\{[^}]*overscroll-behavior-y:contain/);
-  assert.match(drawerFix, /\\.side-nav\\{[^}]*flex:0 0 auto/);
-  assert.match(drawerFix, /\\.side-nav\\{[^}]*overflow:visible/);
+  assert.match(drawerFix, /@media\(max-width:800px\)/);
+  assert.match(drawerFix, /\.sidebar\{[^}]*overflow-y:auto/);
+  assert.match(drawerFix, /\.sidebar\{[^}]*height:100dvh/);
+  assert.match(drawerFix, /\.sidebar\{[^}]*overscroll-behavior-y:contain/);
+  assert.match(drawerFix, /\.side-nav\{[^}]*flex:0 0 auto/);
+  assert.match(drawerFix, /\.side-nav\{[^}]*overflow:visible/);
   assert.match(drawerFix, /-webkit-overflow-scrolling:touch/);
   assert.match(drawerFix, /scrollbar-gutter:stable/);
-  assert.match(drawerFix, /\\.mobile-drawer-close\\{[^}]*position:sticky/);
+  assert.match(drawerFix, /\.mobile-drawer-close\{[^}]*position:sticky/);
 });
 
 
 test("responsive page headings and panel actions wrap without colliding on mobile", () => {
   const responsiveHeaders = globalCss.split("Responsive page headings and panel actions: prevent title/action collisions on tablets and phones.")[1] ?? "";
-  assert.match(responsiveHeaders, /@media\\(max-width:800px\\)/);
-  assert.match(responsiveHeaders, /\\.page-heading\\{[^}]*flex-direction:column/);
-  assert.match(responsiveHeaders, /\\.page-heading>\\.button,[\\s\\S]*?width:100%/);
-  assert.match(responsiveHeaders, /\\.heading-actions\\{[^}]*flex-wrap:wrap|\\.heading-actions\\{[^}]*justify-content:flex-start/);
-  assert.match(responsiveHeaders, /\\.panel-heading\\{[^}]*flex-wrap:wrap/);
-  assert.match(responsiveHeaders, /\\.panel-heading>\\*\\{[^}]*max-width:100%/);
-  assert.match(responsiveHeaders, /@media\\(max-width:480px\\)/);
+  assert.match(responsiveHeaders, /@media\(max-width:800px\)/);
+  assert.match(responsiveHeaders, /\.page-heading\{[^}]*flex-direction:column/);
+  assert.match(responsiveHeaders, /\.page-heading>\.button,[\s\S]*?width:100%/);
+  assert.match(responsiveHeaders, /\.heading-actions\{[^}]*flex-wrap:wrap|\.heading-actions\{[^}]*justify-content:flex-start/);
+  assert.match(responsiveHeaders, /\.panel-heading\{[^}]*flex-wrap:wrap/);
+  assert.match(responsiveHeaders, /\.panel-heading>\*\{[^}]*max-width:100%/);
+  assert.match(responsiveHeaders, /@media\(max-width:480px\)/);
   assert.match(responsiveHeaders, /overflow-wrap:anywhere/);
 });
 
