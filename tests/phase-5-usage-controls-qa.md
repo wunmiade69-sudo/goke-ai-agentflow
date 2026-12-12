@@ -45,3 +45,12 @@
 - [ ] Confirm approvals remain reviewable after usage limits are reached.
 - [ ] Confirm plan changes and Flutterwave billing prices are unchanged.
 - [ ] Test 360px, 390px, 412px and desktop Plan & billing layouts.
+
+
+## Trial credit balance accuracy
+
+- [ ] For a trial account, confirm the usage card shows the remaining AI credit separately from the original trial allowance and estimated amount used.
+- [ ] Generate a successful AI response and refresh Plan & billing; confirm remaining credit decreases by the recorded provider cost without rounding sub-cent usage to zero.
+- [ ] Simulate a provider failure after partial token usage in a non-production test account; confirm its recorded partial cost is included in the displayed estimate and remaining trial credit.
+- [ ] Confirm the displayed remaining balance never becomes negative and reaches $0.0000 when the allowance is exhausted.
+- [ ] Confirm paid subscriptions do not display a trial remaining-credit balance.
