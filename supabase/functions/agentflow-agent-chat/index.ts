@@ -1335,7 +1335,7 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
         })) {
           try {
             const fallbackSystem = systemPrompt + '\\n\\nTEMPORARY TEXT-ONLY FALLBACK: Answer general informational and conversational questions normally. Business record lookup, customer changes, follow-up creation, messaging, bookings and other external actions are unavailable in this fallback. Never claim to have performed them; explain that the primary agent service is temporarily recovering and invite the user to retry those actions.';
-            callResult = await callOpenRouterFree(fallbackKey, fallbackSystem, continuationMessage, continuationHistory, callOutputLimit);
+            callResult = await callOpenRouterFree(fallbackKey!, fallbackSystem, continuationMessage, continuationHistory, callOutputLimit);
             activeProvider = 'openrouter';
             activeModel = callResult.model ?? 'openrouter/free';
             activeProviderKey = fallbackKey;
