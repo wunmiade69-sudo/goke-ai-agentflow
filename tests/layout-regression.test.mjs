@@ -72,3 +72,15 @@ test("platform finance summary labels contribution as non-net-profit and keeps w
   assert.match(globalCss, /\.platform-finance-table-wrap\{[^}]*overflow-x:auto/);
   assert.match(globalCss, /@media\(max-width:520px\)\{\.platform-finance-stats\{grid-template-columns:1fr/);
 });
+
+test("channel setup opens in an accessible dialog instead of expanding inline", () => {
+  const channelPage = app.slice(app.indexOf("if (page === 'channels')"), app.indexOf("if (page === 'inbox')"));
+  assert.ok(app.includes("const [channelSetupOpen, setChannelSetupOpen] = useState(false)"));
+  assert.ok(channelPage.includes("channel-setup-backdrop"));
+  assert.ok(channelPage.includes('role="dialog" aria-modal="true"'));
+  assert.ok(channelPage.includes('aria-labelledby="channel-setup-title"'));
+  assert.ok(!channelPage.includes('channelDraft.displayName && <section className="panel">'));
+  assert.ok(app.includes("if (event.key === 'Escape') setChannelSetupOpen(false)"));
+  assert.ok(globalCss.includes(".channel-setup-backdrop{position:fixed"));
+  assert.ok(globalCss.includes(".channel-setup-backdrop{align-items:flex-end"));
+});
