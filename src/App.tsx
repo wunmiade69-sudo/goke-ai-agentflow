@@ -286,6 +286,10 @@ export default function App() {
   const [customerFormOpen, setCustomerFormOpen] = useState(false);
   const [customerDraft, setCustomerDraft] = useState({ full_name: '', email: '', phone: '' });
   const [customerSaving, setCustomerSaving] = useState(false);
+  const [customerFormError, setCustomerFormError] = useState('');
+  const customerFormDialogRef = useRef<HTMLDivElement>(null);
+  const customerFormTriggerRef = useRef<HTMLButtonElement>(null);
+  const customerNameInputRef = useRef<HTMLInputElement>(null);
   const [taskFilter, setTaskFilter] = useState('all');
   const [usage, setUsage] = useState<Usage[]>([]);
   const [monthlyUsage, setMonthlyUsage] = useState<UsageSummary | null>(null);
@@ -441,6 +445,44 @@ export default function App() {
       window.removeEventListener('keydown', closeOnEscape);
     };
   }, [channelSetupOpen]);
+
+  useEffect(() => {
+    if (!customerFormOpen || (role !== 'owner' && role !== 'admin')) return;
+    const previousBodyOverflow = document.body.style.overflow;
+    const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    document.body.style.overflow = 'hidden';
+    customerNameInputRef.current?.focus();
+    const focusableSelector = 'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+    const keepFocusInDialog = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setCustomerFormOpen(false);
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const dialog = customerFormDialogRef.current;
+      if (!dialog) return;
+      const focusable = Array.from(dialog.querySelectorAll<HTMLElement>(focusableSelector));
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (!first || !last) {
+        event.preventDefault();
+        dialog.focus();
+      } else if (event.shiftKey && (document.activeElement === first || !dialog.contains(document.activeElement))) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (document.activeElement === last || !dialog.contains(document.activeElement))) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    window.addEventListener('keydown', keepFocusInDialog);
+    return () => {
+      document.body.style.overflow = previousBodyOverflow;
+      window.removeEventListener('keydown', keepFocusInDialog);
+      if (previouslyFocused?.isConnected) previouslyFocused.focus();
+    };
+  }, [customerFormOpen, role]);
 
   useEffect(() => {
     let alive = true;
@@ -1187,9 +1229,9 @@ export default function App() {
     const name = customerDraft.full_name.trim();
     const customerEmail = customerDraft.email.trim().toLowerCase();
     const phone = customerDraft.phone.trim();
-    if (name.length < 2) { setError('Enter the customer’s name.'); return; }
-    if (!customerEmail && !phone) { setError('Add an email address or phone number so you can contact this customer.'); return; }
-    setCustomerSaving(true); setError('');
+    if (name.length < 2) { setCustomerFormError('Enter the customer’s name.'); return; }
+    if (!customerEmail && !phone) { setCustomerFormError('Add an email address or phone number so you can contact this customer.'); return; }
+    setCustomerSaving(true); setCustomerFormError('');
     const { error: insertError } = await supabase.from('customers').insert({
       organization_id: org.id,
       full_name: name,
@@ -1198,7 +1240,7 @@ export default function App() {
       metadata: {}
     });
     if (insertError) {
-      setError(friendlyError(insertError, 'We could not add this customer. Please try again.'));
+      setCustomerFormError(friendlyError(insertError, 'We could not add this customer. Please try again.'));
     } else {
       setCustomerDraft({ full_name: '', email: '', phone: '' });
       setCustomerFormOpen(false);
@@ -1467,8 +1509,30 @@ export default function App() {
     if (page === 'customers') {
       const term = customerSearch.trim().toLowerCase();
       const filtered = customers.filter((item) => [item.full_name, item.email, item.phone].some((value) => String(value ?? '').toLowerCase().includes(term)));
-      return <><PageHeading eyebrow="CUSTOMER RECORDS" title="Know the people you serve." text="Keep customer contact details together for your team and agents." action={<div className="heading-actions">{(role === 'owner' || role === 'admin') && <button className="button primary" onClick={() => setCustomerFormOpen((open) => !open)}><Plus size={15} /> Add customer</button>}<span className="count-pill">{customers.length} customers</span></div>} />
-        {customerFormOpen && (role === 'owner' || role === 'admin') && <section className="panel customer-form-panel"><PanelTitle eyebrow="NEW CUSTOMER" title="Add customer details" /><form className="customer-form" onSubmit={saveCustomer}><label>Customer name<input value={customerDraft.full_name} onChange={(event) => setCustomerDraft({ ...customerDraft, full_name: event.target.value })} placeholder="Full name" minLength={2} required /></label><label>Email address <span className="optional-label">Optional</span><input type="email" value={customerDraft.email} onChange={(event) => setCustomerDraft({ ...customerDraft, email: event.target.value })} placeholder="name@example.com" /></label><label>Phone number <span className="optional-label">Optional</span><input type="tel" value={customerDraft.phone} onChange={(event) => setCustomerDraft({ ...customerDraft, phone: event.target.value })} placeholder="Phone number" /></label><div className="form-actions"><button type="button" className="button ghost" onClick={() => setCustomerFormOpen(false)}>Cancel</button><button className="button primary" disabled={customerSaving}>{customerSaving ? 'Saving…' : 'Save customer'}</button></div><small className="field-help">Add at least an email address or phone number.</small></form></section>}
+      return <><PageHeading eyebrow="CUSTOMER RECORDS" title="Know the people you serve." text="Keep customer contact details together for your team and agents." action={<div className="heading-actions">{(role === 'owner' || role === 'admin') && <button ref={customerFormTriggerRef} className="button primary" onClick={() => { setCustomerFormError(''); setCustomerFormOpen(true); }} aria-haspopup="dialog" aria-expanded={customerFormOpen}><Plus size={15} /> Add customer</button>}<span className="count-pill">{customers.length} customers</span></div>} />
+        {customerFormOpen && (role === 'owner' || role === 'admin') && <div className="modal-backdrop customer-form-backdrop" onClick={(event) => { if (event.target === event.currentTarget && !customerSaving) setCustomerFormOpen(false); }}>
+          <section ref={customerFormDialogRef} className="modal-card customer-form-dialog" role="dialog" aria-modal="true" aria-labelledby="customer-form-title" aria-describedby="customer-form-description" tabIndex={-1}>
+            <div className="modal-heading">
+              <div>
+                <div className="eyebrow">NEW CUSTOMER</div>
+                <h2 id="customer-form-title">Add customer details</h2>
+                <p id="customer-form-description" className="muted">Create a customer profile for your business. Add at least one way to contact them.</p>
+              </div>
+              <button type="button" className="icon-button" aria-label="Close add customer dialog" disabled={customerSaving} onClick={() => setCustomerFormOpen(false)}><X size={17} /></button>
+            </div>
+            {customerFormError && <Notice kind="error">{customerFormError}</Notice>}
+            <form className="customer-form" onSubmit={saveCustomer}>
+              <label>Customer name<input ref={customerNameInputRef} value={customerDraft.full_name} onChange={(event) => setCustomerDraft({ ...customerDraft, full_name: event.target.value })} placeholder="Full name" minLength={2} required /></label>
+              <label>Email address <span className="optional-label">Optional</span><input type="email" value={customerDraft.email} onChange={(event) => setCustomerDraft({ ...customerDraft, email: event.target.value })} placeholder="name@example.com" /></label>
+              <label>Phone number <span className="optional-label">Optional</span><input type="tel" value={customerDraft.phone} onChange={(event) => setCustomerDraft({ ...customerDraft, phone: event.target.value })} placeholder="Phone number" /></label>
+              <div className="form-actions">
+                <button type="button" className="button ghost" disabled={customerSaving} onClick={() => setCustomerFormOpen(false)}>Cancel</button>
+                <button className="button primary" disabled={customerSaving}>{customerSaving ? 'Saving…' : 'Save customer'}</button>
+              </div>
+              <small className="field-help">At least an email address or phone number is required.</small>
+            </form>
+          </section>
+        </div>}
         <section className="panel"><div className="directory-toolbar"><div className="search-field"><Search size={16} /><input value={customerSearch} onChange={(event) => setCustomerSearch(event.target.value)} placeholder="Search customers by name, email or phone" /></div></div>
           {filtered.length ? filtered.map((item) => <div className="directory-row" key={item.id}><div className="directory-avatar">{initials(item.full_name || item.email || 'Customer')}</div><div className="grow"><strong>{item.full_name || 'Unnamed customer'}</strong><small>{item.email || 'No email added'}{item.phone ? ' · ' + item.phone : ''}</small></div><small className="muted">Added {dateLabel(item.created_at)}</small></div>) : <Empty icon={Users} title={term ? 'No matching customers' : 'No customers yet'} text={term ? 'Try another name, email address or phone number.' : 'Add a customer here, or approve a customer record suggested by an agent.'} />}
         </section></>;
