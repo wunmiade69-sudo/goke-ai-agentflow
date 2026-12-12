@@ -148,3 +148,15 @@ test("workflow scheduling opens in a responsive dialog", () => {
   assert.match(automationPage, /Save workflow/);
   assert.match(automationPage, /approval request/);
 });
+
+
+test("mobile drawer scrolls as one surface without a nested navigation scroll trap", () => {
+  const drawerFix = globalCss.split("Mobile drawer scroll fix: make the entire drawer one reliable scroll surface.")[1] ?? "";
+  assert.match(drawerFix, /\.sidebar\{[^}]*overflow-y:auto/);
+  assert.match(drawerFix, /\.sidebar\{[^}]*height:100dvh/);
+  assert.match(drawerFix, /\.sidebar\{[^}]*overscroll-behavior-y:contain/);
+  assert.match(drawerFix, /\.side-nav\{[^}]*flex:0 0 auto/);
+  assert.match(drawerFix, /\.side-nav\{[^}]*overflow:visible/);
+  assert.match(drawerFix, /-webkit-overflow-scrolling:touch/);
+  assert.match(drawerFix, /scrollbar-gutter:stable/);
+});
