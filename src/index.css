@@ -940,3 +940,19 @@ body{overflow-x:clip}
   .customer-form-dialog .modal-heading h2{font-size:19px}
   .customer-form-dialog .customer-form .form-actions{display:grid;grid-template-columns:1fr 1fr}
 }
+
+
+/* Workflow scheduling uses a focused dialog on desktop and a sheet on phones. */
+.automation-form-backdrop{display:flex;align-items:center;justify-content:center;padding:20px}
+.automation-form-dialog{width:min(620px,100%);max-height:min(90dvh,820px);overflow-y:auto;overscroll-behavior:contain;padding:22px;scrollbar-width:thin}
+.automation-form-dialog .modal-heading{align-items:flex-start;gap:14px;margin-bottom:18px}
+.automation-form-dialog .modal-heading>div{display:grid;gap:6px;min-width:0}
+.automation-form-dialog .modal-heading h2{margin:0;color:#142744;font-size:21px;letter-spacing:-.035em}
+.automation-form-dialog .modal-heading p{margin:0;font-size:12px;line-height:1.55}
+.automation-form-dialog .form-actions{margin-top:4px}
+@media(max-width:700px){
+ .automation-form-backdrop{align-items:flex-end;padding:0}
+ .automation-form-dialog{width:100%;max-height:94dvh;padding:18px 16px calc(18px + env(safe-area-inset-bottom));border-right:0;border-bottom:0;border-left:0;border-radius:22px 22px 0 0}
+ .automation-form-dialog .modal-heading h2{font-size:19px}
+ .automation-form-dialog .form-actions .button{width:100%}
+}
