@@ -52,6 +52,7 @@ jobs:
         run: |
           deno test --no-lock --node-modules-dir=none supabase/functions/_shared/provider-cost.test.ts
           deno test --no-lock --node-modules-dir=none supabase/functions/_shared/usage-summary.test.ts
+          deno test --no-lock --node-modules-dir=none supabase/functions/_shared/provider-fallback.test.ts
 
       - name: Install frontend dependencies
         run: npm install --no-package-lock --no-audit --no-fund
