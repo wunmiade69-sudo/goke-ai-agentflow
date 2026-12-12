@@ -129,7 +129,7 @@ test("Add customer opens in an accessible dialog instead of expanding inline", (
   assert.match(app, /const keepFocusInDialog = \(event: KeyboardEvent\)/);
   assert.match(app, /querySelectorAll<HTMLElement>\(focusableSelector\)/);
   assert.match(app, /event.key === 'Escape'[\s\S]*?setCustomerFormOpen\(false\)/);
-  assert.match(app, /previouslyFocused\?\.focus\(\)/);
+  assert.match(app, /if \(previouslyFocused\?\.isConnected\) previouslyFocused\.focus\(\)/);
   assert.match(globalCss, /\.customer-form-backdrop\{display:flex/);
   assert.match(globalCss, /\.customer-form-dialog \.customer-form\{grid-template-columns:minmax\(0,1fr\)/);
   assert.match(globalCss, /@media\(max-width:700px\)[\s\S]*?\.customer-form-backdrop\{align-items:flex-end/);
