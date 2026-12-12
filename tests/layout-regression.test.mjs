@@ -42,7 +42,7 @@ test("mobile navigation drawer is a focus-managed dialog with an explicit close 
   assert.match(app, /!event\.shiftKey && document\.activeElement === last/);
   assert.match(app, /mobileMenuTriggerRef = useRef<HTMLButtonElement>\(null\)/);
   assert.match(app, /ref={mobileMenuTriggerRef}/);
-  assert.match(app, /previouslyFocused\?\.focus\(\)/);
+  assert.match(app, /if \(previouslyFocused\?\.isConnected\) previouslyFocused\.focus\(\)/);
   assert.match(globalCss, /\.mobile-drawer-close\{position:absolute/);
   assert.match(globalCss, /tabIndex={-1}/);
 });
