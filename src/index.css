@@ -844,3 +844,80 @@ body{overflow-x:clip}
 }
 @media(prefers-reduced-motion:no-preference){.channel-setup-dialog{animation:channel-sheet-in .18s ease-out}@keyframes channel-sheet-in{from{opacity:.75;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}}
 @media(prefers-reduced-motion:reduce){.channel-setup-dialog{animation:none}}
+
+
+/* Chat workspace: keep the message stream scrollable and composer anchored. */
+.chat-modal{
+  height:min(84vh,760px);
+  min-height:0;
+  overflow:hidden;
+}
+.chat-modal>.modal-heading,
+.chat-modal>.chat-history-bar,
+.chat-modal>.chat-channel-select,
+.chat-modal>.chat-fallback-note,
+.chat-modal>.chat-search-hint,
+.chat-modal>.chat-compose,
+.chat-modal>.chat-footnote{
+  flex:0 0 auto;
+}
+.chat-modal>.chat-messages{
+  flex:1 1 0;
+  min-height:0;
+  overflow-x:hidden;
+  overflow-y:auto;
+  overscroll-behavior:contain;
+  scrollbar-gutter:stable;
+  -webkit-overflow-scrolling:touch;
+}
+.chat-messages>.chat-line{flex:0 0 auto}
+.chat-messages>.chat-line p{overflow-wrap:anywhere;word-break:normal}
+.chat-compose{
+  align-items:flex-end;
+  min-width:0;
+}
+.chat-compose .chat-input{
+  flex:1 1 auto;
+  width:auto;
+  min-width:0;
+  min-height:48px;
+  max-height:132px;
+  height:auto;
+  padding:12px;
+  resize:none;
+  overflow-y:hidden;
+  line-height:1.5;
+  font-size:16px;
+  overscroll-behavior:contain;
+}
+.chat-compose .button{
+  flex:0 0 47px;
+  min-width:47px;
+  min-height:48px;
+}
+.chat-footnote{
+  flex:0 0 auto;
+  line-height:1.45;
+  overflow-wrap:anywhere;
+}
+@media(max-width:600px){
+  .chat-modal-backdrop{
+    align-items:end;
+    padding:max(8px,env(safe-area-inset-top)) 8px max(8px,env(safe-area-inset-bottom));
+  }
+  .chat-modal{
+    width:100%;
+    height:min(92dvh,820px);
+    max-height:calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 16px);
+    min-height:0;
+    padding:14px 13px calc(12px + env(safe-area-inset-bottom));
+    overflow:hidden;
+    border-radius:17px 17px 14px 14px;
+  }
+  .chat-modal>.chat-messages{min-height:0}
+  .chat-history-bar{min-width:0}
+  .chat-history-list{max-width:100%;overscroll-behavior-x:contain}
+  .chat-compose{gap:8px}
+  .chat-compose .chat-input{min-height:48px;padding:12px;font-size:16px}
+  .chat-footnote{font-size:9px}
+}
