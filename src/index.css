@@ -1159,3 +1159,122 @@ body{overflow-x:clip}
   .sidebar{padding-right:14px;padding-left:14px}
   .nav-item{min-height:45px}
 }
+
+
+/* Business knowledge creation: focused dialog on desktop and bottom sheet on phones. */
+.knowledge-list-panel{min-width:0}
+.knowledge-form-backdrop{
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  padding:20px;
+}
+.knowledge-form-dialog{
+  display:flex;
+  width:min(640px,100%);
+  max-height:min(90dvh,860px);
+  flex-direction:column;
+  gap:16px;
+  overflow-y:auto;
+  overscroll-behavior:contain;
+  padding:24px;
+  scrollbar-width:thin;
+}
+.knowledge-form-dialog .modal-heading{
+  align-items:flex-start;
+  gap:16px;
+  margin-bottom:0;
+}
+.knowledge-form-dialog .modal-heading>div{
+  display:grid;
+  min-width:0;
+  gap:6px;
+}
+.knowledge-form-dialog .modal-heading h2{
+  margin:0;
+  color:#142744;
+  font-size:21px;
+  letter-spacing:-.035em;
+}
+.knowledge-form-dialog .modal-heading p{
+  margin:0;
+  color:#72829a;
+  font-size:12px;
+  line-height:1.6;
+}
+.knowledge-form{
+  min-width:0;
+  gap:14px;
+}
+.knowledge-form input[type="file"]{
+  min-width:0;
+  padding:10px;
+  color:#53647e;
+  background:#f8fafc;
+  font-size:11px;
+}
+.knowledge-form textarea{
+  min-height:124px;
+  line-height:1.6;
+}
+.knowledge-form .file-selection{
+  display:flex;
+  min-width:0;
+  align-items:center;
+  gap:9px;
+  padding:10px 12px;
+  border:1px solid #dfe8ef;
+  border-radius:11px;
+  color:#53647e;
+  background:#f7fafc;
+}
+.knowledge-form .file-selection span{
+  min-width:0;
+  flex:1;
+  overflow-wrap:anywhere;
+  font-size:11px;
+}
+.knowledge-form .file-selection small{
+  flex:0 0 auto;
+  color:#8493a5;
+  font-size:10px;
+}
+.knowledge-form-actions{
+  display:flex;
+  justify-content:flex-end;
+  gap:9px;
+  margin-top:3px;
+  padding-top:13px;
+  border-top:1px solid #edf1f5;
+}
+.knowledge-form-dialog .field-help{
+  line-height:1.6;
+}
+@media(max-width:700px){
+  .knowledge-form-backdrop{
+    align-items:flex-end;
+    padding:0;
+  }
+  .knowledge-form-dialog{
+    width:100%;
+    max-height:94dvh;
+    gap:14px;
+    padding:18px 16px calc(18px + env(safe-area-inset-bottom));
+    border-right:0;
+    border-bottom:0;
+    border-left:0;
+    border-radius:22px 22px 0 0;
+  }
+  .knowledge-form-dialog .modal-heading h2{font-size:19px}
+  .knowledge-form-dialog .modal-heading p{font-size:11px}
+  .knowledge-form textarea{min-height:112px}
+  .knowledge-form-actions{
+    display:grid;
+    grid-template-columns:1fr 1.25fr;
+  }
+  .knowledge-form-actions .button{width:100%;min-width:0}
+}
+@media(max-width:380px){
+  .knowledge-form-dialog{padding-right:13px;padding-left:13px}
+  .knowledge-form-actions{grid-template-columns:1fr}
+}
