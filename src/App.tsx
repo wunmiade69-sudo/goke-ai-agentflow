@@ -540,7 +540,7 @@ export default function App() {
     const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     document.body.style.overflow = 'hidden';
     const dialog = usagePolicyDialogRef.current;
-    const firstFocusable = dialog?.querySelector<HTMLElement>('.usage-policy-form input, .usage-policy-form select, button:not([disabled])');
+    const firstFocusable = dialog?.querySelector<HTMLElement>('.usage-policy-form input, .usage-policy-form select');
     firstFocusable?.focus();
     const focusableSelector = 'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
     const keepFocusInDialog = (event: KeyboardEvent) => {
