@@ -6,6 +6,8 @@ export type ProviderCostEstimate = {
 type ModelRate = {
   inputUsdPerMillion: number;
   outputUsdPerMillion: number;
+  cachedInputUsdPerMillion?: number;
+  cacheWriteInputUsdPerMillion?: number;
   source: string;
 };
 
@@ -16,6 +18,7 @@ const MODEL_RATES: Record<string, Record<string, ModelRate>> = {
     "gemini-3.5-flash-lite": {
       inputUsdPerMillion: 0.30,
       outputUsdPerMillion: 2.50,
+      cachedInputUsdPerMillion: 0.03,
       source: "https://ai.google.dev/gemini-api/docs/pricing"
     },
     "gemini-3.5-flash": {
@@ -28,6 +31,7 @@ const MODEL_RATES: Record<string, Record<string, ModelRate>> = {
     "gpt-5.4-mini": {
       inputUsdPerMillion: 0.75,
       outputUsdPerMillion: 4.50,
+      cachedInputUsdPerMillion: 0.075,
       source: "https://developers.openai.com/api/docs/models/gpt-5.4-mini"
     }
   },
@@ -35,6 +39,8 @@ const MODEL_RATES: Record<string, Record<string, ModelRate>> = {
     "claude-haiku-4-5": {
       inputUsdPerMillion: 1.00,
       outputUsdPerMillion: 5.00,
+      cachedInputUsdPerMillion: 0.10,
+      cacheWriteInputUsdPerMillion: 1.25,
       source: "https://platform.claude.com/docs/en/models/haiku-4-5/overview"
     },
     "claude-haiku-4-5-20251001": {
@@ -54,7 +60,9 @@ export function estimateProviderCost(
   provider: string,
   model: string,
   inputTokens: number,
-  outputTokens: number
+  outputTokens: number,
+  cachedInputTokens = 0,
+  cacheWriteInputTokens = 0
 ): ProviderCostEstimate {
   const normalizedProvider = provider.trim().toLowerCase();
   const normalizedModel = model.trim().toLowerCase();
@@ -75,8 +83,20 @@ export function estimateProviderCost(
 
   const safeInput = Number.isFinite(inputTokens) ? Math.max(0, inputTokens) : 0;
   const safeOutput = Number.isFinite(outputTokens) ? Math.max(0, outputTokens) : 0;
+  const safeCacheWrite = Math.min(safeInput, Number.isFinite(cacheWriteInputTokens) ? Math.max(0, cacheWriteInputTokens) : 0);
+  const safeCacheRead = Math.min(
+    safeInput - safeCacheWrite,
+    Number.isFinite(cachedInputTokens) ? Math.max(0, cachedInputTokens) : 0
+  );
+  if ((safeCacheRead > 0 && rate.cachedInputUsdPerMillion == null)
+      || (safeCacheWrite > 0 && rate.cacheWriteInputUsdPerMillion == null)) {
+    return { usd: null, source: null };
+  }
+  const normalInput = safeInput - safeCacheRead - safeCacheWrite;
   const usd = (
-    safeInput * rate.inputUsdPerMillion +
+    normalInput * rate.inputUsdPerMillion +
+    safeCacheRead * (rate.cachedInputUsdPerMillion ?? rate.inputUsdPerMillion) +
+    safeCacheWrite * (rate.cacheWriteInputUsdPerMillion ?? rate.inputUsdPerMillion) +
     safeOutput * rate.outputUsdPerMillion
   ) / 1_000_000;
 
