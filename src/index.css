@@ -1442,3 +1442,22 @@ body{overflow-x:clip}
 @media(max-height:620px) and (max-width:700px){
  .agent-form-dialog{max-height:98dvh;border-radius:16px 16px 0 0}
 }
+
+
+/* Capability catalogue discovery controls */
+.capability-browser{display:grid;gap:10px;padding:15px;border:1px solid var(--line);border-radius:13px;background:#fff}
+.capability-browser-top{display:flex;align-items:center;gap:12px;justify-content:space-between;min-width:0}
+.capability-search{display:flex;align-items:center;gap:9px;min-width:0;max-width:520px;flex:1;padding:0 12px;border:1px solid var(--line);border-radius:10px;color:#84919f;background:#fbfcfd}
+.capability-search:focus-within{border-color:#68c8d9;box-shadow:0 0 0 3px rgba(40,198,232,.12)}
+.capability-search input{width:100%;min-width:0;min-height:42px;border:0;outline:0;color:var(--ink);background:transparent;font:inherit;font-size:12px}
+.capability-search input::placeholder{color:#929eaa}
+.capability-result-count{flex:0 0 auto;color:var(--muted);font-size:10px;font-weight:650}
+.capability-filters{display:flex;gap:7px;overflow-x:auto;padding:1px 0 3px;scrollbar-width:thin;-webkit-overflow-scrolling:touch}
+.capability-filters button{min-height:36px;flex:0 0 auto;padding:0 12px;border:1px solid var(--line);border-radius:9px;color:#66748a;background:#fff;font-size:10px;font-weight:700}
+.capability-filters button:hover{border-color:#b8dfe7;color:#286b7e;background:#f7fcfd}
+.capability-filters button.active{border-color:#b6e6ed;color:#145d70;background:#eaf8fb;box-shadow:inset 0 0 0 1px rgba(40,198,232,.12)}
+.capability-filters button:focus-visible,.capability-empty button:focus-visible{outline:3px solid rgba(40,198,232,.45);outline-offset:2px}
+.capability-empty{display:grid;justify-items:center;gap:9px;padding:34px 18px;color:#81909d;text-align:center}
+.capability-empty>strong{color:var(--ink);font-size:13px}
+.capability-empty p{margin:0 0 5px;color:var(--muted);font-size:11px}
+@media(max-width:560px){.capability-browser{padding:12px}.capability-browser-top{align-items:stretch;flex-direction:column}.capability-search{max-width:none}.capability-result-count{align-self:flex-start}.capability-filters{margin-right:-2px;padding-bottom:5px}}
