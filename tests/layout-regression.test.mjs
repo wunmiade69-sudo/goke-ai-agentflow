@@ -548,7 +548,7 @@ test("sign-in and signup use a scalable vector brand mark on desktop and mobile"
   const brandComponent = app.slice(app.lastIndexOf("function Brand()"));
   const authView = app.slice(app.indexOf("if (!session) return"), app.indexOf("if (busy && !org)"));
   assert.match(brandComponent, /<svg className="brand-symbol" viewBox="0 0 96 96"/);
-  assert.doesNotMatch(brandComponent, /goke-ai-agentflow-mark\\.webp/);
+  assert.doesNotMatch(brandComponent, /goke-ai-agentflow-mark\.webp/);
   assert.match(authView, /<aside className="auth-aside"><Brand \/>/);
   assert.match(authView, /<div className="mobile-brand"><Brand \/><\/div>/);
   assert.match(globalCss, /\.brand-mark \.brand-symbol\{display:block/);
