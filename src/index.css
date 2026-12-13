@@ -1659,3 +1659,10 @@ body{overflow-x:clip}
 .channel-coming-soon-list>span{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;padding:9px 10px;border:1px solid var(--line,#d9dee8);border-radius:10px;background:var(--surface,#fff);font-size:11px;font-weight:600}
 .channel-coming-soon-list small{color:var(--muted,#667085);font-size:10px;font-weight:500}
 @media(max-width:640px){.channel-coming-soon{grid-template-columns:1fr;padding:14px}.channel-coming-soon-list{grid-template-columns:1fr}}
+
+
+/* Inbox thread states: distinguish loading and recoverable errors from genuinely empty histories. */
+.inbox-message-state{display:grid;align-content:center;justify-items:center;gap:10px;min-height:190px;padding:24px;text-align:center}
+.inbox-message-state>strong{color:var(--ink);font-size:13px}
+.inbox-message-state>span{max-width:420px;color:var(--muted);font-size:11px;line-height:1.55;overflow-wrap:anywhere}
+.inbox-message-state>.button{margin-top:3px;min-height:40px}

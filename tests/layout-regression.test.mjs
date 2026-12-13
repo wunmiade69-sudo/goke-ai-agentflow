@@ -351,6 +351,25 @@ test("mobile inbox thread has a scrollable message pane and a visible return-to-
   assert.match(mobileInbox, /\.inbox-back-button span\{display:inline/);
 });
 
+test("inbox conversation history distinguishes loading and retryable failures from an empty thread", () => {
+  const inboxStart = app.indexOf("if (page === 'inbox')");
+  const inboxEnd = app.indexOf("if (page === 'approvals')", inboxStart);
+  const inboxPage = app.slice(inboxStart, inboxEnd);
+  assert.match(app, /const \[conversationLoading, setConversationLoading\] = useState\(false\)/);
+  assert.match(app, /const \[conversationLoadError, setConversationLoadError\] = useState\(''\)/);
+  assert.match(app, /const conversationLoadSequenceRef = useRef\(0\)/);
+  assert.match(app, /const requestId = \+\+conversationLoadSequenceRef\.current/);
+  assert.match(app, /if \(requestId !== conversationLoadSequenceRef\.current\) return/);
+  assert.match(inboxPage, /conversationLoading \?/);
+  assert.match(inboxPage, /conversationLoadError \?/);
+  assert.match(inboxPage, /role="status"/);
+  assert.match(inboxPage, /role="alert"/);
+  assert.match(inboxPage, /onClick=\{\(\) => void openConversation\(conversation\)\}>Try again/);
+  assert.match(inboxPage, /conversationLoadSequenceRef\.current \+= 1/);
+  assert.match(globalCss, /\.inbox-message-state\{display:grid/);
+});
+
+
 
 test("channel provider choices open in a focused picker dialog instead of staying inline", () => {
   const channelPageStart = app.indexOf("if (page === 'channels')");
