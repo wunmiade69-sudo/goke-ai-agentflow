@@ -1591,3 +1591,28 @@ body{overflow-x:clip}
 @media(prefers-reduced-motion:reduce){
  .agent-filter-chip{transition:none}
 }
+
+
+/* Customer directory contact filters: compact, scroll-safe and readable on narrow screens. */
+.customer-directory-tools{display:grid;gap:12px;margin-bottom:8px;min-width:0}
+.customer-directory-tools .customer-directory-toolbar{margin:0}
+.customer-contact-filters{display:flex;min-width:0;gap:7px;overflow-x:auto;padding:2px 1px 7px;scrollbar-width:thin;overscroll-behavior-x:contain}
+.customer-contact-filter{display:inline-flex;min-height:36px;flex:0 0 auto;align-items:center;gap:8px;padding:6px 10px;border:1px solid #e5eaf0;border-radius:10px;background:#fff;color:#61748a;font:inherit;font-size:10px;font-weight:700;white-space:nowrap;cursor:pointer;transition:background .15s ease,border-color .15s ease,color .15s ease}
+.customer-contact-filter span{display:grid;min-width:20px;height:20px;place-items:center;padding:0 5px;border-radius:99px;background:#f1f4f7;color:#65788d;font-size:9px;font-variant-numeric:tabular-nums}
+.customer-contact-filter:hover{border-color:#cbd7e3;background:#f8fafc}
+.customer-contact-filter.active{border-color:#d6e6c3;background:#f3f8ed;color:#4b662e}
+.customer-contact-filter.active span{background:#e4efd7;color:#4b662e}
+.customer-contact-filter:focus-visible,.customer-filter-footer button:focus-visible{outline:3px solid rgba(110,145,67,.35);outline-offset:2px}
+.customer-filter-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;min-width:0;padding-bottom:5px}
+.customer-filter-footer .muted{font-size:10px}
+.customer-directory-row{gap:12px}
+.customer-added-date{flex:0 0 auto;white-space:nowrap}
+@media(max-width:620px){
+ .customer-directory-tools{gap:9px}
+ .customer-contact-filters{margin:0 -2px;padding-right:2px;padding-left:2px}
+ .customer-contact-filter{min-height:39px}
+ .customer-directory-row{align-items:flex-start;flex-wrap:wrap}
+ .customer-directory-row .grow{min-width:calc(100% - 52px)}
+ .customer-added-date{margin-left:52px}
+}
+@media(prefers-reduced-motion:reduce){.customer-contact-filter{transition:none}}
