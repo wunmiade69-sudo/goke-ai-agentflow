@@ -154,7 +154,7 @@ begin
   v_thresholds := coalesce(v_policy.warning_thresholds,v_plan.warning_thresholds,array[50,80,90,100]);
 
   select
-    coalesce(sum(quantity) filter (where event_type='agent_message' and unit='token'),0),
+    coalesce(sum(quantity) filter (where event_type in ('agent_message','agent_message_failed') and unit='token'),0),
     coalesce(sum(coalesce(estimated_cost_usd,case
       when coalesce(metadata->>'estimated_cost_usd','') ~ '^[0-9]+([.][0-9]+)?$'
         then (metadata->>'estimated_cost_usd')::numeric
@@ -352,44 +352,26 @@ begin
   into v_provider_costs
   from (
     select
-      coalesce(cost_item->>'provider','unknown') as provider,
-      coalesce(cost_item->>'model','unknown') as model_name,
+      coalesce(metadata->>'provider','unknown') as provider,
+      coalesce(metadata->>'model','unknown') as model_name,
+      count(*) filter (where event_type='agent_message')::bigint as calls,
+      count(*) filter (where event_type='agent_message_failed')::bigint as failed_calls,
       coalesce(sum(case
-        when event_type='agent_message' and coalesce(cost_item->>'call_count','') ~ '^[0-9]+
+        when coalesce(metadata->>'input_tokens','') ~ '^[0-9]+$'
+        then (metadata->>'input_tokens')::bigint else 0 end) filter (where event_type in ('agent_message','agent_message_failed')),0) as input_tokens,
       coalesce(sum(case
-        when coalesce(cost_item->>'input_tokens','') ~ '^[0-9]+$'
-          then (cost_item->>'input_tokens')::bigint else 0 end) filter (where event_type in ('agent_message','agent_message_failed')),0) as input_tokens,
-      coalesce(sum(case
-        when coalesce(cost_item->>'output_tokens','') ~ '^[0-9]+$'
-          then (cost_item->>'output_tokens')::bigint else 0 end) filter (where event_type in ('agent_message','agent_message_failed')),0) as output_tokens,
-      coalesce(sum(case
-        when event_type in ('agent_message','agent_message_failed')
-          and (coalesce(cost_item->>'estimated_cost_usd','') !~ '^[0-9]+([.][0-9]+)?$'
-            or metadata->>'pricing_basis'='unavailable')
-          then case when coalesce(cost_item->>'call_count','') ~ '^[0-9]+$'
-            then (cost_item->>'call_count')::bigint else 1 end
-        else 0 end),0)::bigint as unknown_price_calls,
+        when coalesce(metadata->>'output_tokens','') ~ '^[0-9]+$'
+        then (metadata->>'output_tokens')::bigint else 0 end) filter (where event_type in ('agent_message','agent_message_failed')),0) as output_tokens,
+      count(*) filter (where event_type in ('agent_message','agent_message_failed')
+        and (coalesce(metadata->>'estimated_cost_usd','') !~ '^[0-9]+([.][0-9]+)?$'
+          or metadata->>'pricing_basis'='unavailable'))::bigint as unknown_price_calls,
       round(coalesce(sum(case
-        when coalesce(cost_item->>'estimated_cost_usd','') ~ '^[0-9]+([.][0-9]+)?$'
-          then (cost_item->>'estimated_cost_usd')::numeric else 0 end),0),8) as estimated_cost_usd
-    from public.usage_events e
-    cross join lateral jsonb_array_elements(
-      case
-        when jsonb_typeof(e.metadata->'provider_cost_breakdown')='array'
-          then e.metadata->'provider_cost_breakdown'
-        else jsonb_build_array(jsonb_build_object(
-          'provider',e.metadata->>'provider',
-          'model',e.metadata->>'model',
-          'input_tokens',e.metadata->>'input_tokens',
-          'output_tokens',e.metadata->>'output_tokens',
-          'estimated_cost_usd',coalesce(e.estimated_cost_usd::text,e.metadata->>'estimated_cost_usd'),
-          'call_count',coalesce(e.metadata->>'provider_call_count','1')
-        ))
-      end
-    ) as provider_parts(cost_item)
-    where e.created_at >= v_start::timestamptz
-      and e.created_at < v_next::timestamptz
-    group by coalesce(cost_item->>'provider','unknown'),coalesce(cost_item->>'model','unknown')
+        when coalesce(metadata->>'estimated_cost_usd','') ~ '^[0-9]+([.][0-9]+)?$'
+        then (metadata->>'estimated_cost_usd')::numeric else 0 end),0),8) as estimated_cost_usd
+    from public.usage_events
+    where created_at >= v_start::timestamptz
+      and created_at < v_next::timestamptz
+    group by coalesce(metadata->>'provider','unknown'),coalesce(metadata->>'model','unknown')
   ) costs;
 
   select coalesce(jsonb_agg(jsonb_build_object(
@@ -451,202 +433,7 @@ begin
   );
 end;
 $function$
-          then (cost_item->>'call_count')::bigint
-        when event_type='agent_message' then 1 else 0 end),0)::bigint as calls,
-      coalesce(sum(case
-        when event_type='agent_message_failed' and coalesce(cost_item->>'call_count','') ~ '^[0-9]+
-      coalesce(sum(case
-        when coalesce(cost_item->>'input_tokens','') ~ '^[0-9]+$'
-          then (cost_item->>'input_tokens')::bigint else 0 end) filter (where event_type in ('agent_message','agent_message_failed')),0) as input_tokens,
-      coalesce(sum(case
-        when coalesce(cost_item->>'output_tokens','') ~ '^[0-9]+$'
-          then (cost_item->>'output_tokens')::bigint else 0 end) filter (where event_type in ('agent_message','agent_message_failed')),0) as output_tokens,
-      coalesce(sum(case
-        when event_type in ('agent_message','agent_message_failed')
-          and (coalesce(cost_item->>'estimated_cost_usd','') !~ '^[0-9]+([.][0-9]+)?$'
-            or metadata->>'pricing_basis'='unavailable')
-          then case when coalesce(cost_item->>'call_count','') ~ '^[0-9]+$'
-            then (cost_item->>'call_count')::bigint else 1 end
-        else 0 end),0)::bigint as unknown_price_calls,
-      round(coalesce(sum(case
-        when coalesce(cost_item->>'estimated_cost_usd','') ~ '^[0-9]+([.][0-9]+)?$'
-          then (cost_item->>'estimated_cost_usd')::numeric else 0 end),0),8) as estimated_cost_usd
-    from public.usage_events e
-    cross join lateral jsonb_array_elements(
-      case
-        when jsonb_typeof(e.metadata->'provider_cost_breakdown')='array'
-          then e.metadata->'provider_cost_breakdown'
-        else jsonb_build_array(jsonb_build_object(
-          'provider',e.metadata->>'provider',
-          'model',e.metadata->>'model',
-          'input_tokens',e.metadata->>'input_tokens',
-          'output_tokens',e.metadata->>'output_tokens',
-          'estimated_cost_usd',coalesce(e.estimated_cost_usd::text,e.metadata->>'estimated_cost_usd'),
-          'call_count',coalesce(e.metadata->>'provider_call_count','1')
-        ))
-      end
-    ) as provider_parts(cost_item)
-    where e.created_at >= v_start::timestamptz
-      and e.created_at < v_next::timestamptz
-    group by coalesce(cost_item->>'provider','unknown'),coalesce(cost_item->>'model','unknown')
-  ) costs;
-
-  select coalesce(jsonb_agg(jsonb_build_object(
-    'planCode',plan_code,
-    'currency',currency,
-    'activeSubscriptions',subscriber_count
-  ) order by plan_code,currency),'[]'::jsonb)
-  into v_active_subscriptions
-  from (
-    select plan_code,currency,count(*)::bigint as subscriber_count
-    from public.subscriptions
-    where status='active'
-      and (current_period_end is null or current_period_end > now())
-    group by plan_code,currency
-  ) s;
-
-  select count(*),coalesce(sum(trial_credit_usd),0)
-  into v_trial_count,v_trial_credits
-  from private.trial_credit_grants
-  where granted_at >= v_start::timestamptz and granted_at < v_next::timestamptz;
-
-  return jsonb_build_object(
-    'periodStart',v_start,
-    'periodEnd',v_next,
-    'grossReceiptsByCurrency',v_receipts,
-    'grossUsdReceipts',round(v_gross_usd,2),
-    'confirmedPaymentCount',v_confirmed_count,
-    'failedCheckoutCount',v_failed_count,
-    'aiCalls',v_ai_calls,
-    'failedAiCalls',v_failed_ai_calls,
-    'inputTokens',v_input_tokens,
-    'outputTokens',v_output_tokens,
-    'totalTokens',v_input_tokens+v_output_tokens,
-    'estimatedAiProviderCostUsd',round(v_ai_cost_usd,8),
-    'aiCallsWithoutKnownPrice',v_unknown_price_calls,
-    'usdContributionBeforeProcessorFeesHostingAndTaxes',round(v_gross_usd-v_ai_cost_usd,8),
-    'contributionNote','This is confirmed USD receipts minus estimated AI provider costs only. It excludes Flutterwave fees, hosting, payroll, taxes, refunds and other operating expenses.',
-    'providerCosts',v_provider_costs,
-    'activeSubscriptionsByPlan',v_active_subscriptions,
-    'trialCreditsIssued',v_trial_count,
-    'trialCreditValueUsd',round(v_trial_credits,2),
-    'unitEconomicsByPlan',coalesce((
-      select jsonb_agg(jsonb_build_object(
-        'planCode',p.plan_code,
-        'monthlyPriceUsd',round(p.amount,2),
-        'aiCostCapUsd',round(a.max_monthly_estimated_spend_usd,2),
-        'regularContributionBeforePaymentFeesUsd',round(p.amount-a.max_monthly_estimated_spend_usd,2),
-        'welcomeFirstPaymentUsd',round(p.amount*0.8,2),
-        'firstPaymentContributionBeforeFeesUsd',round(p.amount*0.8-a.max_monthly_estimated_spend_usd,2),
-        'regularContributionIfMerchantAbsorbsLocalCardFeeUsd',round(p.amount-(p.amount*0.02*1.075)-a.max_monthly_estimated_spend_usd,2),
-        'regularContributionIfMerchantAbsorbsInternationalCardFeeUsd',round(p.amount-(p.amount*0.048*1.075)-a.max_monthly_estimated_spend_usd,2),
-        'firstPaymentContributionIfMerchantAbsorbsLocalCardFeeUsd',round(p.amount*0.8-(p.amount*0.8*0.02*1.075)-a.max_monthly_estimated_spend_usd,2),
-        'firstPaymentContributionIfMerchantAbsorbsInternationalCardFeeUsd',round(p.amount*0.8-(p.amount*0.8*0.048*1.075)-a.max_monthly_estimated_spend_usd,2)
-      ) order by p.amount)
-      from public.billing_plan_prices p
-      join public.plan_usage_allowances a on a.plan_code=p.plan_code
-      where p.currency='USD' and p.billing_interval='monthly' and p.is_enabled=true
-    ),'[]'::jsonb)
-  );
-end;
-$function$
-          then (cost_item->>'call_count')::bigint
-        when event_type='agent_message_failed' then 1 else 0 end),0)::bigint as failed_calls,
-      coalesce(sum(case
-        when coalesce(cost_item->>'input_tokens','') ~ '^[0-9]+$'
-          then (cost_item->>'input_tokens')::bigint else 0 end) filter (where event_type in ('agent_message','agent_message_failed')),0) as input_tokens,
-      coalesce(sum(case
-        when coalesce(cost_item->>'output_tokens','') ~ '^[0-9]+$'
-          then (cost_item->>'output_tokens')::bigint else 0 end) filter (where event_type in ('agent_message','agent_message_failed')),0) as output_tokens,
-      coalesce(sum(case
-        when event_type in ('agent_message','agent_message_failed')
-          and (coalesce(cost_item->>'estimated_cost_usd','') !~ '^[0-9]+([.][0-9]+)?$'
-            or metadata->>'pricing_basis'='unavailable')
-          then case when coalesce(cost_item->>'call_count','') ~ '^[0-9]+$'
-            then (cost_item->>'call_count')::bigint else 1 end
-        else 0 end),0)::bigint as unknown_price_calls,
-      round(coalesce(sum(case
-        when coalesce(cost_item->>'estimated_cost_usd','') ~ '^[0-9]+([.][0-9]+)?$'
-          then (cost_item->>'estimated_cost_usd')::numeric else 0 end),0),8) as estimated_cost_usd
-    from public.usage_events e
-    cross join lateral jsonb_array_elements(
-      case
-        when jsonb_typeof(e.metadata->'provider_cost_breakdown')='array'
-          then e.metadata->'provider_cost_breakdown'
-        else jsonb_build_array(jsonb_build_object(
-          'provider',e.metadata->>'provider',
-          'model',e.metadata->>'model',
-          'input_tokens',e.metadata->>'input_tokens',
-          'output_tokens',e.metadata->>'output_tokens',
-          'estimated_cost_usd',coalesce(e.estimated_cost_usd::text,e.metadata->>'estimated_cost_usd'),
-          'call_count',coalesce(e.metadata->>'provider_call_count','1')
-        ))
-      end
-    ) as provider_parts(cost_item)
-    where e.created_at >= v_start::timestamptz
-      and e.created_at < v_next::timestamptz
-    group by coalesce(cost_item->>'provider','unknown'),coalesce(cost_item->>'model','unknown')
-  ) costs;
-
-  select coalesce(jsonb_agg(jsonb_build_object(
-    'planCode',plan_code,
-    'currency',currency,
-    'activeSubscriptions',subscriber_count
-  ) order by plan_code,currency),'[]'::jsonb)
-  into v_active_subscriptions
-  from (
-    select plan_code,currency,count(*)::bigint as subscriber_count
-    from public.subscriptions
-    where status='active'
-      and (current_period_end is null or current_period_end > now())
-    group by plan_code,currency
-  ) s;
-
-  select count(*),coalesce(sum(trial_credit_usd),0)
-  into v_trial_count,v_trial_credits
-  from private.trial_credit_grants
-  where granted_at >= v_start::timestamptz and granted_at < v_next::timestamptz;
-
-  return jsonb_build_object(
-    'periodStart',v_start,
-    'periodEnd',v_next,
-    'grossReceiptsByCurrency',v_receipts,
-    'grossUsdReceipts',round(v_gross_usd,2),
-    'confirmedPaymentCount',v_confirmed_count,
-    'failedCheckoutCount',v_failed_count,
-    'aiCalls',v_ai_calls,
-    'failedAiCalls',v_failed_ai_calls,
-    'inputTokens',v_input_tokens,
-    'outputTokens',v_output_tokens,
-    'totalTokens',v_input_tokens+v_output_tokens,
-    'estimatedAiProviderCostUsd',round(v_ai_cost_usd,8),
-    'aiCallsWithoutKnownPrice',v_unknown_price_calls,
-    'usdContributionBeforeProcessorFeesHostingAndTaxes',round(v_gross_usd-v_ai_cost_usd,8),
-    'contributionNote','This is confirmed USD receipts minus estimated AI provider costs only. It excludes Flutterwave fees, hosting, payroll, taxes, refunds and other operating expenses.',
-    'providerCosts',v_provider_costs,
-    'activeSubscriptionsByPlan',v_active_subscriptions,
-    'trialCreditsIssued',v_trial_count,
-    'trialCreditValueUsd',round(v_trial_credits,2),
-    'unitEconomicsByPlan',coalesce((
-      select jsonb_agg(jsonb_build_object(
-        'planCode',p.plan_code,
-        'monthlyPriceUsd',round(p.amount,2),
-        'aiCostCapUsd',round(a.max_monthly_estimated_spend_usd,2),
-        'regularContributionBeforePaymentFeesUsd',round(p.amount-a.max_monthly_estimated_spend_usd,2),
-        'welcomeFirstPaymentUsd',round(p.amount*0.8,2),
-        'firstPaymentContributionBeforeFeesUsd',round(p.amount*0.8-a.max_monthly_estimated_spend_usd,2),
-        'regularContributionIfMerchantAbsorbsLocalCardFeeUsd',round(p.amount-(p.amount*0.02*1.075)-a.max_monthly_estimated_spend_usd,2),
-        'regularContributionIfMerchantAbsorbsInternationalCardFeeUsd',round(p.amount-(p.amount*0.048*1.075)-a.max_monthly_estimated_spend_usd,2),
-        'firstPaymentContributionIfMerchantAbsorbsLocalCardFeeUsd',round(p.amount*0.8-(p.amount*0.8*0.02*1.075)-a.max_monthly_estimated_spend_usd,2),
-        'firstPaymentContributionIfMerchantAbsorbsInternationalCardFeeUsd',round(p.amount*0.8-(p.amount*0.8*0.048*1.075)-a.max_monthly_estimated_spend_usd,2)
-      ) order by p.amount)
-      from public.billing_plan_prices p
-      join public.plan_usage_allowances a on a.plan_code=p.plan_code
-      where p.currency='USD' and p.billing_interval='monthly' and p.is_enabled=true
-    ),'[]'::jsonb)
-  );
-end;
-$function$;
+;
 
 -- Include failed/empty provider tokens in monthly caps and align finalizer lock order.
 CREATE OR REPLACE FUNCTION private.reserve_ai_usage(p_organization_id uuid, p_agent_id uuid, p_requested_by uuid, p_projected_tokens bigint, p_projected_cost_usd numeric, p_provider text, p_model_name text)
@@ -954,9 +741,11 @@ declare
 begin
   select * into v_reservation from public.usage_reservations where id=p_reservation_id;
   if not found then raise exception 'Usage reservation not found'; end if;
-  select * into v_subscription from public.subscriptions where organization_id=v_reservation.organization_id limit 1 for update;
+  select * into v_subscription from public.subscriptions
+  where organization_id=v_reservation.organization_id limit 1 for update;
   if not found then raise exception 'Subscription not found for usage reservation'; end if;
-  perform 1 from public.usage_periods where organization_id=v_reservation.organization_id and period_start=v_reservation.period_start for update;
+  perform 1 from public.usage_periods
+  where organization_id=v_reservation.organization_id and period_start=v_reservation.period_start for update;
   select * into v_reservation from public.usage_reservations where id=p_reservation_id for update;
   if not found then raise exception 'Usage reservation not found'; end if;
   if v_reservation.status <> 'reserved' then
