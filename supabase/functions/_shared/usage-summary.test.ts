@@ -42,3 +42,36 @@ Deno.test("calculates a precise remaining trial balance and clamps it at zero", 
   assertEquals(calculateTrialCreditRemaining(1.5, 1.6), 0, "No negative credit balance");
   assertEquals(calculateTrialCreditRemaining(null, 0.1), null, "No trial balance for paid subscriptions");
 });
+
+
+Deno.test("allocates one response cost to the provider/model calls that produced it", () => {
+  const summary = summarizeUsageCosts([{
+    event_type: "agent_message",
+    estimated_cost_usd: 0.0014,
+    metadata: {
+      provider: "mixed",
+      estimated_cost_usd: 0.0014,
+      provider_cost_breakdown: [
+        { provider: "google", model: "gemini-3.5-flash-lite", estimated_cost_usd: 0.0004 },
+        { provider: "openrouter", model: "openrouter/free", estimated_cost_usd: 0 }
+      ]
+    }
+  }]);
+
+  assertEquals(summary.estimatedCostUsd, 0.0014, "One response total remains exact");
+  assertEquals(summary.byProvider, {
+    google: { estimatedCostUsd: 0.0004, knownCostEvents: 1 },
+    openrouter: { estimatedCostUsd: 0, knownCostEvents: 1 }
+  }, "Provider costs are allocated from the provider call breakdown");
+});
+
+Deno.test("prefers exact decimal cost column over rounded legacy metadata", () => {
+  const summary = summarizeUsageCosts([{
+    event_type: "agent_message",
+    estimated_cost_usd: 0.00001234,
+    metadata: { provider: "google", estimated_cost_usd: 0 }
+  }]);
+
+  assertEquals(summary.estimatedCostUsd, 0.00001234, "Exact decimal column is preferred");
+  assertEquals(summary.byProvider.google.estimatedCostUsd, 0.00001234, "Provider receives exact decimal cost");
+});
