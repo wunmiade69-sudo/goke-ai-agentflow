@@ -1461,3 +1461,16 @@ body{overflow-x:clip}
 .capability-empty>strong{color:var(--ink);font-size:13px}
 .capability-empty p{margin:0 0 5px;color:var(--muted);font-size:11px}
 @media(max-width:560px){.capability-browser{padding:12px}.capability-browser-top{align-items:stretch;flex-direction:column}.capability-search{max-width:none}.capability-result-count{align-self:flex-start}.capability-filters{margin-right:-2px;padding-bottom:5px}}
+
+
+/* Inbox filters: keep channel, agent and status controls clear on every screen */
+.inbox-filter-panel{display:grid;gap:14px;margin-bottom:15px}
+.inbox-filter-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.inbox-filter-heading>div{display:grid;gap:4px}
+.inbox-filter-heading strong{color:var(--ink);font-size:12px}
+.inbox-filter-heading small{color:var(--muted);font-size:10px}
+.inbox-filter-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.inbox-filter-grid label{min-width:0}
+.inbox-filter-grid select{width:100%;min-width:0}
+@media(max-width:760px){.inbox-filter-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.inbox-filter-panel{gap:12px}.inbox-filter-heading{align-items:flex-start}.inbox-filter-grid{grid-template-columns:1fr;gap:10px}.inbox-filter-heading .button{flex:0 0 auto;min-height:36px;padding:7px 10px}}

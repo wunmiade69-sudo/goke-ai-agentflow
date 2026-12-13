@@ -408,3 +408,18 @@ test("agent capabilities catalogue supports accessible search, category filters 
   assert.match(globalCss, /\.capability-filters\{[^}]*overflow-x:auto/);
   assert.match(globalCss, /\.capability-search:focus-within/);
 });
+
+
+test("inbox filters include channel, agent and status with an active-filter reset", () => {
+  const inboxStart = app.indexOf("if (page === 'inbox')");
+  const inboxEnd = app.indexOf("if (page === 'approvals')", inboxStart);
+  const inboxPage = app.slice(inboxStart, inboxEnd);
+  assert.match(app, /const \[inboxStatusFilter, setInboxStatusFilter\] = useState\('all'\)/);
+  assert.match(inboxPage, /inboxStatusFilter === 'all' \|\| item\.status === inboxStatusFilter/);
+  assert.match(inboxPage, /<option value="waiting">Waiting<\/option>/);
+  assert.match(inboxPage, /<option value="closed">Closed<\/option>/);
+  assert.match(inboxPage, /activeInboxFilters/);
+  assert.match(inboxPage, /onClick=\{clearInboxFilters\}/);
+  assert.match(globalCss, /\.inbox-filter-grid\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
+  assert.match(globalCss, /@media\(max-width:560px\)\{\.inbox-filter-panel/);
+});
