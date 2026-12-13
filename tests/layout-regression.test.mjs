@@ -645,3 +645,17 @@ test("mobile Inbox opens a selected thread as a focused detail view and preserve
   assert.match(mobileInboxStyles, /\.inbox\.conversation-open \.conversation-view\{/);
   assert.match(mobileInboxStyles, /\.inbox\.conversation-open \.inbox-back-button\{min-height:40px/);
 });
+
+
+test("Inbox conversation list shows readable and accessible status labels", () => {
+  const inboxStart = app.indexOf("if (page === 'inbox')");
+  const inboxEnd = app.indexOf("if (page === 'approvals'", inboxStart);
+  const inboxPage = app.slice(inboxStart, inboxEnd);
+  assert.match(inboxPage, /className=\{'conversation-status ' \+ item\.status\}/);
+  assert.match(inboxPage, /aria-label=\{'Status: ' \+ statusLabel\(item\.status\)\}/);
+  assert.match(inboxPage, /\{statusLabel\(item\.status\)\}/);
+  assert.match(globalCss, /\.conversation-status\{display:inline-flex/);
+  assert.match(globalCss, /\.conversation-status\.open\{/);
+  assert.match(globalCss, /\.conversation-status\.waiting\{/);
+  assert.match(globalCss, /\.conversation-status\.closed\{/);
+});

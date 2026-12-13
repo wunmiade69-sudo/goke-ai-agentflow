@@ -1699,3 +1699,11 @@ body{overflow-x:clip}
   .inbox.conversation-open .message-stack{gap:11px;padding:14px}
   .inbox.conversation-open .message-bubble{max-width:min(90%,500px)}
 }
+
+
+/* Inbox conversation status labels: make triage state readable instead of colour-only. */
+.conversation-status{display:inline-flex;flex:0 0 auto;align-items:center;justify-content:center;min-width:54px;min-height:25px;padding:4px 8px;border-radius:999px;color:#66746b;background:#f1f4f0;font-size:9px;font-style:normal;font-weight:750;line-height:1;white-space:nowrap}
+.conversation-status.open{color:#3d7432;background:#eff7e8}
+.conversation-status.waiting{color:#8e641e;background:#fff5e2}
+.conversation-status.closed{color:#667487;background:#eef1f5}
+@media(max-width:600px){.conversation-status{min-height:27px;padding-right:9px;padding-left:9px}}

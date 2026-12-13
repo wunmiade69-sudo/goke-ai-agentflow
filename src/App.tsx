@@ -1996,7 +1996,7 @@ export default function App() {
             {visibleConversations.length ? visibleConversations.map((item) => <button className={'conversation-item ' + (conversation?.id === item.id ? 'selected' : '')} key={item.id} onClick={() => void openConversation(item)}>
               <div className="conversation-avatar"><MessageCircle size={16} /></div>
               <div className="grow"><strong>{item.subject || 'New conversation'}</strong><small>{agentName(item.agent_id)} · {channels.find(c=>c.id===itemChannelId(item))?.display_name ?? 'Agent preview'} · {dateLabel(item.last_message_at ?? item.created_at)}</small></div>
-              <i className={'tiny-status ' + item.status} />
+              <span className={'conversation-status ' + item.status} aria-label={'Status: ' + statusLabel(item.status)}>{statusLabel(item.status)}</span>
             </button>) : <div className="empty-inbox">
               <MessageSquare size={22} />
               <strong>{conversations.length === 0 ? 'No conversations yet' : 'No matching conversations'}</strong>
