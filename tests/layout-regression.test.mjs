@@ -447,7 +447,8 @@ test("task manager exposes count-labelled status filters and a clear-filter empt
   assert.match(taskPage, /role="group" aria-label="Filter tasks by status"/);
   assert.match(taskPage, /aria-pressed=\{taskFilter === filter\.value\}/);
   assert.match(taskPage, /Showing \{filtered\.length\} of \{tasks\.length\} tasks/);
-  assert.match(taskPage, /onClick=\{\(\) => setTaskFilter\('all'\)\}/);
+  assert.match(taskPage, /const clearTaskFilters = \(\) => \{ setTaskSearch\(''\); setTaskFilter\('all'\); \}/);
+  assert.match(taskPage, /onClick=\{clearTaskFilters\}/);
   assert.match(taskPage, /Show all tasks/);
   assert.match(globalCss, /\.task-filter-chips\{display:flex;min-width:0;flex:1/);
   assert.match(globalCss, /\.task-filter-chip:focus-visible/);
