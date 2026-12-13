@@ -470,3 +470,18 @@ test("business knowledge library supports searchable FAQ and document filters", 
   assert.match(globalCss, /\.knowledge-source-filter:focus-visible/);
   assert.match(globalCss, /@media\(max-width:560px\)\{\.knowledge-browser/);
 });
+
+
+test("business overview has a scoped, accessible responsive dashboard layout", () => {
+  const overviewStart = app.indexOf("if (page === 'overview')");
+  const overviewEnd = app.indexOf("if (page === 'agents')", overviewStart);
+  const overview = app.slice(overviewStart, overviewEnd);
+  assert.match(overview, /className="overview-dashboard"/);
+  assert.match(overview, /className="metrics overview-metrics" aria-label="Business performance summary"/);
+  assert.match(overview, /YOUR AUTOMATION TEAM/);
+  assert.match(overview, /Needs your attention/);
+  assert.match(globalCss, /\.overview-dashboard \.overview-metrics\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
+  assert.match(globalCss, /\.overview-dashboard \.overview-grid\{grid-template-columns:minmax\(0,1fr\)/);
+  assert.match(globalCss, /\.overview-dashboard \.starter-list button:focus-visible/);
+  assert.match(globalCss, /@media\(prefers-reduced-motion:reduce\)[\s\S]*?\.overview-dashboard \.starter-list button\{transition:none\}/);
+});
