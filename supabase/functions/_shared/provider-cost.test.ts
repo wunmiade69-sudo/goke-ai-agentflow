@@ -50,6 +50,11 @@ Deno.test("calculates token costs proportionally and never returns negative cost
 
 Deno.test("fails closed for unknown providers and unpriced models", () => {
   assertEquals(
+    estimateProviderCost("google", "gemini-3.5-flash", 100, 100),
+    { usd: null, source: null },
+    "Unlisted Google model"
+  );
+  assertEquals(
     estimateProviderCost("google", "unknown-model", 100, 100),
     { usd: null, source: null },
     "Unknown Google model"
@@ -89,5 +94,18 @@ Deno.test("fails closed when cache usage has no verified cache price", () => {
     estimateProviderCost("google", "gemini-3.5-flash", 1_000_000, 0, 500_000),
     { usd: null, source: null },
     "Unknown Google cache rate"
+  );
+});
+
+Deno.test("uses the dated Gemini 3.8 Flash price on the correct effective date", () => {
+  assertEquals(
+    estimateProviderCost("google", "gemini-3.8-flash", 1_000_000, 1_000_000, 1_000_000, 0, new Date("2026-12-31T23:59:59Z")).usd,
+    4.5,
+    "Promotional Gemini 3.8 Flash price through December 31"
+  );
+  assertEquals(
+    estimateProviderCost("google", "gemini-3.8-flash", 1_000_000, 1_000_000, 1_000_000, 0, new Date("2027-01-01T00:00:00Z")).usd,
+    9,
+    "Standard Gemini 3.8 Flash price from January 1"
   );
 });
