@@ -286,3 +286,47 @@ test("monthly AI budget save handler still updates the existing business usage p
   assert.match(saveHandler, /enforcementMode: usagePolicyDraft\.enforcementMode/);
   assert.match(saveHandler, /alertsEnabled: usagePolicyAlertsEnabled/);
 });
+
+
+test("platform-wide plan allowance cards show defaults without rendering all editors inline", () => {
+  const usagePage = app.slice(app.indexOf("if (page === 'usage')"), app.indexOf("return <><PageHeading eyebrow=\\"BUSINESS SETTINGS\\""));
+  assert.match(usagePage, /plan-allowance-summary-card/);
+  assert.match(usagePage, /Monthly requests/);
+  assert.match(usagePage, /Monthly tokens/);
+  assert.match(usagePage, /Estimated AI spend/);
+  assert.match(usagePage, /Edit \{pretty\(plan\.plan_code\)\} defaults/);
+  assert.doesNotMatch(usagePage, /className="plan-allowance-card"[^>]*onSubmit/);
+  assert.match(usagePage, /role="dialog" aria-modal="true"/);
+  assert.match(usagePage, /aria-labelledby="plan-allowance-title"/);
+  assert.match(usagePage, /aria-describedby="plan-allowance-description"/);
+});
+
+test("plan allowance dialog preserves platform-admin access, save action and all plan limit fields", () => {
+  assert.match(app, /if \(!planAllowanceOpen \|\| !monthlyUsage\?\.isPlatformAdmin\) return/);
+  assert.match(app, /action: 'update_plan_usage_allowance'/);
+  assert.match(app, /maxMonthlyAiRequests: draft\.maxMonthlyAiRequests/);
+  assert.match(app, /maxMonthlyAiTokens: draft\.maxMonthlyAiTokens/);
+  assert.match(app, /maxMonthlyEstimatedSpendUsd: draft\.maxMonthlyEstimatedSpendUsd/);
+  assert.match(app, /warningThresholds: thresholds/);
+  assert.match(app, /enforcementMode: draft\.enforcementMode/);
+});
+
+test("plan allowance dialog traps focus, locks the page and prevents closing during saves", () => {
+  assert.match(app, /planAllowanceDialogRef\.current/);
+  assert.match(app, /planAllowanceSavingRef\.current/);
+  assert.match(app, /if \(previouslyFocused\?\.isConnected\) previouslyFocused\.focus\(\)/);
+  assert.match(app, /aria-label="Close plan allowance editor"/);
+  assert.match(app, /document\.body\.style\.overflow = 'hidden'/);
+});
+
+test("plan allowance editor uses a scrollable phone bottom sheet with safe-area padding", () => {
+  const dialogCss = globalCss.split("Platform plan allowances: view the defaults at a glance and edit one plan at a time.")[1] ?? "";
+  assert.match(dialogCss, /\.plan-allowance-dialog\{[^}]*max-height:min\(90dvh,820px\)/);
+  assert.match(dialogCss, /overflow-y:auto/);
+  assert.match(dialogCss, /overscroll-behavior:contain/);
+  assert.match(dialogCss, /@media\(max-width:700px\)/);
+  assert.match(dialogCss, /\.plan-allowance-backdrop\{align-items:flex-end/);
+  assert.match(dialogCss, /max-height:94dvh/);
+  assert.match(dialogCss, /env\(safe-area-inset-bottom\)/);
+  assert.match(dialogCss, /@media\(max-width:380px\)/);
+});
