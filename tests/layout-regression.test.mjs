@@ -349,3 +349,28 @@ test("mobile inbox thread has a scrollable message pane and a visible return-to-
   assert.match(mobileInbox, /\.inbox\.conversation-open \.message-stack\{[^}]*overflow-y:auto/);
   assert.match(mobileInbox, /\.inbox-back-button span\{display:inline/);
 });
+
+
+test("channel provider choices open in a focused picker dialog instead of staying inline", () => {
+  const channelPageStart = app.indexOf("if (page === 'channels')");
+  const channelPageEnd = app.indexOf("if (page === 'inbox')", channelPageStart);
+  const channelPage = app.slice(channelPageStart, channelPageEnd > channelPageStart ? channelPageEnd : channelPageStart + 18000);
+  assert.match(channelPage, /onClick=\{\(\) => openChannelPicker\(\)\}/);
+  assert.doesNotMatch(channelPage, /className="panel channel-setup"/);
+  assert.match(channelPage, /channelSetupOpen && \(channelPickerOpen \?/);
+  assert.match(channelPage, /className="channel-picker-dialog"/);
+  assert.match(channelPage, /aria-describedby="channel-picker-description"/);
+  assert.match(channelPage, /className="channel-picker-card"/);
+  assert.match(app, /function openChannelPicker\(\) \{\s*setChannelNotice\(''\);\s*setChannelPickerOpen\(true\);\s*setChannelSetupOpen\(true\);\s*\}/);
+});
+
+test("channel provider picker is a mobile-safe bottom sheet with keyboard close support", () => {
+  const pickerCss = globalCss.split("Channel picker: keep provider choice off the main page")[1] ?? "";
+  assert.match(pickerCss, /\.channel-picker-dialog\{[^}]*max-height:min\(86dvh,680px\)/);
+  assert.match(pickerCss, /overflow-y:auto/);
+  assert.match(pickerCss, /\.channel-picker-card:focus-visible/);
+  assert.match(pickerCss, /@media\(max-width:700px\)/);
+  assert.match(pickerCss, /env\(safe-area-inset-bottom\)/);
+  assert.match(pickerCss, /@media\(max-width:380px\)/);
+  assert.match(app, /if \(event.key === 'Escape'\) \{ setChannelPickerOpen\(false\); setChannelSetupOpen\(false\); \}/);
+});
