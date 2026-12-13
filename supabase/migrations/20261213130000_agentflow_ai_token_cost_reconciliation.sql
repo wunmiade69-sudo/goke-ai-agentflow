@@ -154,7 +154,7 @@ begin
   v_thresholds := coalesce(v_policy.warning_thresholds,v_plan.warning_thresholds,array[50,80,90,100]);
 
   select
-    coalesce(sum(quantity) filter (where event_type in ('agent_message','agent_message_failed') and unit='token'),0),
+    coalesce(sum(quantity) filter (where event_type='agent_message' and unit='token'),0),
     coalesce(sum(coalesce(estimated_cost_usd,case
       when coalesce(metadata->>'estimated_cost_usd','') ~ '^[0-9]+([.][0-9]+)?$'
         then (metadata->>'estimated_cost_usd')::numeric
