@@ -51,6 +51,7 @@ jobs:
       - name: Test shared AI usage accounting safeguards
         run: |
           deno test --no-lock --node-modules-dir=none supabase/functions/_shared/provider-cost.test.ts
+          deno test --no-lock --node-modules-dir=none supabase/functions/_shared/provider-token-count.test.ts
           deno test --no-lock --node-modules-dir=none supabase/functions/_shared/usage-summary.test.ts
           deno test --no-lock --node-modules-dir=none supabase/functions/_shared/provider-fallback.test.ts
 
