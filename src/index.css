@@ -1707,3 +1707,17 @@ body{overflow-x:clip}
 .conversation-status.waiting{color:#8e641e;background:#fff5e2}
 .conversation-status.closed{color:#667487;background:#eef1f5}
 @media(max-width:600px){.conversation-status{min-height:27px;padding-right:9px;padding-left:9px}}
+
+/* Inbox message direction and delivery metadata: make each side of a thread easy to scan. */
+.message-bubble{display:grid;gap:8px}
+.message-meta{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.message-role{color:#536277;font-size:9px;font-weight:800;letter-spacing:.02em}
+.message-direction,.message-delivery-status{display:inline-flex;align-items:center;min-height:21px;padding:3px 7px;border:1px solid transparent;border-radius:999px;font-size:9px;font-weight:750;line-height:1.2}
+.message-direction.inbound{color:#356b91;border-color:#d7e8f4;background:#edf7fd}
+.message-direction.outbound{color:#4d7439;border-color:#dcebd2;background:#eff7e9}
+.message-bubble.inbound{justify-self:start;border-color:#dfe8f1;background:#f8fbff}
+.message-bubble.outbound{justify-self:end;border-color:#d7e9d6;border-radius:12px 12px 3px 12px;background:#f4f9ef}
+.message-footer{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;color:#8491a0}
+.message-footer time{font-size:9px;line-height:1.4}
+.message-delivery-status{color:#667585;border-color:#e2e9f0;background:#f1f5f8}
+@media(max-width:700px){.message-bubble{max-width:min(90%,500px)}}
