@@ -431,7 +431,7 @@ test("customer directory search shows result context and a one-tap clear action"
   assert.match(customerPage, /directory-results-meta/);
   assert.match(customerPage, /\{filtered\.length\} of \{customers\.length\} customers/);
   assert.match(customerPage, /aria-label="Clear customer search"/);
-  assert.match(customerPage, /onClick=\{\(\) => setCustomerSearch\("\"\)\}/);
+  assert.match(customerPage, /onClick=\\{\\(\\) => setCustomerSearch\\("\\"\\)\\}/);
   assert.match(customerPage, /or clear your search/);
   assert.match(globalCss, /\.customer-directory-toolbar\{align-items:center/);
   assert.match(globalCss, /\.directory-results-meta\{[^}]*white-space:nowrap/);
