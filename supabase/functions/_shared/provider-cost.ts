@@ -21,9 +21,10 @@ const MODEL_RATES: Record<string, Record<string, ModelRate>> = {
       cachedInputUsdPerMillion: 0.03,
       source: "https://ai.google.dev/gemini-api/docs/pricing"
     },
-    "gemini-3.5-flash": {
-      inputUsdPerMillion: 1.50,
-      outputUsdPerMillion: 9.00,
+    "gemini-3.8-flash": {
+      inputUsdPerMillion: 0.75,
+      outputUsdPerMillion: 3.75,
+      cachedInputUsdPerMillion: 0.075,
       source: "https://ai.google.dev/gemini-api/docs/pricing"
     }
   },
@@ -64,7 +65,8 @@ export function estimateProviderCost(
   inputTokens: number,
   outputTokens: number,
   cachedInputTokens = 0,
-  cacheWriteInputTokens = 0
+  cacheWriteInputTokens = 0,
+  pricingDate: Date = new Date()
 ): ProviderCostEstimate {
   const normalizedProvider = provider.trim().toLowerCase();
   const normalizedModel = model.trim().toLowerCase();
@@ -80,8 +82,16 @@ export function estimateProviderCost(
   const familyRate = normalizedProvider === "openai" && normalizedModel.startsWith("gpt-5.4-mini")
     ? models["gpt-5.4-mini"]
     : undefined;
-  const rate = exactRate ?? familyRate;
-  if (!rate) return { usd: null, source: null };
+  const selectedRate = exactRate ?? familyRate;
+  if (!selectedRate) return { usd: null, source: null };
+  const rate = { ...selectedRate };
+
+  if (normalizedProvider === "google" && normalizedModel === "gemini-3.8-flash"
+      && pricingDate.getTime() >= Date.UTC(2027, 0, 1)) {
+    rate.inputUsdPerMillion = 1.50;
+    rate.outputUsdPerMillion = 7.50;
+    rate.cachedInputUsdPerMillion = 0.15;
+  }
 
   const safeInput = Number.isFinite(inputTokens) ? Math.max(0, inputTokens) : 0;
   const safeOutput = Number.isFinite(outputTokens) ? Math.max(0, outputTokens) : 0;
