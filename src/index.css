@@ -134,6 +134,21 @@
 .automation-row small,.automation-run-row small{color:var(--muted,#94a3b8);font-size:10px;line-height:1.45}
 .automation-error{color:#d67c6d!important}
 .automation-run-row{padding:11px 2px}
+.automation-directory-toolbar{display:grid;grid-template-columns:minmax(220px,1fr) auto;align-items:center;gap:10px;margin:4px 0 10px}
+.automation-search{display:flex;min-width:0;align-items:center;gap:8px;padding:0 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface,#fff);color:var(--muted)}
+.automation-search:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px rgba(36,173,151,.12)}
+.automation-search input{width:100%;min-width:0;padding:10px 0;border:0;outline:0;background:transparent;color:var(--text);font:inherit;font-size:11px}
+.automation-search input:focus-visible{outline:0}
+.automation-filter-chips{display:flex;gap:6px;overflow-x:auto;max-width:100%;padding:2px;scrollbar-width:thin}
+.automation-filter-chip{display:flex;flex:0 0 auto;align-items:center;gap:7px;padding:7px 9px;border:1px solid var(--line);border-radius:9px;background:transparent;color:var(--muted);font-size:10px;font-weight:700}
+.automation-filter-chip.active{border-color:var(--accent);background:rgba(36,173,151,.09);color:var(--text)}
+.automation-filter-chip span{display:grid;min-width:17px;height:17px;place-items:center;border-radius:99px;background:rgba(127,140,132,.12);font-size:9px}
+.automation-filter-chip:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.automation-results-meta{grid-column:1/-1;color:var(--muted);font-size:10px}
+.automation-filter-empty{display:grid;justify-items:start;gap:7px;padding:24px 8px;color:var(--muted);font-size:11px}
+.automation-filter-empty strong{color:var(--text);font-size:12px}
+@media(max-width:640px){.automation-directory-toolbar{grid-template-columns:1fr}.automation-results-meta{grid-column:auto}.automation-filter-chips{width:100%}}
+
 @media(max-width:640px){.automation-row{align-items:flex-start;flex-wrap:wrap}.automation-row .grow{flex:1 1 calc(100% - 56px)}.automation-row>.button,.automation-row>.icon-button{margin-left:50px}.automation-run-row{align-items:flex-start;flex-wrap:wrap}.automation-run-row>.button{margin-left:50px}}
 
 /* Phase 5: configurable usage budgets, alerts and plan allowances */
