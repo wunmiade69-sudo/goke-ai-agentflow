@@ -1501,6 +1501,13 @@ body{overflow-x:clip}
 
 
 /* Task status filters: provide at-a-glance counts without hiding the task list. */
+.task-directory-toolbar{display:grid;grid-template-columns:minmax(220px,1fr) auto;align-items:center;gap:12px;margin:0 0 12px}
+.task-search-field{display:flex;min-width:0;align-items:center;gap:8px;padding:0 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface,#fff);color:var(--muted)}
+.task-search-field:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px rgba(36,173,151,.12)}
+.task-search-field input{width:100%;min-width:0;padding:10px 0;border:0;outline:0;background:transparent;color:var(--text);font:inherit;font-size:11px}
+.task-directory-results{color:var(--muted);font-size:10px;white-space:nowrap}
+.task-search-field:focus-within input:focus-visible{outline:0}
+@media(max-width:640px){.task-directory-toolbar{grid-template-columns:1fr}.task-directory-results{white-space:normal}}
 .task-filter-toolbar{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:16px;padding-bottom:14px;border-bottom:1px solid #edf1f6}
 .task-filter-heading{display:grid;gap:4px;flex:0 0 auto}
 .task-filter-heading strong{color:#203550;font-size:12px}
