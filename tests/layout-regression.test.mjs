@@ -447,8 +447,9 @@ test("task manager exposes count-labelled status filters and a clear-filter empt
   assert.match(taskPage, /role="group" aria-label="Filter tasks by status"/);
   assert.match(taskPage, /aria-pressed=\{taskFilter === filter\.value\}/);
   assert.match(taskPage, /Showing \{filtered\.length\} of \{tasks\.length\} tasks/);
-  assert.match(taskPage, /onClick=\{\(\) => setTaskFilter\('all'\)\}/);
-  assert.match(taskPage, /Show all tasks/);
+  assert.match(taskPage, /const clearTaskFilters = \(\) => \{ setTaskSearch\(''\); setTaskFilter\('all'\); \}/);
+  assert.match(taskPage, /onClick=\{clearTaskFilters\}/);
+  assert.match(taskPage, /action=\{hasTaskFilters \? 'Clear filters' : undefined\}/);
   assert.match(globalCss, /\.task-filter-chips\{display:flex;min-width:0;flex:1/);
   assert.match(globalCss, /\.task-filter-chip:focus-visible/);
   assert.match(globalCss, /@media\(max-width:700px\)\{\.task-filter-toolbar/);
@@ -576,4 +577,24 @@ test("follow-up task directory searches task details and agent while preserving 
   assert.match(globalCss, /\.task-directory-toolbar\{display:grid/);
   assert.match(globalCss, /\.task-search-field:focus-within/);
   assert.match(globalCss, /@media\(max-width:640px\)\{\.task-directory-toolbar/);
+});
+
+
+test("unified inbox searches conversation, assigned agent and channel while preserving all filters", () => {
+  const inboxStart = app.indexOf("if (page === 'inbox')");
+  const inboxEnd = app.indexOf("if (page === 'approvals')", inboxStart);
+  const inboxPage = app.slice(inboxStart, inboxEnd);
+  assert.match(app, /const \[inboxSearch, setInboxSearch\] = useState\(''\)/);
+  assert.match(inboxPage, /const normalizedInboxSearch = inboxSearch\.trim\(\)\.toLowerCase\(\)/);
+  assert.match(inboxPage, /\[item\.subject, agentName\(item\.agent_id\), channelLabel\]/);
+  assert.match(inboxPage, /return matchesSearch[\s\S]*inboxChannelFilter[\s\S]*inboxAgentFilter[\s\S]*inboxStatusFilter/);
+  assert.match(inboxPage, /aria-label="Search conversations"/);
+  assert.match(inboxPage, /aria-label="Clear conversation search"/);
+  assert.match(inboxPage, /\{visibleConversations\.length\} of \{conversations\.length\} conversations/);
+  assert.match(inboxPage, /const clearInboxFilters = \(\) => \{[\s\S]*setInboxSearch\(''\)/);
+  assert.match(inboxPage, /No matching conversations/);
+  assert.match(inboxPage, /Try another search or filter/);
+  assert.match(globalCss, /\.inbox-search-field\{display:flex/);
+  assert.match(globalCss, /\.inbox-search-field:focus-within/);
+  assert.match(globalCss, /@media\(max-width:560px\)[\s\S]*?\.inbox-search-field input\{font-size:16px\}/);
 });

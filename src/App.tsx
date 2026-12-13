@@ -363,6 +363,7 @@ export default function App() {
   const [channelSetupResult, setChannelSetupResult] = useState<{ channelType: AgentflowChannel; setup: Record<string, unknown> } | null>(null);
   const [channelHealth, setChannelHealth] = useState<Record<string, { status: string; message: string; checkedAt: string; details?: Record<string, unknown> }>>({});
 
+  const [inboxSearch, setInboxSearch] = useState('');
   const [inboxChannelFilter, setInboxChannelFilter] = useState('all');
   const [inboxAgentFilter, setInboxAgentFilter] = useState('all');
   const [inboxStatusFilter, setInboxStatusFilter] = useState('all');
@@ -1891,7 +1892,61 @@ export default function App() {
         </>}
       </section>}</section></div>)}</>
 
-    if (page === 'inbox') { const visibleConversations = conversations.filter((item) => (inboxChannelFilter === 'all' || channels.find((c) => c.id === itemChannelId(item))?.id === inboxChannelFilter) && (inboxAgentFilter === 'all' || item.agent_id === inboxAgentFilter) && (inboxStatusFilter === 'all' || item.status === inboxStatusFilter)); const activeInboxFilters = [inboxChannelFilter, inboxAgentFilter, inboxStatusFilter].filter((value) => value !== 'all').length; const clearInboxFilters = () => { setInboxChannelFilter('all'); setInboxAgentFilter('all'); setInboxStatusFilter('all'); }; return <><PageHeading eyebrow="UNIFIED CUSTOMER MESSAGES" title="One inbox for every channel." text="Review website, Telegram, WhatsApp and X conversations together." action={<span className="count-pill">{visibleConversations.length} of {conversations.length} conversations</span>} /><section className="panel inbox-filter-panel" aria-label="Inbox filters"><div className="inbox-filter-heading"><div><strong>Filter conversations</strong><small>{activeInboxFilters ? activeInboxFilters + ' active filter' + (activeInboxFilters === 1 ? '' : 's') : 'Showing every conversation'}</small></div>{activeInboxFilters > 0 && <button type="button" className="button ghost small" onClick={clearInboxFilters}>Clear filters</button>}</div><div className="inbox-filter-grid"><label>Channel<select value={inboxChannelFilter} onChange={e=>setInboxChannelFilter(e.target.value)}><option value="all">All channels</option>{channels.map(c=><option key={c.id} value={c.id}>{c.display_name}</option>)}</select></label><label>Agent<select value={inboxAgentFilter} onChange={e=>setInboxAgentFilter(e.target.value)}><option value="all">All agents</option>{agents.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label><label>Status<select value={inboxStatusFilter} onChange={e=>setInboxStatusFilter(e.target.value)}><option value="all">All statuses</option><option value="open">Open</option><option value="waiting">Waiting</option><option value="closed">Closed</option></select></label></div></section><div className={"inbox panel " + (conversation ? "conversation-open" : "conversation-list-open")}><div className="conversation-list">{visibleConversations.length ? visibleConversations.map((item) => <button className={'conversation-item ' + (conversation?.id === item.id ? 'selected' : '')} key={item.id} onClick={() => void openConversation(item)}><div className="conversation-avatar"><MessageCircle size={16} /></div><div className="grow"><strong>{item.subject || 'New conversation'}</strong><small>{agentName(item.agent_id)} · {channels.find(c=>c.id===itemChannelId(item))?.display_name ?? 'Agent preview'} · {dateLabel(item.last_message_at ?? item.created_at)}</small></div><i className={'tiny-status ' + item.status} /></button>) : <div className="empty-inbox"><MessageSquare size={22} /><strong>No conversations match</strong><span>New messages from connected providers and channel tests appear here.</span></div>}</div><div className="conversation-view">{conversation ? <><div className="conversation-top"><div><strong>{conversation.subject || 'Conversation'}</strong><small>{agentName(conversation.agent_id)} · {channels.find(c=>c.id===itemChannelId(conversation))?.display_name ?? 'Agent preview'} · {pretty(conversation.status)}</small></div><button className="icon-button inbox-back-button" onClick={() => { setConversation(null); setMessages([]); }} aria-label="Back to conversation list"><ArrowLeft size={16} /><span>Back to conversations</span></button></div>{messages.length ? <div className="message-stack">{messages.map((item) => <div className={'message-bubble ' + item.role} key={item.id}><small>{pretty(item.role)}</small><p>{item.content}</p><small>{dateLabel(item.created_at)}</small></div>)}</div> : <div className="empty-inbox"><MessageSquare size={20} /><span>No messages are stored in this conversation.</span></div>}</> : <div className="empty-inbox large"><MessageCircle size={26} /><strong>Select a conversation</strong><span>Choose a conversation on the left to review its history.</span></div>}</div></div></>; }
+    if (page === 'inbox') {
+      const normalizedInboxSearch = inboxSearch.trim().toLowerCase();
+      const visibleConversations = conversations.filter((item) => {
+        const channelLabel = channels.find((channel) => channel.id === itemChannelId(item))?.display_name ?? 'Agent preview';
+        const matchesSearch = !normalizedInboxSearch || [item.subject, agentName(item.agent_id), channelLabel]
+          .some((value) => String(value ?? '').toLowerCase().includes(normalizedInboxSearch));
+        return matchesSearch
+          && (inboxChannelFilter === 'all' || itemChannelId(item) === inboxChannelFilter)
+          && (inboxAgentFilter === 'all' || item.agent_id === inboxAgentFilter)
+          && (inboxStatusFilter === 'all' || item.status === inboxStatusFilter);
+      });
+      const activeInboxFilters = [inboxChannelFilter, inboxAgentFilter, inboxStatusFilter].filter((value) => value !== 'all').length
+        + (normalizedInboxSearch ? 1 : 0);
+      const hasInboxFilters = activeInboxFilters > 0;
+      const clearInboxFilters = () => {
+        setInboxSearch('');
+        setInboxChannelFilter('all');
+        setInboxAgentFilter('all');
+        setInboxStatusFilter('all');
+      };
+      return <>
+        <PageHeading eyebrow="UNIFIED CUSTOMER MESSAGES" title="One inbox for every channel." text="Review website, Telegram, WhatsApp and X conversations together." action={<span className="count-pill">{visibleConversations.length} of {conversations.length} conversations</span>} />
+        <section className="panel inbox-filter-panel" aria-label="Inbox filters">
+          <div className="inbox-filter-heading">
+            <div><strong>Find conversations</strong><small>{hasInboxFilters ? activeInboxFilters + ' active filter' + (activeInboxFilters === 1 ? '' : 's') : 'Showing every conversation'}</small></div>
+            {hasInboxFilters && <button type="button" className="button ghost small" onClick={clearInboxFilters}>Clear filters</button>}
+          </div>
+          <label className="inbox-search-field">
+            <Search size={16} aria-hidden="true" />
+            <input type="search" aria-label="Search conversations" value={inboxSearch} onChange={(event) => setInboxSearch(event.target.value)} placeholder="Search conversation, agent or channel" />
+            {inboxSearch && <button type="button" className="icon-button inbox-search-clear" aria-label="Clear conversation search" onClick={() => setInboxSearch('')}><X size={14} /></button>}
+          </label>
+          <div className="inbox-filter-grid">
+            <label>Channel<select value={inboxChannelFilter} onChange={e=>setInboxChannelFilter(e.target.value)}><option value="all">All channels</option>{channels.map(c=><option key={c.id} value={c.id}>{c.display_name}</option>)}</select></label>
+            <label>Agent<select value={inboxAgentFilter} onChange={e=>setInboxAgentFilter(e.target.value)}><option value="all">All agents</option>{agents.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
+            <label>Status<select value={inboxStatusFilter} onChange={e=>setInboxStatusFilter(e.target.value)}><option value="all">All statuses</option><option value="open">Open</option><option value="waiting">Waiting</option><option value="closed">Closed</option></select></label>
+          </div>
+        </section>
+        <div className={"inbox panel " + (conversation ? "conversation-open" : "conversation-list-open")}>
+          <div className="conversation-list">
+            {visibleConversations.length ? visibleConversations.map((item) => <button className={'conversation-item ' + (conversation?.id === item.id ? 'selected' : '')} key={item.id} onClick={() => void openConversation(item)}>
+              <div className="conversation-avatar"><MessageCircle size={16} /></div>
+              <div className="grow"><strong>{item.subject || 'New conversation'}</strong><small>{agentName(item.agent_id)} · {channels.find(c=>c.id===itemChannelId(item))?.display_name ?? 'Agent preview'} · {dateLabel(item.last_message_at ?? item.created_at)}</small></div>
+              <i className={'tiny-status ' + item.status} />
+            </button>) : <div className="empty-inbox">
+              <MessageSquare size={22} />
+              <strong>{conversations.length === 0 ? 'No conversations yet' : 'No matching conversations'}</strong>
+              <span>{conversations.length === 0 ? 'Messages from your connected channels will appear here.' : 'Try another search or filter, or clear filters to see every conversation.'}</span>
+              {hasInboxFilters && <button type="button" className="button ghost small" onClick={clearInboxFilters}>Clear filters</button>}
+            </div>}
+          </div>
+          <div className="conversation-view">{conversation ? <><div className="conversation-top"><div><strong>{conversation.subject || 'Conversation'}</strong><small>{agentName(conversation.agent_id)} · {channels.find(c=>c.id===itemChannelId(conversation))?.display_name ?? 'Agent preview'} · {pretty(conversation.status)}</small></div><button className="icon-button inbox-back-button" onClick={() => { setConversation(null); setMessages([]); }} aria-label="Back to conversation list"><ArrowLeft size={16} /><span>Back to conversations</span></button></div>{messages.length ? <div className="message-stack">{messages.map((item) => <div className={'message-bubble ' + item.role} key={item.id}><small>{pretty(item.role)}</small><p>{item.content}</p><small>{dateLabel(item.created_at)}</small></div>)}</div> : <div className="empty-inbox"><MessageSquare size={20} /><span>No messages are stored in this conversation.</span></div>}</> : <div className="empty-inbox large"><MessageCircle size={26} /><strong>Select a conversation</strong><span>Choose a conversation on the left to review its history.</span></div>}</div>
+        </div>
+      </>;
+    }
 
     if (page === 'approvals') return <><PageHeading eyebrow="ACTION APPROVALS" title="Review important actions." text="Your agents ask before making changes that need your permission." action={<span className="count-pill">{pendingApprovals} waiting</span>} /><section className="panel">{approvals.length ? approvals.map((item) => <div className="approval-row" key={item.id}><div className="approval-symbol"><ShieldCheck size={18} /></div><div className="grow"><strong>{item.action_summary}</strong><small>{agentName(item.agent_id)} · {dateLabel(item.created_at)}</small></div><StatusTag value={item.status} />{item.status === 'pending' && (role === 'owner' || role === 'admin') && <div className="approval-actions"><button className="button approve small" onClick={() => void decideApproval(item, 'approve')}><Check size={13} /> Approve</button><button className="button reject small" onClick={() => void decideApproval(item, 'reject')}>Reject</button></div>}</div>) : <Empty icon={ShieldCheck} title="Approval queue is clear" text="Sensitive action requests will appear here for an owner or admin to review." />}</section></>;
 
