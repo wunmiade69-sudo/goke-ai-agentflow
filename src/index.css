@@ -1685,3 +1685,17 @@ body{overflow-x:clip}
 .inbox-reply-notice.error{color:#9b3434;background:#fff1f1}
 .inbox-reply-unavailable{margin-top:12px;padding:11px 12px;border:1px dashed var(--line);border-radius:10px;color:var(--muted);font-size:11px;line-height:1.5;background:var(--surface-muted,#f8fafc)}
 @media(max-width:560px){.inbox-reply-composer{padding:11px}.inbox-reply-actions{align-items:stretch}.inbox-reply-actions .button{width:100%;justify-content:center}.inbox-reply-heading{align-items:flex-start;flex-direction:column}}
+
+
+/* Mobile Inbox conversation focus mode: show either the conversation list or its selected thread. */
+@media(max-width:600px){
+  .inbox.conversation-open{grid-template-columns:minmax(0,1fr);min-height:0}
+  .inbox.conversation-open .conversation-list{display:none}
+  .inbox.conversation-open .conversation-view{min-width:0;min-height:max(360px,58dvh)}
+  .inbox.conversation-open .conversation-top{align-items:flex-start;gap:10px;padding:13px 14px}
+  .inbox.conversation-open .conversation-top>div{min-width:0;overflow-wrap:anywhere}
+  .inbox.conversation-open .conversation-top small{line-height:1.45}
+  .inbox.conversation-open .inbox-back-button{min-height:40px;flex:0 0 auto}
+  .inbox.conversation-open .message-stack{gap:11px;padding:14px}
+  .inbox.conversation-open .message-bubble{max-width:min(90%,500px)}
+}
