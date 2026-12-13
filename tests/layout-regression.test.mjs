@@ -449,7 +449,7 @@ test("task manager exposes count-labelled status filters and a clear-filter empt
   assert.match(taskPage, /Showing \{filtered\.length\} of \{tasks\.length\} tasks/);
   assert.match(taskPage, /const clearTaskFilters = \(\) => \{ setTaskSearch\(''\); setTaskFilter\('all'\); \}/);
   assert.match(taskPage, /onClick=\{clearTaskFilters\}/);
-  assert.match(taskPage, /Show all tasks/);
+  assert.match(taskPage, /action=\{hasTaskFilters \? 'Clear filters' : undefined\}/);
   assert.match(globalCss, /\.task-filter-chips\{display:flex;min-width:0;flex:1/);
   assert.match(globalCss, /\.task-filter-chip:focus-visible/);
   assert.match(globalCss, /@media\(max-width:700px\)\{\.task-filter-toolbar/);
