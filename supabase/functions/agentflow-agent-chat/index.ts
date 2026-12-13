@@ -2,6 +2,7 @@ import { withSupabase } from 'npm:@supabase/server';
 import { estimateProviderCost } from '../_shared/provider-cost.ts';
 import { calculateTrialCreditRemaining, summarizeUsageCosts } from '../_shared/usage-summary.ts';
 import { shouldUseFreeFallback } from '../_shared/provider-fallback.ts';
+import { countProviderInputTokens, estimateProviderInputTokens } from '../_shared/provider-token-count.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -25,6 +26,7 @@ type ProviderResult = {
   searchProvider?: string;
   provider?: string;
   model?: string;
+  usageAvailable?: boolean;
 };
 type ConversationTurn = { role: 'user' | 'assistant'; content: string };
 type RequestBody = {
@@ -284,6 +286,7 @@ async function callOpenAI(key: string, model: string, system: string, message: s
   return {
     reply: typeof responseMessage.content === 'string' ? responseMessage.content.trim() : '',
     inputTokens: data.usage?.prompt_tokens ?? 0, outputTokens: data.usage?.completion_tokens ?? 0,
+    usageAvailable: Number.isFinite(Number(data.usage?.prompt_tokens)) && Number.isFinite(Number(data.usage?.completion_tokens)),
     finishReason: String(data.choices?.[0]?.finish_reason ?? ''),
     toolCalls: (responseMessage.tool_calls ?? []).slice(0, 4).map((call: any) => ({
       id: String(call.id ?? crypto.randomUUID()), name: String(call.function?.name ?? ''), arguments: parseToolArguments(call.function?.arguments)
@@ -305,6 +308,7 @@ async function callAnthropic(key: string, model: string, system: string, message
   return {
     reply: (data.content ?? []).filter((part: any) => part.type === 'text').map((part: any) => part.text ?? '').join('\n').trim(),
     inputTokens: data.usage?.input_tokens ?? 0, outputTokens: data.usage?.output_tokens ?? 0,
+    usageAvailable: Number.isFinite(Number(data.usage?.input_tokens)) && Number.isFinite(Number(data.usage?.output_tokens)),
     finishReason: String(data.stop_reason ?? ''),
     toolCalls: (data.content ?? []).filter((part: any) => part.type === 'tool_use').slice(0, 4).map((part: any) => ({
       id: String(part.id ?? crypto.randomUUID()), name: String(part.name ?? ''), arguments: parseToolArguments(part.input)
@@ -324,6 +328,7 @@ async function callOpenRouterFree(key: string, system: string, message: string, 
   return {
     reply: typeof responseMessage.content === 'string' ? responseMessage.content.trim() : '',
     inputTokens: data.usage?.prompt_tokens ?? 0, outputTokens: data.usage?.completion_tokens ?? 0,
+    usageAvailable: Number.isFinite(Number(data.usage?.prompt_tokens)) && Number.isFinite(Number(data.usage?.completion_tokens)),
     finishReason: String(data.choices?.[0]?.finish_reason ?? ''), toolCalls: [],
     provider: 'openrouter', model: String(data.model ?? 'openrouter/free')
   };
@@ -349,7 +354,9 @@ async function callGoogle(key: string, model: string, system: string, message: s
   const parts = data.candidates?.[0]?.content?.parts ?? [];
   return {
     reply: parts.filter((part: any) => typeof part.text === 'string').map((part: any) => part.text).join('\n').trim(),
-    inputTokens: data.usageMetadata?.promptTokenCount ?? 0, outputTokens: data.usageMetadata?.candidatesTokenCount ?? 0,
+    inputTokens: (data.usageMetadata?.promptTokenCount ?? 0) + (data.usageMetadata?.toolUsePromptTokenCount ?? 0),
+    outputTokens: (data.usageMetadata?.candidatesTokenCount ?? 0) + (data.usageMetadata?.thoughtsTokenCount ?? 0),
+    usageAvailable: Number.isFinite(Number(data.usageMetadata?.promptTokenCount)) && Number.isFinite(Number(data.usageMetadata?.candidatesTokenCount)),
     finishReason: String(data.candidates?.[0]?.finishReason ?? ''),
     toolCalls: parts.filter((part: any) => part.functionCall).slice(0, 4).map((part: any) => ({
       id: crypto.randomUUID(), name: String(part.functionCall.name ?? ''), arguments: parseToolArguments(part.functionCall.args)
