@@ -300,6 +300,10 @@ export default function App() {
   const [usagePolicyDraft, setUsagePolicyDraft] = useState<UsageAllowanceDraft>({ maxMonthlyAiRequests: '', maxMonthlyAiTokens: '', maxMonthlyEstimatedSpendUsd: '', warningThresholds: '50,80,90,100', enforcementMode: 'off' });
   const [usagePolicyAlertsEnabled, setUsagePolicyAlertsEnabled] = useState(true);
   const [usagePolicySaving, setUsagePolicySaving] = useState(false);
+  const [usagePolicyOpen, setUsagePolicyOpen] = useState(false);
+  const usagePolicyDialogRef = useRef<HTMLElement>(null);
+  const usagePolicyTriggerRef = useRef<HTMLButtonElement>(null);
+  const usagePolicySavingRef = useRef(false);
   const [usagePolicyNotice, setUsagePolicyNotice] = useState('');
   const [planAllowanceDrafts, setPlanAllowanceDrafts] = useState<Record<string, UsageAllowanceDraft>>({});
   const [planAllowanceSaving, setPlanAllowanceSaving] = useState('');
@@ -531,6 +535,46 @@ export default function App() {
   }, [knowledgeFormOpen, role]);
 
   useEffect(() => {
+    if (!usagePolicyOpen || (role !== 'owner' && role !== 'admin')) return;
+    const previousBodyOverflow = document.body.style.overflow;
+    const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    document.body.style.overflow = 'hidden';
+    const dialog = usagePolicyDialogRef.current;
+    const firstFocusable = dialog?.querySelector<HTMLElement>('.usage-policy-form input, .usage-policy-form select, button:not([disabled])');
+    firstFocusable?.focus();
+    const focusableSelector = 'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+    const keepFocusInDialog = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        if (!usagePolicySavingRef.current) setUsagePolicyOpen(false);
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const activeDialog = usagePolicyDialogRef.current;
+      if (!activeDialog) return;
+      const focusable = Array.from(activeDialog.querySelectorAll<HTMLElement>(focusableSelector));
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (!first || !last) {
+        event.preventDefault();
+        activeDialog.focus();
+      } else if (event.shiftKey && (document.activeElement === first || !activeDialog.contains(document.activeElement))) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (document.activeElement === last || !activeDialog.contains(document.activeElement))) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    window.addEventListener('keydown', keepFocusInDialog);
+    return () => {
+      document.body.style.overflow = previousBodyOverflow;
+      window.removeEventListener('keydown', keepFocusInDialog);
+      if (previouslyFocused?.isConnected) previouslyFocused.focus();
+    };
+  }, [usagePolicyOpen, role]);
+
+  useEffect(() => {
     let alive = true;
     supabase.auth.getSession().then(({ data }) => {
       if (alive) { setSession(data.session); setAuthLoading(false); }
@@ -646,6 +690,7 @@ export default function App() {
     if (!org || (role !== 'owner' && role !== 'admin')) return;
     const thresholds = usagePolicyDraft.warningThresholds.split(',').map((value) => Number(value.trim())).filter(Number.isFinite);
     if (thresholds.length < 1 || thresholds.length > 5) { setUsagePolicyNotice('Enter between one and five warning percentages.'); return; }
+    usagePolicySavingRef.current = true;
     setUsagePolicySaving(true); setUsagePolicyNotice('');
     const { data, error: invokeError } = await supabase.functions.invoke('agentflow-agent-chat', {
       body: {
@@ -657,8 +702,14 @@ export default function App() {
         alertsEnabled: usagePolicyAlertsEnabled
       }
     });
-    if (invokeError || data?.error) setUsagePolicyNotice(await responseErrorMessage(invokeError) || data?.error || 'We could not save your usage settings.');
-    else { setUsagePolicyNotice('Usage budget and alert settings saved.'); if (org) void loadUsageSummary(org.id); }
+    if (invokeError || data?.error) {
+      setUsagePolicyNotice(await responseErrorMessage(invokeError) || data?.error || 'We could not save your usage settings.');
+    } else {
+      setUsagePolicyNotice('Usage budget and alert settings saved.');
+      setUsagePolicyOpen(false);
+      if (org) void loadUsageSummary(org.id);
+    }
+    usagePolicySavingRef.current = false;
     setUsagePolicySaving(false);
   }
 
@@ -1689,21 +1740,45 @@ export default function App() {
           </> : <Notice kind="info">Monthly usage is not available at the moment. Refresh to try again.</Notice>}
         </section>
 
-        {monthlyUsage && <section className="panel">
-          <PanelTitle eyebrow="BUSINESS CONTROLS" title="Monthly budget and spending alerts" />
-          <p className="muted usage-policy-intro">Set lower limits for this business, choose when you want warnings, or opt into blocking new AI requests when a limit is reached. Blank values inherit the plan allowance. You cannot raise limits above your plan.</p>
-          <form className="usage-policy-form" onSubmit={saveUsagePolicy}>
-            <label>Monthly AI request allowance <span className="optional-label">Optional</span><input type="number" min="1" step="1" value={usagePolicyDraft.maxMonthlyAiRequests} onChange={(event) => setUsagePolicyDraft({ ...usagePolicyDraft, maxMonthlyAiRequests: event.target.value })} placeholder={monthlyUsage.planAllowance?.max_monthly_ai_requests == null ? 'Unlimited by plan' : String(monthlyUsage.planAllowance.max_monthly_ai_requests)} /><small className="field-help">Counts successful and failed AI requests.</small></label>
-            <label>Monthly AI token allowance <span className="optional-label">Optional</span><input type="number" min="1" step="1" value={usagePolicyDraft.maxMonthlyAiTokens} onChange={(event) => setUsagePolicyDraft({ ...usagePolicyDraft, maxMonthlyAiTokens: event.target.value })} placeholder={monthlyUsage.planAllowance?.max_monthly_ai_tokens == null ? 'Unlimited by plan' : String(monthlyUsage.planAllowance.max_monthly_ai_tokens)} /><small className="field-help">Input and output tokens combined.</small></label>
-            <label>Monthly estimated spending budget (USD) <span className="optional-label">Optional</span><input type="number" min="0.01" step="0.01" value={usagePolicyDraft.maxMonthlyEstimatedSpendUsd} onChange={(event) => setUsagePolicyDraft({ ...usagePolicyDraft, maxMonthlyEstimatedSpendUsd: event.target.value })} placeholder={monthlyUsage.planAllowance?.max_monthly_estimated_spend_usd == null ? 'No spending cap' : String(monthlyUsage.planAllowance.max_monthly_estimated_spend_usd)} /><small className="field-help">Only verified model prices count toward this estimate. Unknown model prices cannot be safely hard-blocked.</small></label>
-            <label>Send alerts at (%)<input value={usagePolicyDraft.warningThresholds} onChange={(event) => setUsagePolicyDraft({ ...usagePolicyDraft, warningThresholds: event.target.value })} placeholder="50,80,90,100" /><small className="field-help">Comma-separated percentages, such as 50,80,90,100.</small></label>
-            <label>When a limit is reached<select value={usagePolicyDraft.enforcementMode} onChange={(event) => setUsagePolicyDraft({ ...usagePolicyDraft, enforcementMode: event.target.value as UsageAllowanceDraft['enforcementMode'] })}><option value="off">No blocking — alert toggle controls warnings</option><option value="warn">Warn when a limit is reached; keep agents running</option><option value="block">Block new requests before provider calls</option></select></label>
-            <label className="usage-alert-toggle"><input type="checkbox" checked={usagePolicyAlertsEnabled} onChange={(event) => setUsagePolicyAlertsEnabled(event.target.checked)} /> Enable in-app usage alerts</label>
-            <div className="form-actions"><button className="button primary" disabled={usagePolicySaving}>{usagePolicySaving ? 'Saving budget…' : 'Save budget and alerts'}</button></div>
-          </form>
-          {usagePolicyNotice && <Notice kind={usagePolicyNotice.toLowerCase().includes('saved') ? 'success' : 'info'}>{usagePolicyNotice}</Notice>}
-          <Notice kind="info">Current mode: {monthlyUsage.effectiveLimits?.enforcementMode === 'block' ? 'Hard limits are enabled.' : monthlyUsage.effectiveLimits?.enforcementMode === 'warn' ? 'Warnings only; AI requests continue.' : 'No hard limits are active.'} Cost controls use an estimate where supported, not the provider’s live invoice.</Notice>
-        </section>}
+        {monthlyUsage && <>
+          <section className="panel usage-policy-summary">
+            <PanelTitle
+              eyebrow="BUSINESS CONTROLS"
+              title="Monthly budget and spending alerts"
+              action={<button ref={usagePolicyTriggerRef} type="button" className="button primary small" onClick={() => { setUsagePolicyNotice(''); setUsagePolicyOpen(true); }} aria-haspopup="dialog" aria-expanded={usagePolicyOpen}><Settings size={14} /> Manage budget</button>}
+            />
+            <p className="muted usage-policy-intro">Set optional limits for this business, choose when to receive warnings, and decide whether new AI requests should stop when a limit is reached. Blank values inherit the plan allowance.</p>
+            <Notice kind="info">Current mode: {monthlyUsage.effectiveLimits?.enforcementMode === 'block' ? 'Hard limits are enabled.' : monthlyUsage.effectiveLimits?.enforcementMode === 'warn' ? 'Warnings only; AI requests continue.' : 'No hard limits are active.'} Cost controls use an estimate where supported, not the provider’s live invoice.</Notice>
+            {usagePolicyNotice && !usagePolicyOpen && <Notice kind={usagePolicyNotice.toLowerCase().includes('saved') ? 'success' : 'error'}>{usagePolicyNotice}</Notice>}
+          </section>
+          {usagePolicyOpen && (role === 'owner' || role === 'admin') && <div className="modal-backdrop usage-policy-backdrop" onClick={(event) => { if (event.target === event.currentTarget && !usagePolicySavingRef.current) setUsagePolicyOpen(false); }}>
+            <section ref={usagePolicyDialogRef} className="modal-card usage-policy-dialog" role="dialog" aria-modal="true" aria-labelledby="usage-policy-title" aria-describedby="usage-policy-description" tabIndex={-1}>
+              <div className="modal-heading">
+                <div>
+                  <div className="eyebrow">BUSINESS CONTROLS</div>
+                  <h2 id="usage-policy-title">Manage monthly AI budget</h2>
+                  <p id="usage-policy-description" className="muted">Choose the limits and alerts for this business. Plan-level limits remain the maximum allowed.</p>
+                </div>
+                <button type="button" className="icon-button" aria-label="Close monthly AI budget dialog" disabled={usagePolicySaving} onClick={() => setUsagePolicyOpen(false)}><X size={17} /></button>
+              </div>
+              <p className="muted usage-policy-intro">Set lower limits for this business, choose when you want warnings, or opt into blocking new AI requests when a limit is reached. Blank values inherit the plan allowance. You cannot raise limits above your plan.</p>
+              <form className="usage-policy-form" onSubmit={saveUsagePolicy}>
+                <label>Monthly AI request allowance <span className="optional-label">Optional</span><input type="number" min="1" step="1" value={usagePolicyDraft.maxMonthlyAiRequests} onChange={(event) => setUsagePolicyDraft({ ...usagePolicyDraft, maxMonthlyAiRequests: event.target.value })} placeholder={monthlyUsage.planAllowance?.max_monthly_ai_requests == null ? 'Unlimited by plan' : String(monthlyUsage.planAllowance.max_monthly_ai_requests)} /><small className="field-help">Counts successful and failed AI requests.</small></label>
+                <label>Monthly AI token allowance <span className="optional-label">Optional</span><input type="number" min="1" step="1" value={usagePolicyDraft.maxMonthlyAiTokens} onChange={(event) => setUsagePolicyDraft({ ...usagePolicyDraft, maxMonthlyAiTokens: event.target.value })} placeholder={monthlyUsage.planAllowance?.max_monthly_ai_tokens == null ? 'Unlimited by plan' : String(monthlyUsage.planAllowance.max_monthly_ai_tokens)} /><small className="field-help">Input and output tokens combined.</small></label>
+                <label>Monthly estimated spending budget (USD) <span className="optional-label">Optional</span><input type="number" min="0.01" step="0.01" value={usagePolicyDraft.maxMonthlyEstimatedSpendUsd} onChange={(event) => setUsagePolicyDraft({ ...usagePolicyDraft, maxMonthlyEstimatedSpendUsd: event.target.value })} placeholder={monthlyUsage.planAllowance?.max_monthly_estimated_spend_usd == null ? 'No spending cap' : String(monthlyUsage.planAllowance.max_monthly_estimated_spend_usd)} /><small className="field-help">Only verified model prices count toward this estimate. Unknown model prices cannot be safely hard-blocked.</small></label>
+                <label>Send alerts at (%)<input value={usagePolicyDraft.warningThresholds} onChange={(event) => setUsagePolicyDraft({ ...usagePolicyDraft, warningThresholds: event.target.value })} placeholder="50,80,90,100" /><small className="field-help">Comma-separated percentages, such as 50,80,90,100.</small></label>
+                <label>When a limit is reached<select value={usagePolicyDraft.enforcementMode} onChange={(event) => setUsagePolicyDraft({ ...usagePolicyDraft, enforcementMode: event.target.value as UsageAllowanceDraft['enforcementMode'] })}><option value="off">No blocking — alert toggle controls warnings</option><option value="warn">Warn when a limit is reached; keep agents running</option><option value="block">Block new requests before provider calls</option></select></label>
+                <label className="usage-alert-toggle"><input type="checkbox" checked={usagePolicyAlertsEnabled} onChange={(event) => setUsagePolicyAlertsEnabled(event.target.checked)} /> Enable in-app usage alerts</label>
+                <div className="form-actions">
+                  <button type="button" className="button ghost" disabled={usagePolicySaving} onClick={() => setUsagePolicyOpen(false)}>Cancel</button>
+                  <button className="button primary" disabled={usagePolicySaving}>{usagePolicySaving ? 'Saving budget…' : 'Save budget and alerts'}</button>
+                </div>
+              </form>
+              {usagePolicyNotice && <Notice kind={usagePolicyNotice.toLowerCase().includes('saved') ? 'success' : 'error'}>{usagePolicyNotice}</Notice>}
+              <Notice kind="info">Cost controls use estimated supported-model prices, not a live provider invoice. Blank values inherit your plan’s allowance.</Notice>
+            </section>
+          </div>}
+        </>}
 
         {monthlyUsage?.alerts?.length ? <section className="panel">
           <PanelTitle eyebrow="USAGE NOTICES" title="Spending and allowance alerts" action={<span className="count-pill">{monthlyUsage.alerts.filter((alert) => !alert.acknowledged_at).length} unread</span>} />
