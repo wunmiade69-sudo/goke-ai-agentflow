@@ -559,3 +559,21 @@ test("customer directory legacy search regression matches the current clear-filt
   const customerPage = app.slice(app.indexOf("if (page === 'customers')"), app.indexOf("if (page === 'tasks')"));
   assert.match(customerPage, /or clear your filters/);
 });
+
+
+test("follow-up task directory searches task details and agent while preserving status filters", () => {
+  const taskPage = app.slice(app.indexOf("if (page === 'tasks')"), app.indexOf("if (page === 'knowledge')"));
+  assert.match(app, /const \[taskSearch, setTaskSearch\] = useState\(''\)/);
+  assert.match(taskPage, /const normalizedTaskSearch = taskSearch\.trim\(\)\.toLowerCase\(\)/);
+  assert.match(taskPage, /agentName\(item\.agent_id\)/);
+  assert.match(taskPage, /return matchesStatus && matchesSearch/);
+  assert.match(taskPage, /aria-label="Search follow-up tasks"/);
+  assert.match(taskPage, /Showing \{filtered\.length\} of \{tasks\.length\} tasks/);
+  assert.match(taskPage, /aria-pressed=\{taskFilter === filter\.value\}/);
+  assert.match(taskPage, /const clearTaskFilters = \(\) => \{ setTaskSearch\(''\); setTaskFilter\('all'\); \}/);
+  assert.match(taskPage, /No matching tasks/);
+  assert.match(taskPage, /onClick=\{clearTaskFilters\}/);
+  assert.match(globalCss, /\.task-directory-toolbar\{display:grid/);
+  assert.match(globalCss, /\.task-search-field:focus-within/);
+  assert.match(globalCss, /@media\(max-width:640px\)\{\.task-directory-toolbar/);
+});
