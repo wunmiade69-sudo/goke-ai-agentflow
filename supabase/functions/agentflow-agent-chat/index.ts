@@ -27,6 +27,8 @@ type ProviderResult = {
   provider?: string;
   model?: string;
   usageAvailable?: boolean;
+  cachedInputTokens?: number;
+  cacheWriteInputTokens?: number;
 };
 type ConversationTurn = { role: 'user' | 'assistant'; content: string };
 type RequestBody = {
@@ -286,6 +288,7 @@ async function callOpenAI(key: string, model: string, system: string, message: s
   return {
     reply: typeof responseMessage.content === 'string' ? responseMessage.content.trim() : '',
     inputTokens: data.usage?.prompt_tokens ?? 0, outputTokens: data.usage?.completion_tokens ?? 0,
+    cachedInputTokens: Math.max(0, Number(data.usage?.prompt_tokens_details?.cached_tokens) || 0),
     usageAvailable: Number.isFinite(Number(data.usage?.prompt_tokens)) && Number.isFinite(Number(data.usage?.completion_tokens)),
     finishReason: String(data.choices?.[0]?.finish_reason ?? ''),
     toolCalls: (responseMessage.tool_calls ?? []).slice(0, 4).map((call: any) => ({
@@ -307,7 +310,12 @@ async function callAnthropic(key: string, model: string, system: string, message
   if (!response.ok) throw new ProviderHttpError('anthropic', response.status, data.error?.message ?? 'Anthropic request failed');
   return {
     reply: (data.content ?? []).filter((part: any) => part.type === 'text').map((part: any) => part.text ?? '').join('\n').trim(),
-    inputTokens: data.usage?.input_tokens ?? 0, outputTokens: data.usage?.output_tokens ?? 0,
+    inputTokens: (data.usage?.input_tokens ?? 0)
+      + (data.usage?.cache_read_input_tokens ?? 0)
+      + (data.usage?.cache_creation_input_tokens ?? 0),
+    outputTokens: data.usage?.output_tokens ?? 0,
+    cachedInputTokens: data.usage?.cache_read_input_tokens ?? 0,
+    cacheWriteInputTokens: data.usage?.cache_creation_input_tokens ?? 0,
     usageAvailable: Number.isFinite(Number(data.usage?.input_tokens)) && Number.isFinite(Number(data.usage?.output_tokens)),
     finishReason: String(data.stop_reason ?? ''),
     toolCalls: (data.content ?? []).filter((part: any) => part.type === 'tool_use').slice(0, 4).map((part: any) => ({
@@ -356,6 +364,7 @@ async function callGoogle(key: string, model: string, system: string, message: s
     reply: parts.filter((part: any) => typeof part.text === 'string').map((part: any) => part.text).join('\n').trim(),
     inputTokens: (data.usageMetadata?.promptTokenCount ?? 0) + (data.usageMetadata?.toolUsePromptTokenCount ?? 0),
     outputTokens: (data.usageMetadata?.candidatesTokenCount ?? 0) + (data.usageMetadata?.thoughtsTokenCount ?? 0),
+    cachedInputTokens: data.usageMetadata?.cachedContentTokenCount ?? 0,
     usageAvailable: Number.isFinite(Number(data.usageMetadata?.promptTokenCount)) && Number.isFinite(Number(data.usageMetadata?.candidatesTokenCount)),
     finishReason: String(data.candidates?.[0]?.finishReason ?? ''),
     toolCalls: parts.filter((part: any) => part.functionCall).slice(0, 4).map((part: any) => ({
@@ -1308,7 +1317,7 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
   let currentCallReservedCostUsd = projectedCost.usd;
   const providerCostBreakdown: Array<{
     provider: string; model: string; input_tokens: number; output_tokens: number; total_tokens: number;
-    estimated_cost_usd: number; cost_source: string | null; call_count: number; continuation_call_count: number; token_count_method: string;
+    cached_input_tokens: number; cache_write_input_tokens: number; estimated_cost_usd: number; cost_source: string | null; call_count: number; continuation_call_count: number; token_count_method: string;
   }> = [];
 
   async function ensureCallReservation(
@@ -1352,6 +1361,8 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
     callModel: string,
     inputTokens: number,
     outputTokens: number,
+    cachedInputTokens: number,
+    cacheWriteInputTokens: number,
     costUsd: number,
     costSource: string | null,
     tokenCountMethod: string,
@@ -1362,6 +1373,8 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
       existing.input_tokens += inputTokens;
       existing.output_tokens += outputTokens;
       existing.total_tokens += inputTokens + outputTokens;
+      existing.cached_input_tokens += cachedInputTokens;
+      existing.cache_write_input_tokens += cacheWriteInputTokens;
       existing.estimated_cost_usd = Number((existing.estimated_cost_usd + costUsd).toFixed(10));
       existing.call_count += 1;
       if (isContinuationCall) existing.continuation_call_count += 1;
@@ -1370,7 +1383,8 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
     } else {
       providerCostBreakdown.push({
         provider: callProvider, model: callModel, input_tokens: inputTokens, output_tokens: outputTokens,
-        total_tokens: inputTokens + outputTokens, estimated_cost_usd: costUsd, cost_source: costSource,
+        total_tokens: inputTokens + outputTokens, cached_input_tokens: cachedInputTokens,
+        cache_write_input_tokens: cacheWriteInputTokens, estimated_cost_usd: costUsd, cost_source: costSource,
         call_count: 1, continuation_call_count: isContinuationCall ? 1 : 0, token_count_method: tokenCountMethod
       });
     }
@@ -1502,14 +1516,16 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
       const actualOutputTokens = callResult.usageAvailable
         ? Math.max(0, Number(callResult.outputTokens) || 0)
         : (estimatedOutputText ? estimateProviderInputTokens({ systemPrompt: '', message: estimatedOutputText, history: [], tools: [] }) : 0);
-      const callCost = estimateProviderCost(callProvider, callModel, actualInputTokens, actualOutputTokens);
+      const cachedInputTokens = Math.max(0, Number(callResult.cachedInputTokens) || 0);
+      const cacheWriteInputTokens = Math.max(0, Number(callResult.cacheWriteInputTokens) || 0);
+      const callCost = estimateProviderCost(callProvider, callModel, actualInputTokens, actualOutputTokens, cachedInputTokens, cacheWriteInputTokens);
       if (callCost.usd === null) throw new Error('Provider returned a model without a verified cost rate.');
 
       const isContinuationCall = providerCallCount > 0;
       providerCallCount += 1;
       result.inputTokens += actualInputTokens;
       result.outputTokens += actualOutputTokens;
-      addProviderCost(callProvider, callModel, actualInputTokens, actualOutputTokens, callCost.usd, callCost.source, callInputTokenCount.method, isContinuationCall);
+      addProviderCost(callProvider, callModel, actualInputTokens, actualOutputTokens, cachedInputTokens, cacheWriteInputTokens, callCost.usd, callCost.source, callInputTokenCount.method, isContinuationCall);
       if (callResult.provider) activeProvider = callResult.provider;
       if (callResult.model) activeModel = callResult.model;
       result.finishReason = String(callResult.finishReason ?? '');
