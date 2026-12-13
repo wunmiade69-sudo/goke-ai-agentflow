@@ -374,3 +374,23 @@ test("channel provider picker is a mobile-safe bottom sheet with keyboard close 
   assert.match(pickerCss, /@media\(max-width:380px\)/);
   assert.match(app, /if \(event.key === 'Escape'\) \{ setChannelPickerOpen\(false\); setChannelSetupOpen\(false\); \}/);
 });
+
+
+test("Agent Studio form uses an accessible, independently scrollable dialog", () => {
+  assert.match(app, /className="modal-card agent-form-dialog" role="dialog" aria-modal="true" aria-labelledby="agent-form-title"/);
+  assert.match(app, /id="agent-form-title"/);
+  assert.match(app, /aria-label="Close agent form"/);
+  assert.match(app, /agent-form-backdrop[^]*!busy\) setAgentModal\(false\)/);
+  assert.match(globalCss, /agent-form-dialog>form[^]*overflow-y:auto/);
+  assert.match(globalCss, /agent-form-dialog .modal-actions[^]*position:sticky/);
+  assert.match(globalCss, /safe-area-inset-bottom/);
+});
+
+test("Agent Studio form becomes a safe-area-aware mobile bottom sheet", () => {
+  const styles = globalCss.split("Agent Studio: long configuration form")[1] ?? "";
+  assert.match(styles, /@media\(max-width:700px\)/);
+  assert.match(styles, /align-items:flex-end/);
+  assert.match(styles, /max-height:94dvh/);
+  assert.match(styles, /agent-form-dialog .form-grid\{grid-template-columns:1fr\}/);
+  assert.match(styles, /@media\(max-height:620px\) and \(max-width:700px\)/);
+});

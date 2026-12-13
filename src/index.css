@@ -1418,3 +1418,27 @@ body{overflow-x:clip}
  .channel-picker-card{min-height:unset}
 }
 @media(prefers-reduced-motion:reduce){.channel-picker-card{transition:none}}
+
+
+/* Agent Studio: long configuration form with a fixed action area and mobile sheet. */
+.agent-form-backdrop{z-index:85;display:flex;align-items:center;justify-content:center;padding:18px}
+.agent-form-dialog{display:flex;width:min(720px,100%);max-height:min(92dvh,940px);flex-direction:column;gap:0;overflow:hidden;padding:0}
+.agent-form-heading{position:relative;z-index:2;flex:0 0 auto;align-items:flex-start;margin:0;padding:22px 24px 16px;border-bottom:1px solid var(--line,#e7edf2);background:#fff}
+.agent-form-heading>div{display:grid;min-width:0;gap:5px}
+.agent-form-heading h2{margin:0}
+.agent-form-intro{margin:0;color:var(--muted,#788392);font-size:11px;line-height:1.5}
+.agent-form-dialog>form{display:flex;min-height:0;flex:1 1 auto;flex-direction:column;gap:13px;overflow-y:auto;overscroll-behavior:contain;padding:18px 24px 0;scrollbar-width:thin}
+.agent-form-dialog .modal-actions{position:sticky;bottom:0;z-index:1;flex:0 0 auto;margin:4px -24px 0;padding:13px 24px calc(13px + env(safe-area-inset-bottom));border-top:1px solid var(--line,#e7edf2);background:rgba(255,255,255,.97);backdrop-filter:blur(10px)}
+.agent-form-dialog .agent-controls-panel{min-width:0}
+@media(max-width:700px){
+ .agent-form-backdrop{align-items:flex-end;padding:0}
+ .agent-form-dialog{width:100%;max-height:94dvh;border:0;border-radius:22px 22px 0 0;padding-bottom:env(safe-area-inset-bottom)}
+ .agent-form-heading{padding:19px 17px 14px}
+ .agent-form-dialog>form{padding:15px 17px 0}
+ .agent-form-dialog .modal-actions{margin-right:-17px;margin-left:-17px;padding-right:17px;padding-left:17px}
+ .agent-form-dialog .form-grid{grid-template-columns:1fr}
+ .agent-form-dialog .modal-actions .button{min-height:44px}
+}
+@media(max-height:620px) and (max-width:700px){
+ .agent-form-dialog{max-height:98dvh;border-radius:16px 16px 0 0}
+}
