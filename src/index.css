@@ -1499,3 +1499,21 @@ body{overflow-x:clip}
 .task-filter-chip:focus-visible{outline:3px solid rgba(110,145,67,.35);outline-offset:2px}
 .task-filter-reset{flex:0 0 auto;min-height:34px}
 @media(max-width:700px){.task-filter-toolbar{align-items:stretch;gap:10px}.task-filter-heading{flex-direction:row;align-items:center;justify-content:space-between}.task-filter-chips{margin:0 -2px;padding:3px 2px 7px}.task-filter-reset{align-self:flex-start}}
+
+
+/* Business knowledge browser: searchable source list with compact type filters. */
+.knowledge-browser{display:grid;grid-template-columns:minmax(220px,1fr) auto auto;align-items:center;gap:10px;margin:0 0 15px;padding:0 0 14px;border-bottom:1px solid #edf1f6}
+.knowledge-search{display:flex;min-width:0;align-items:center;gap:9px;padding:0 11px;border:1px solid #e3e9ef;border-radius:10px;color:#8998a8;background:#fff}
+.knowledge-search:focus-within{border-color:#a9bd8b;box-shadow:0 0 0 3px rgba(139,169,101,.12)}
+.knowledge-search input{width:100%;min-width:0;height:40px;border:0;outline:none;color:#203550;background:transparent;font:inherit;font-size:11px}
+.knowledge-search input::placeholder{color:#a0adba}
+.knowledge-search-clear{width:29px;height:29px;flex:0 0 auto}
+.knowledge-source-filters{display:flex;align-items:center;gap:6px}
+.knowledge-source-filter{display:inline-flex;min-height:35px;align-items:center;gap:7px;padding:6px 9px;border:1px solid #e5eaf0;border-radius:9px;color:#65778a;background:#fff;font:inherit;font-size:10px;font-weight:700;white-space:nowrap;cursor:pointer}
+.knowledge-source-filter span{display:grid;min-width:19px;height:19px;place-items:center;padding:0 5px;border-radius:99px;color:#65788d;background:#f1f4f7;font-size:9px}
+.knowledge-source-filter.active{border-color:#d6e6c3;color:#4b662e;background:#f3f8ed}
+.knowledge-source-filter.active span{color:#4b662e;background:#e4efd7}
+.knowledge-source-filter:focus-visible{outline:3px solid rgba(110,145,67,.35);outline-offset:2px}
+.knowledge-filter-reset{white-space:nowrap}
+@media(max-width:900px){.knowledge-browser{grid-template-columns:minmax(0,1fr) auto}.knowledge-search{grid-column:1/-1;grid-row:1}.knowledge-source-filters{grid-column:1}.knowledge-filter-reset{grid-column:2;grid-row:2}}
+@media(max-width:560px){.knowledge-browser{grid-template-columns:1fr;gap:9px}.knowledge-source-filters{grid-column:1;overflow-x:auto;padding:2px 1px 5px}.knowledge-filter-reset{grid-column:1;grid-row:auto;justify-self:start}.knowledge-source-filter{flex:0 0 auto}}
