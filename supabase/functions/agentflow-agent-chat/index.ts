@@ -675,6 +675,9 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
       const quantity = Math.max(0, Number(event.quantity) || 0);
       const eventInput = Math.max(0, Number(metadata.input_tokens) || 0);
       const eventOutput = Math.max(0, Number(metadata.output_tokens) || 0);
+      if (event.unit === 'token') totalTokens += quantity;
+      inputTokens += eventInput;
+      outputTokens += eventOutput;
       if (event.event_type === 'agent_message_failed') {
         failedRequests += 1;
         if (!byProvider[providerName]) byProvider[providerName] = { requests: 0, failedRequests: 0, tokens: 0, estimatedCostUsd: 0, knownCostEvents: 0, providerCalls: 0, continuationCalls: 0 };
@@ -682,9 +685,7 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
       }
       if (event.event_type === 'agent_message') {
         requestCount += 1;
-        totalTokens += quantity;
-        inputTokens += eventInput;
-        outputTokens += eventOutput;
+
         const breakdown = Array.isArray(metadata.provider_cost_breakdown)
           ? metadata.provider_cost_breakdown.filter((item) => item && typeof item === 'object' && !Array.isArray(item)) as Record<string, unknown>[]
           : [];
@@ -1556,7 +1557,7 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
   } catch (providerError) {
     const failureCostUsd = Number(providerCostBreakdown.reduce((total, item) => total + item.estimated_cost_usd, 0).toFixed(10));
     const failureCostSource = Array.from(new Set(providerCostBreakdown.map((item) => item.cost_source).filter(Boolean))).join('; ') || null;
-    const failureCost = { usd: failureCostUsd, source: failureCostSource };
+    const failureCost = { usd: providerCostBreakdown.length ? failureCostUsd : null, source: failureCostSource };
     if (providerError instanceof ProviderHttpError) {
       const failure = providerFailure(providerError.httpStatus);
       await ctx.supabaseAdmin.rpc('finalize_ai_usage', {
