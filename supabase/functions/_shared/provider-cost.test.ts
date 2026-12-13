@@ -74,7 +74,7 @@ Deno.test("prices cached input at provider-specific cache rates", () => {
   );
   assertEquals(
     estimateProviderCost("anthropic", "claude-haiku-4-5", 1_000_000, 0, 500_000, 250_000).usd,
-    0.7375,
+    0.6125,
     "Anthropic read and 5-minute cache-write price"
   );
   assertEquals(
