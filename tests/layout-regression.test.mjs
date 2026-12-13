@@ -423,3 +423,16 @@ test("inbox filters include channel, agent and status with an active-filter rese
   assert.match(globalCss, /\.inbox-filter-grid\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(globalCss, /@media\(max-width:560px\)\{\.inbox-filter-panel/);
 });
+
+
+test("customer directory search shows result context and a one-tap clear action", () => {
+  const customerPage = app.slice(app.indexOf("if (page === 'customers')"), app.indexOf("if (page === 'tasks')"));
+  assert.match(customerPage, /aria-label="Search customers"/);
+  assert.match(customerPage, /directory-results-meta/);
+  assert.match(customerPage, /\{filtered\.length\} of \{customers\.length\} customers/);
+  assert.match(customerPage, /aria-label="Clear customer search"/);
+  assert.match(customerPage, /onClick=\{\(\) => setCustomerSearch\(""\)\}/);
+  assert.match(customerPage, /or clear your search/);
+  assert.match(globalCss, /\.customer-directory-toolbar\{align-items:center/);
+  assert.match(globalCss, /\.directory-results-meta\{[^}]*white-space:nowrap/);
+});
