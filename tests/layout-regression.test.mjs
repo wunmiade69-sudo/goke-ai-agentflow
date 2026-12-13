@@ -506,3 +506,21 @@ test("Agent Studio directory supports search, status counts, accessible filters 
   assert.match(globalCss, /\.agent-filter-chip:focus-visible/);
   assert.match(globalCss, /@media\(max-width:560px\)\{[\s\S]*?\.agent-directory-toolbar/);
 });
+
+
+test("customer directory filters by available contact details with live counts and reset", () => {
+  const customerPage = app.slice(app.indexOf("if (page === 'customers')"), app.indexOf("if (page === 'knowledge')"));
+  assert.match(app, /const \[customerContactFilter, setCustomerContactFilter\] = useState\('all'\)/);
+  assert.match(customerPage, /contactCounts = \{/);
+  assert.match(customerPage, /customers\.filter\(hasEmail\)/);
+  assert.match(customerPage, /customers\.filter\(hasPhone\)/);
+  assert.match(customerPage, /customerContactFilter === 'both'/);
+  assert.match(customerPage, /role="group" aria-label="Filter customers by available contact details"/);
+  assert.match(customerPage, /aria-pressed=\{customerContactFilter === filter\.value\}/);
+  assert.match(customerPage, /Showing \{filtered\.length\} of \{customers\.length\} customers/);
+  assert.match(customerPage, /Clear filters/);
+  assert.match(customerPage, /No matching customers/);
+  assert.match(globalCss, /\.customer-contact-filters\{display:flex;min-width:0/);
+  assert.match(globalCss, /\.customer-contact-filter:focus-visible/);
+  assert.match(globalCss, /@media\(max-width:620px\)\{[\s\S]*?\.customer-directory-row/);
+});
