@@ -433,7 +433,7 @@ test("customer directory search shows result context and a one-tap clear action"
   assert.match(customerPage, /\{filtered\.length\} of \{customers\.length\} customers/);
   assert.match(customerPage, /aria-label="Clear customer search"/);
   assert.match(customerPage, /onClick=\{\(\) => setCustomerSearch\(""\)\}/);
-  assert.match(customerPage, /or clear your search/);
+  assert.match(customerPage, /or clear your filters/);
   assert.match(globalCss, /\.customer-directory-toolbar\{align-items:center/);
   assert.match(globalCss, /\.directory-results-meta\{[^}]*white-space:nowrap/);
 });
@@ -541,4 +541,21 @@ test("workflow directory supports combined search, count-labelled status filters
   assert.match(globalCss, /\.automation-directory-toolbar\{display:grid/);
   assert.match(globalCss, /\.automation-filter-chip:focus-visible/);
   assert.match(globalCss, /@media\(max-width:640px\)\{\.automation-directory-toolbar/);
+});
+
+
+test("sign-in and signup use a scalable vector brand mark on desktop and mobile", () => {
+  const brandComponent = app.slice(app.lastIndexOf("function Brand()"));
+  const authView = app.slice(app.indexOf("if (!session) return"), app.indexOf("if (busy && !org)"));
+  assert.match(brandComponent, /<svg className="brand-symbol" viewBox="0 0 96 96"/);
+  assert.doesNotMatch(brandComponent, /goke-ai-agentflow-mark\.webp/);
+  assert.match(authView, /<aside className="auth-aside"><Brand \/>/);
+  assert.match(authView, /<div className="mobile-brand"><Brand \/><\/div>/);
+  assert.match(globalCss, /\.brand-mark \.brand-symbol\{display:block/);
+  assert.match(globalCss, /\.auth-aside \.brand-mark,\.mobile-brand \.brand-mark\{width:54px;height:54px/);
+});
+
+test("customer directory legacy search regression matches the current clear-filter empty state", () => {
+  const customerPage = app.slice(app.indexOf("if (page === 'customers')"), app.indexOf("if (page === 'tasks')"));
+  assert.match(customerPage, /or clear your filters/);
 });

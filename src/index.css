@@ -1631,3 +1631,8 @@ body{overflow-x:clip}
  .customer-added-date{margin-left:52px}
 }
 @media(prefers-reduced-motion:reduce){.customer-contact-filter{transition:none}}
+
+
+/* Keep the shared auth and app brand mark crisp at every display density. */
+.brand-mark .brand-symbol{display:block;width:100%;height:100%;overflow:visible;shape-rendering:geometricPrecision}
+.auth-aside .brand-mark,.mobile-brand .brand-mark{width:54px;height:54px;flex:0 0 54px}
