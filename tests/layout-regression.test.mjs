@@ -621,6 +621,7 @@ test("unified inbox searches conversation, assigned agent and channel while pres
 
 test("Inbox exposes manual sending only for verified X mentions and preserves explicit consent", () => {
   assert.match(app, /replyToXMention\(/);
+  assert.match(app, /result\?\.ok !== true/);
   assert.match(app, /confirmedOptIn: true/);
   assert.match(app, /inboxReplyConsent/);
   assert.match(app, /\^\[0-9\]\{5,30\}\$/);
