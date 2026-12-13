@@ -330,3 +330,22 @@ test("plan allowance editor uses a scrollable phone bottom sheet with safe-area 
   assert.match(dialogCss, /env\(safe-area-inset-bottom\)/);
   assert.match(dialogCss, /@media\(max-width:380px\)/);
 });
+
+
+test("mobile unified inbox shows either the conversation list or the selected thread, not a stacked pair", () => {
+  const inboxPage = app.slice(app.indexOf("if (page === 'inbox')"), app.indexOf("if (page === 'approvals')"));
+  assert.match(inboxPage, /className=\{"inbox panel " \+ \(conversation \? "conversation-open" : "conversation-list-open"\)\}/);
+  assert.match(inboxPage, /aria-label="Back to conversation list"/);
+  assert.match(inboxPage, /setConversation\(null\); setMessages\(\[\]\)/);
+  assert.match(inboxPage, /setConversation\(item\);\s*setMessages\(\[\]\)/);
+});
+
+test("mobile inbox thread has a scrollable message pane and a visible return-to-list control", () => {
+  const mobileInbox = globalCss.split("Mobile unified inbox: focus on one conversation pane at a time")[1] ?? "";
+  assert.match(mobileInbox, /@media\(max-width:700px\)/);
+  assert.match(mobileInbox, /\.inbox\.conversation-list-open \.conversation-view\{display:none\}/);
+  assert.match(mobileInbox, /\.inbox\.conversation-open \.conversation-list\{display:none\}/);
+  assert.match(mobileInbox, /\.inbox\.conversation-open \.conversation-view\{display:flex/);
+  assert.match(mobileInbox, /\.inbox\.conversation-open \.message-stack\{[^}]*overflow-y:auto/);
+  assert.match(mobileInbox, /\.inbox-back-button span\{display:inline/);
+});
