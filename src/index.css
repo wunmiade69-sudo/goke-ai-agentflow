@@ -1666,3 +1666,22 @@ body{overflow-x:clip}
 .inbox-message-state>strong{color:var(--ink);font-size:13px}
 .inbox-message-state>span{max-width:420px;color:var(--muted);font-size:11px;line-height:1.55;overflow-wrap:anywhere}
 .inbox-message-state>.button{margin-top:3px;min-height:40px}
+
+
+/* Verified manual X reply composer in the unified inbox. */
+.inbox-reply-composer{display:grid;gap:11px;margin-top:14px;padding:14px;border:1px solid var(--line);border-radius:13px;background:var(--surface,#fff)}
+.inbox-reply-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.inbox-reply-heading strong{font-size:12px;color:var(--ink)}
+.inbox-reply-heading small,.inbox-reply-actions>small{font-size:10px;color:var(--muted);line-height:1.45}
+.inbox-reply-composer textarea{width:100%;min-width:0;resize:vertical;min-height:76px;padding:11px;border:1px solid var(--line);border-radius:10px;background:var(--surface,#fff);color:var(--ink);font:inherit;font-size:12px;line-height:1.5}
+.inbox-reply-composer textarea:focus{outline:0;border-color:var(--accent);box-shadow:0 0 0 3px rgba(40,198,232,.12)}
+.inbox-reply-controls,.inbox-reply-actions{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.inbox-reply-controls label{display:flex;align-items:flex-start;gap:8px;min-width:0;color:var(--muted);font-size:10px;line-height:1.45}
+.inbox-reply-controls input{width:16px;height:16px;flex:0 0 auto;margin:0}
+.inbox-reply-controls>span{color:var(--muted);font-size:10px;font-variant-numeric:tabular-nums}
+.inbox-reply-actions>small{flex:1 1 220px}
+.inbox-reply-notice{padding:9px 11px;border-radius:9px;font-size:11px;line-height:1.45}
+.inbox-reply-notice.success{color:#176448;background:#edf8f2}
+.inbox-reply-notice.error{color:#9b3434;background:#fff1f1}
+.inbox-reply-unavailable{margin-top:12px;padding:11px 12px;border:1px dashed var(--line);border-radius:10px;color:var(--muted);font-size:11px;line-height:1.5;background:var(--surface-muted,#f8fafc)}
+@media(max-width:560px){.inbox-reply-composer{padding:11px}.inbox-reply-actions{align-items:stretch}.inbox-reply-actions .button{width:100%;justify-content:center}.inbox-reply-heading{align-items:flex-start;flex-direction:column}}
