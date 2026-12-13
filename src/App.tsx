@@ -369,7 +369,11 @@ export default function App() {
   const [inboxStatusFilter, setInboxStatusFilter] = useState('all');
   const [testChannelId, setTestChannelId] = useState('');
   const [conversation, setConversation] = useState<Conversation | null>(null);
-  const [messages, setMessages] = useState<{ id: string; role: string; content: string; created_at: string }[]>([]);
+  const [messages, setMessages] = useState<{ id: string; role: string; content: string; created_at: string; provider?: string | null; direction?: string | null; delivery_status?: string | null; metadata?: Record<string, unknown> | null }[]>([]);
+  const [inboxReplyDraft, setInboxReplyDraft] = useState('');
+  const [inboxReplyConsent, setInboxReplyConsent] = useState(false);
+  const [inboxReplySending, setInboxReplySending] = useState(false);
+  const [inboxReplyNotice, setInboxReplyNotice] = useState<{ kind: 'success' | 'error'; message: string } | null>(null);
   const [conversationLoading, setConversationLoading] = useState(false);
   const [conversationLoadError, setConversationLoadError] = useState('');
   const conversationLoadSequenceRef = useRef(0);
@@ -1445,11 +1449,14 @@ export default function App() {
     const requestId = ++conversationLoadSequenceRef.current;
     setConversation(item);
     setMessages([]);
+    setInboxReplyDraft('');
+    setInboxReplyConsent(false);
+    setInboxReplyNotice(null);
     setConversationLoading(true);
     setConversationLoadError('');
     try {
       const { data, error: messageError } = await supabase.from('messages')
-        .select('id,role,content,created_at').eq('conversation_id', item.id).eq('organization_id', org?.id)
+        .select('id,role,content,created_at,provider,direction,delivery_status,metadata').eq('conversation_id', item.id).eq('organization_id', org?.id)
         .order('created_at', { ascending: true });
       if (requestId !== conversationLoadSequenceRef.current) return;
       if (messageError) setConversationLoadError(friendlyError(messageError, 'We could not load this conversation. Please try again.'));
@@ -1460,6 +1467,45 @@ export default function App() {
       }
     } finally {
       if (requestId === conversationLoadSequenceRef.current) setConversationLoading(false);
+    }
+  }
+
+  async function sendInboxXReply() {
+    if (!conversation || !org || (role !== 'owner' && role !== 'admin') || inboxReplySending) return;
+    const channel = channels.find((item) => item.id === conversation.channel_id);
+    const latestInbound = [...messages].reverse().find((item) => item.direction === 'inbound' && item.provider === 'x');
+    const tweetId = String(latestInbound?.metadata?.external_event_id ?? '');
+    const replyText = inboxReplyDraft.trim();
+    if (!channel || channel.channel_type !== 'x' || !/^[0-9]{5,30}$/.test(tweetId)) {
+      setInboxReplyNotice({ kind: 'error', message: 'This X conversation does not contain a verified mention ID. No reply was sent.' });
+      return;
+    }
+    if (!replyText || Array.from(replyText).length > 260) {
+      setInboxReplyNotice({ kind: 'error', message: 'Write a reply between 1 and 260 characters.' });
+      return;
+    }
+    if (!inboxReplyConsent) {
+      setInboxReplyNotice({ kind: 'error', message: 'Confirm that the person requested or clearly indicated they want a response before replying.' });
+      return;
+    }
+    setInboxReplySending(true);
+    setInboxReplyNotice(null);
+    try {
+      const result = await gatewayClient().replyToXMention({ channelId: channel.id, tweetId, text: replyText, confirmedOptIn: true });
+      if (result?.ok !== true) throw new Error('X did not confirm that the reply was sent.');
+      setInboxReplyDraft('');
+      setInboxReplyConsent(false);
+      await openConversation(conversation);
+      setInboxReplyNotice({
+        kind: 'success',
+        message: result.duplicate ? 'This mention already has a recorded reply.' : result.messageSaved === false
+          ? 'X confirmed the reply, but AgentFlow could not save it to this conversation history.'
+          : 'Reply confirmed by X and saved to the conversation.'
+      });
+    } catch (replyError) {
+      setInboxReplyNotice({ kind: 'error', message: replyError instanceof Error ? replyError.message : 'The X reply could not be sent. Check the conversation before retrying.' });
+    } finally {
+      setInboxReplySending(false);
     }
   }
 
@@ -1958,7 +2004,24 @@ export default function App() {
               {hasInboxFilters && <button type="button" className="button ghost small" onClick={clearInboxFilters}>Clear filters</button>}
             </div>}
           </div>
-          <div className="conversation-view">{conversation ? <><div className="conversation-top"><div><strong>{conversation.subject || 'Conversation'}</strong><small>{agentName(conversation.agent_id)} · {channels.find(c=>c.id===itemChannelId(conversation))?.display_name ?? 'Agent preview'} · {pretty(conversation.status)}</small></div><button className="icon-button inbox-back-button" onClick={() => { conversationLoadSequenceRef.current += 1; setConversation(null); setMessages([]); setConversationLoading(false); setConversationLoadError(''); }} aria-label="Back to conversation list"><ArrowLeft size={16} /><span>Back to conversations</span></button></div>{conversationLoading ? <div className="empty-inbox large inbox-message-state" role="status"><RefreshCw size={20} className="spin" /><strong>Loading conversation</strong><span>Retrieving saved messages…</span></div> : conversationLoadError ? <div className="empty-inbox large inbox-message-state" role="alert"><AlertCircle size={20} /><strong>Couldn’t load messages</strong><span>{conversationLoadError}</span><button type="button" className="button ghost small" onClick={() => void openConversation(conversation)}>Try again</button></div> : messages.length ? <div className="message-stack">{messages.map((item) => <div className={'message-bubble ' + item.role} key={item.id}><small>{pretty(item.role)}</small><p>{item.content}</p><small>{dateLabel(item.created_at)}</small></div>)}</div> : <div className="empty-inbox"><MessageSquare size={20} /><span>No messages are stored in this conversation.</span></div>}</> : <div className="empty-inbox large"><MessageCircle size={26} /><strong>Select a conversation</strong><span>Choose a conversation on the left to review its history.</span></div>}</div>
+          <div className="conversation-view">{conversation ? <><div className="conversation-top"><div><strong>{conversation.subject || 'Conversation'}</strong><small>{agentName(conversation.agent_id)} · {channels.find(c=>c.id===itemChannelId(conversation))?.display_name ?? 'Agent preview'} · {pretty(conversation.status)}</small></div><button className="icon-button inbox-back-button" onClick={() => { conversationLoadSequenceRef.current += 1; setConversation(null); setMessages([]); setConversationLoading(false); setConversationLoadError(''); }} aria-label="Back to conversation list"><ArrowLeft size={16} /><span>Back to conversations</span></button></div>{conversationLoading ? <div className="empty-inbox large inbox-message-state" role="status"><RefreshCw size={20} className="spin" /><strong>Loading conversation</strong><span>Retrieving saved messages…</span></div> : conversationLoadError ? <div className="empty-inbox large inbox-message-state" role="alert"><AlertCircle size={20} /><strong>Couldn’t load messages</strong><span>{conversationLoadError}</span><button type="button" className="button ghost small" onClick={() => void openConversation(conversation)}>Try again</button></div> : messages.length ? <div className="message-stack">{messages.map((item) => <div className={'message-bubble ' + item.role} key={item.id}><small>{pretty(item.role)}{item.direction ? ' · ' + pretty(item.direction) : ''}</small><p>{item.content}</p><small>{dateLabel(item.created_at)}{item.delivery_status ? ' · ' + pretty(item.delivery_status) : ''}</small></div>)}</div> : <div className="empty-inbox"><MessageSquare size={20} /><span>No messages are stored in this conversation.</span></div>}{(() => {
+            const activeChannel = channels.find((item) => item.id === conversation.channel_id);
+            const latestInbound = [...messages].reverse().find((item) => item.direction === 'inbound' && item.provider === 'x');
+            const tweetId = String(latestInbound?.metadata?.external_event_id ?? '');
+            const canReplyToX = activeChannel?.channel_type === 'x' && /^[0-9]{5,30}$/.test(tweetId);
+            if (activeChannel?.channel_type === 'x' && canReplyToX && (role === 'owner' || role === 'admin')) {
+              return <form className="inbox-reply-composer" onSubmit={(event) => { event.preventDefault(); void sendInboxXReply(); }}>
+                <div className="inbox-reply-heading"><strong>Reply on X</strong><small>Manual owner/admin reply · maximum 260 characters</small></div>
+                <textarea value={inboxReplyDraft} onChange={(event) => setInboxReplyDraft(event.target.value.slice(0, 260))} maxLength={260} rows={3} placeholder="Write a public reply…" aria-label="Write an X reply" disabled={inboxReplySending} />
+                <div className="inbox-reply-controls"><label><input type="checkbox" checked={inboxReplyConsent} onChange={(event) => setInboxReplyConsent(event.target.checked)} disabled={inboxReplySending} /> The person requested or clearly indicated they want a response.</label><span>{Array.from(inboxReplyDraft).length}/260</span></div>
+                {inboxReplyNotice && <div className={'inbox-reply-notice ' + inboxReplyNotice.kind} role={inboxReplyNotice.kind === 'error' ? 'alert' : 'status'}>{inboxReplyNotice.message}</div>}
+                <div className="inbox-reply-actions"><small>Sending is subject to X channel permissions and server-side duplicate/rate checks.</small><button type="submit" className="button primary small" disabled={inboxReplySending || !inboxReplyDraft.trim() || !inboxReplyConsent}>{inboxReplySending ? 'Sending…' : 'Send reply'}<Send size={14} /></button></div>
+              </form>;
+            }
+            if (activeChannel?.channel_type === 'x' && (role === 'owner' || role === 'admin')) return <div className="inbox-reply-unavailable" role="status">Manual X reply is unavailable because this conversation has no verified mention ID.</div>;
+            if (activeChannel && ['website', 'telegram', 'whatsapp'].includes(activeChannel.channel_type) && (role === 'owner' || role === 'admin')) return <div className="inbox-reply-unavailable" role="status">Manual replies for this channel are not enabled in the Inbox yet. Existing automated channel replies are unchanged.</div>;
+            return null;
+          })()}</> : <div className="empty-inbox large"><MessageCircle size={26} /><strong>Select a conversation</strong><span>Choose a conversation on the left to review its history.</span></div>}</div>
         </div>
       </>;
     }

@@ -617,3 +617,17 @@ test("unified inbox searches conversation, assigned agent and channel while pres
   assert.match(globalCss, /\.inbox-search-field:focus-within/);
   assert.match(globalCss, /@media\(max-width:560px\)[\s\S]*?\.inbox-search-field input\{font-size:16px\}/);
 });
+
+
+test("Inbox exposes manual sending only for verified X mentions and preserves explicit consent", () => {
+  assert.match(app, /replyToXMention\(/);
+  assert.match(app, /result\?\.ok !== true/);
+  assert.match(app, /confirmedOptIn: true/);
+  assert.match(app, /inboxReplyConsent/);
+  assert.match(app, /\^\[0-9\]\{5,30\}\$/);
+  assert.match(app, /Array\.from\(replyText\)\.length > 260/);
+  assert.match(app, /activeChannel\?\.channel_type === 'x'/);
+  assert.match(app, /Manual replies for this channel are not enabled in the Inbox yet/);
+  assert.match(app, /delivery_status/);
+  assert.match(globalCss, /\.inbox-reply-composer/);
+});
