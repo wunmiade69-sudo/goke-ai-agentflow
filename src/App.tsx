@@ -298,6 +298,7 @@ export default function App() {
   const customerFormTriggerRef = useRef<HTMLButtonElement>(null);
   const customerNameInputRef = useRef<HTMLInputElement>(null);
   const [taskFilter, setTaskFilter] = useState('all');
+  const [taskSearch, setTaskSearch] = useState('');
   const [usage, setUsage] = useState<Usage[]>([]);
   const [monthlyUsage, setMonthlyUsage] = useState<UsageSummary | null>(null);
   const [platformProfitReport, setPlatformProfitReport] = useState<PlatformProfitReport | null>(null);
@@ -1798,7 +1799,15 @@ export default function App() {
     }
 
     if (page === 'tasks') {
-      const filtered = tasks.filter((item) => taskFilter === 'all' || item.status === taskFilter);
+      const normalizedTaskSearch = taskSearch.trim().toLowerCase();
+      const filtered = tasks.filter((item) => {
+        const matchesStatus = taskFilter === 'all' || item.status === taskFilter;
+        const matchesSearch = !normalizedTaskSearch || [item.title, item.description, agentName(item.agent_id)]
+          .some((value) => String(value ?? '').toLowerCase().includes(normalizedTaskSearch));
+        return matchesStatus && matchesSearch;
+      });
+      const hasTaskFilters = Boolean(normalizedTaskSearch) || taskFilter !== 'all';
+      const clearTaskFilters = () => { setTaskSearch(''); setTaskFilter('all'); };
       const taskCounts = {
         all: tasks.length,
         open: tasks.filter((item) => item.status === 'open').length,
@@ -1814,14 +1823,17 @@ export default function App() {
         { value: 'cancelled', label: 'Cancelled', count: taskCounts.cancelled }
       ];
       return <><PageHeading eyebrow="FOLLOW-UPS" title="Keep every task moving." text="See the follow-ups your agents have prepared and track their progress." action={<span className="count-pill">{tasks.filter((item) => !['completed','cancelled'].includes(item.status)).length} open</span>} />
-        <section className="panel"><div className="task-filter-toolbar">
-          <div className="task-filter-heading"><strong>Task status</strong><small>Showing {filtered.length} of {tasks.length} tasks</small></div>
+        <section className="panel"><div className="task-directory-toolbar">
+          <label className="task-search-field"><Search size={16} aria-hidden="true" /><input type="search" aria-label="Search follow-up tasks" value={taskSearch} onChange={(event) => setTaskSearch(event.target.value)} placeholder="Search task, details or agent" />{taskSearch && <button type="button" className="icon-button" aria-label="Clear task search" onClick={() => setTaskSearch('')}><X size={14} /></button>}</label>
+          <small className="task-directory-results">Showing {filtered.length} of {tasks.length} tasks</small>
+        </div><div className="task-filter-toolbar">
+          <div className="task-filter-heading"><strong>Task status</strong></div>
           <div className="task-filter-chips" role="group" aria-label="Filter tasks by status">
             {taskFilterOptions.map((filter) => <button type="button" key={filter.value} className={'task-filter-chip' + (taskFilter === filter.value ? ' active' : '')} aria-pressed={taskFilter === filter.value} onClick={() => setTaskFilter(filter.value)}>{filter.label}<span>{filter.count}</span></button>)}
           </div>
-          {taskFilter !== 'all' && <button type="button" className="button ghost small task-filter-reset" onClick={() => setTaskFilter('all')}>Clear filter <X size={13} /></button>}
+          {hasTaskFilters && <button type="button" className="button ghost small task-filter-reset" onClick={clearTaskFilters}>Clear filters <X size={13} /></button>}
         </div>
-          {filtered.length ? filtered.map((item) => <div className="task-row" key={item.id}><div className="task-symbol"><ListTodo size={17} /></div><div className="grow"><strong>{item.title}</strong><small>{item.description || 'No extra details'} · {agentName(item.agent_id)} · {dateLabel(item.created_at)}</small>{item.due_at && <small>Due {dateLabel(item.due_at)}</small>}</div><StatusTag value={item.status} />{(role === 'owner' || role === 'admin') && !['completed','cancelled'].includes(item.status) && <select className="task-status-select" aria-label={'Update ' + item.title} value={item.status} onChange={(event) => void updateTaskStatus(item, event.target.value)}><option value="open">Open</option><option value="in_progress">In progress</option><option value="completed">Completed</option><option value="cancelled">Cancelled</option></select>}</div>) : <Empty icon={ListTodo} title={taskFilter === 'all' ? 'No tasks yet' : 'No ' + pretty(taskFilter).toLowerCase() + ' tasks'} text={taskFilter === 'all' ? 'When an agent suggests a follow-up and an owner approves it, it will appear here.' : 'Try another status or clear the current filter to see all tasks.'} action={taskFilter !== 'all' ? 'Show all tasks' : undefined} onClick={() => setTaskFilter('all')} />}
+          {filtered.length ? filtered.map((item) => <div className="task-row" key={item.id}><div className="task-symbol"><ListTodo size={17} /></div><div className="grow"><strong>{item.title}</strong><small>{item.description || 'No extra details'} · {agentName(item.agent_id)} · {dateLabel(item.created_at)}</small>{item.due_at && <small>Due {dateLabel(item.due_at)}</small>}</div><StatusTag value={item.status} />{(role === 'owner' || role === 'admin') && !['completed','cancelled'].includes(item.status) && <select className="task-status-select" aria-label={'Update ' + item.title} value={item.status} onChange={(event) => void updateTaskStatus(item, event.target.value)}><option value="open">Open</option><option value="in_progress">In progress</option><option value="completed">Completed</option><option value="cancelled">Cancelled</option></select>}</div>) : <Empty icon={ListTodo} title={tasks.length === 0 ? 'No tasks yet' : 'No matching tasks'} text={tasks.length === 0 ? 'When an agent suggests a follow-up and an owner approves it, it will appear here.' : 'Try another search or status, or clear your filters to see all tasks.'} action={hasTaskFilters ? 'Clear filters' : undefined} onClick={clearTaskFilters} />}
         </section></>;
     }
 
