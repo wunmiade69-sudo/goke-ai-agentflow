@@ -257,6 +257,7 @@ test("monthly AI budget settings open in an accessible responsive dialog", () =>
 test("monthly AI budget dialog locks background scroll, traps focus and prevents dismissal while saving", () => {
   assert.match(app, /if \(!usagePolicyOpen \|\| \(role !== 'owner' && role !== 'admin'\)\) return/);
   assert.match(app, /usagePolicyDialogRef\.current/);
+  assert.match(app, /\.usage-policy-form input, \.usage-policy-form select/);
   assert.match(app, /usagePolicySavingRef\.current/);
   assert.match(app, /if \(previouslyFocused\?\.isConnected\) previouslyFocused\.focus\(\)/);
   assert.match(app, /document\.body\.style\.overflow = 'hidden'/);
