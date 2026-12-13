@@ -40,8 +40,8 @@ export function summarizeUsageCosts(events: readonly UsageEventCostInput[]): Usa
     const metadata = event.metadata && typeof event.metadata === "object" && !Array.isArray(event.metadata)
       ? event.metadata as Record<string, unknown>
       : {};
-    const rawCost = typeof event.estimated_cost_usd === "number"
-      ? event.estimated_cost_usd
+    const rawCost = typeof event.estimated_cost_usd === "number" || typeof event.estimated_cost_usd === "string"
+      ? Number(event.estimated_cost_usd)
       : metadata.estimated_cost_usd;
     const breakdown = Array.isArray(metadata.provider_cost_breakdown)
       ? metadata.provider_cost_breakdown.filter((item) => item && typeof item === "object" && !Array.isArray(item)) as Record<string, unknown>[]
