@@ -1557,3 +1557,37 @@ body{overflow-x:clip}
 @media(prefers-reduced-motion:reduce){
  .overview-dashboard .starter-list button{transition:none}
 }
+
+
+/* Agent Studio directory: searchable cards, count-labelled status filters and mobile-safe controls. */
+.agent-directory{display:grid;gap:14px;min-width:0}
+.agent-directory-toolbar{display:flex;min-width:0;align-items:center;gap:10px 12px;flex-wrap:wrap;padding:12px 13px;border:1px solid var(--line);border-radius:14px;background:#fff}
+.agent-directory-search{flex:1 1 240px;min-width:0}
+.agent-directory-search input{min-width:0}
+.agent-search-clear{width:30px;height:30px;flex:0 0 auto}
+.agent-filter-controls{display:flex;min-width:0;flex:2 1 330px;align-items:center;gap:6px;overflow-x:auto;padding:2px 1px 5px;scrollbar-width:thin}
+.agent-filter-chip{display:inline-flex;min-height:36px;flex:0 0 auto;align-items:center;gap:7px;padding:6px 9px;border:1px solid #e5eaf0;border-radius:10px;color:#61748a;background:#fff;font:inherit;font-size:10px;font-weight:700;white-space:nowrap;cursor:pointer;transition:background .15s ease,border-color .15s ease,color .15s ease}
+.agent-filter-chip span{display:grid;min-width:20px;height:20px;place-items:center;padding:0 5px;border-radius:99px;color:#65788d;background:#f1f4f7;font-size:9px;font-variant-numeric:tabular-nums}
+.agent-filter-chip:hover{border-color:#cbd7e3;background:#f8fafc}
+.agent-filter-chip.active{border-color:#d6e6c3;color:#4b662e;background:#f3f8ed}
+.agent-filter-chip.active span{color:#4b662e;background:#e4efd7}
+.agent-filter-chip:focus-visible,.agent-search-clear:focus-visible,.agent-filter-reset:focus-visible{outline:3px solid rgba(110,145,67,.35);outline-offset:2px}
+.agent-directory-meta{flex:0 0 auto;color:#849087;font-size:10px;font-weight:700;white-space:nowrap}
+.agent-filter-reset{min-height:34px;flex:0 0 auto}
+@media(max-width:900px){
+ .agent-directory-toolbar{align-items:stretch}
+ .agent-directory-search{flex-basis:100%}
+ .agent-filter-controls{flex:1 1 auto}
+ .agent-directory-meta{align-self:center;margin-left:auto}
+}
+@media(max-width:560px){
+ .agent-directory{gap:11px}
+ .agent-directory-toolbar{gap:8px;padding:11px}
+ .agent-filter-controls{flex-basis:100%;margin:0 -2px;padding:3px 2px 7px}
+ .agent-filter-chip{min-height:38px}
+ .agent-directory-meta{align-self:flex-start;margin:0}
+ .agent-filter-reset{align-self:flex-start}
+}
+@media(prefers-reduced-motion:reduce){
+ .agent-filter-chip{transition:none}
+}

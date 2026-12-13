@@ -283,6 +283,8 @@ export default function App() {
   const [automationRules, setAutomationRules] = useState<AutomationRule[]>([]);
   const [automationRuns, setAutomationRuns] = useState<AutomationRun[]>([]);
   const [customerSearch, setCustomerSearch] = useState('');
+  const [agentSearch, setAgentSearch] = useState('');
+  const [agentStatusFilter, setAgentStatusFilter] = useState('all');
   const [knowledgeSearch, setKnowledgeSearch] = useState('');
   const [knowledgeSourceFilter, setKnowledgeSourceFilter] = useState('all');
   const [customerFormOpen, setCustomerFormOpen] = useState(false);
@@ -1675,7 +1677,47 @@ export default function App() {
       <section className="panel starter"><div><div className="eyebrow">GETTING STARTED</div><h3>Build an agent that knows your business.</h3><p className="muted">Define its job, add trusted facts, then prepare the channel it will serve.</p></div><div className="starter-list"><Starter number="01" title="Create an agent" note="Choose what it helps with and what it can do" onClick={() => openAgentForm()} /><Starter number="02" title="Add business knowledge" note="FAQs, policies and product details" onClick={() => setPage('knowledge')} /><Starter number="03" title="Prepare a channel" note="Website, Telegram or WhatsApp" onClick={() => setPage('channels')} /></div></section>
     </div>;
 
-    if (page === 'agents') return <><PageHeading eyebrow="AGENT STUDIO" title="Build your digital team." text="Create helpful AI teammates and choose what each one is allowed to do." action={(role === 'owner' || role === 'admin') ? <button className="button primary" onClick={() => openAgentForm()}><Plus size={16} /> New agent</button> : null} />{agents.length ? <div className="agent-grid">{agents.map((agent) => <article className="agent-card" key={agent.id}><div className="agent-card-top"><div className="agent-avatar"><Bot size={20} /></div><StatusTag value={agent.status} /></div><h3>{agent.name}</h3><p>{agent.description || 'No description added yet.'}</p><div className="agent-meta"><span>{pretty(agent.agent_type)}</span><span>{pretty(agent.model_provider)} · {agent.model_name}</span><span>{pretty(agent.autonomy_level)} autonomy</span></div><div className="card-actions">{(role === 'owner' || role === 'admin') && <button className="button ghost small" onClick={() => openAgentForm(agent)}>Edit agent</button>}<button className="button dark small" onClick={() => agentTest(agent)}>Test agent <MessageCircle size={14} /></button>{(role === 'owner' || role === 'admin') && <button className="icon-button" aria-label="Archive agent" onClick={() => void archiveAgent(agent)}><Trash2 size={15} /></button>}</div></article>)}</div> : <Empty icon={Bot} title="No AI agents yet" text="Your business owner or admin can create an AI teammate for customer support, sales or daily operations." action={(role === 'owner' || role === 'admin') ? "Create your first agent" : undefined} onClick={() => openAgentForm()} />}</>;
+    if (page === 'agents') {
+      const normalizedAgentSearch = agentSearch.trim().toLowerCase();
+      const visibleAgents = agents.filter((agent) => {
+        const searchFields = [agent.name, agent.description, agent.agent_type, agent.model_provider, agent.model_name, agent.autonomy_level, agent.status];
+        const matchesSearch = !normalizedAgentSearch || searchFields.some((value) => String(value ?? '').toLowerCase().includes(normalizedAgentSearch));
+        const matchesStatus = agentStatusFilter === 'all' || agent.status === agentStatusFilter;
+        return matchesSearch && matchesStatus;
+      });
+      const agentStatusCounts = {
+        all: agents.length,
+        active: agents.filter((agent) => agent.status === 'active').length,
+        draft: agents.filter((agent) => agent.status === 'draft').length,
+        paused: agents.filter((agent) => agent.status === 'paused').length
+      };
+      const agentFilters = [
+        { value: 'all', label: 'All', count: agentStatusCounts.all },
+        { value: 'active', label: 'Active', count: agentStatusCounts.active },
+        { value: 'draft', label: 'Draft', count: agentStatusCounts.draft },
+        { value: 'paused', label: 'Paused', count: agentStatusCounts.paused }
+      ];
+      const hasAgentFilters = Boolean(agentSearch.trim()) || agentStatusFilter !== 'all';
+
+      return <>
+        <PageHeading eyebrow="AGENT STUDIO" title="Build your digital team." text="Create helpful AI teammates and choose what each one is allowed to do." action={(role === 'owner' || role === 'admin') ? <button className="button primary" onClick={() => openAgentForm()}><Plus size={16} /> New agent</button> : null} />
+        {agents.length ? <div className="agent-directory">
+          <div className="agent-directory-toolbar">
+            <div className="search-field agent-directory-search">
+              <Search size={16} />
+              <input aria-label="Search agents" value={agentSearch} onChange={(event) => setAgentSearch(event.target.value)} placeholder="Search by name, role or AI model" />
+              {agentSearch && <button type="button" className="icon-button agent-search-clear" aria-label="Clear agent search" onClick={() => setAgentSearch('')}><X size={14} /></button>}
+            </div>
+            <div className="agent-filter-controls" role="group" aria-label="Filter agents by launch status">
+              {agentFilters.map((filter) => <button type="button" key={filter.value} className={'agent-filter-chip' + (agentStatusFilter === filter.value ? ' active' : '')} aria-pressed={agentStatusFilter === filter.value} onClick={() => setAgentStatusFilter(filter.value)}>{filter.label}<span>{filter.count}</span></button>)}
+            </div>
+            <span className="agent-directory-meta" role="status" aria-live="polite">{visibleAgents.length} of {agents.length} agents</span>
+            {hasAgentFilters && <button type="button" className="button ghost small agent-filter-reset" onClick={() => { setAgentSearch(''); setAgentStatusFilter('all'); }}>Clear filters <X size={13} /></button>}
+          </div>
+          {visibleAgents.length ? <div className="agent-grid">{visibleAgents.map((agent) => <article className="agent-card" key={agent.id}><div className="agent-card-top"><div className="agent-avatar"><Bot size={20} /></div><StatusTag value={agent.status} /></div><h3>{agent.name}</h3><p>{agent.description || 'No description added yet.'}</p><div className="agent-meta"><span>{pretty(agent.agent_type)}</span><span>{pretty(agent.model_provider)} · {agent.model_name}</span><span>{pretty(agent.autonomy_level)} autonomy</span></div><div className="card-actions">{(role === 'owner' || role === 'admin') && <button className="button ghost small" onClick={() => openAgentForm(agent)}>Edit agent</button>}<button className="button dark small" onClick={() => agentTest(agent)}>Test agent <MessageCircle size={14} /></button>{(role === 'owner' || role === 'admin') && <button className="icon-button" aria-label="Archive agent" onClick={() => void archiveAgent(agent)}><Trash2 size={15} /></button>}</div></article>)}</div> : <Empty icon={Search} title="No matching agents" text="Try another name, role or model, or clear the filters to see every agent." action="Clear filters" onClick={() => { setAgentSearch(''); setAgentStatusFilter('all'); }} />}
+        </div> : <Empty icon={Bot} title="No AI agents yet" text="Your business owner or admin can create an AI teammate for customer support, sales or daily operations." action={(role === 'owner' || role === 'admin') ? "Create your first agent" : undefined} onClick={() => openAgentForm()} />}
+      </>;
+    }
 
     if (page === 'customers') {
       const term = customerSearch.trim().toLowerCase();
