@@ -631,3 +631,17 @@ test("Inbox exposes manual sending only for verified X mentions and preserves ex
   assert.match(app, /delivery_status/);
   assert.match(globalCss, /\.inbox-reply-composer/);
 });
+
+
+test("mobile Inbox opens a selected thread as a focused detail view and preserves back navigation", () => {
+  const inboxStart = app.indexOf("if (page === 'inbox')");
+  const inboxEnd = app.indexOf("if (page === 'approvals'", inboxStart);
+  const inboxPage = app.slice(inboxStart, inboxEnd);
+  assert.match(inboxPage, /conversation \? "conversation-open" : "conversation-list-open"/);
+  assert.match(inboxPage, /aria-label="Back to conversation list"/);
+  const mobileInboxStyles = globalCss.split("Mobile Inbox conversation focus mode")[1] ?? "";
+  assert.match(mobileInboxStyles, /@media\(max-width:600px\)/);
+  assert.match(mobileInboxStyles, /\.inbox\.conversation-open \.conversation-list\{display:none\}/);
+  assert.match(mobileInboxStyles, /\.inbox\.conversation-open \.conversation-view\{/);
+  assert.match(mobileInboxStyles, /\.inbox\.conversation-open \.inbox-back-button\{min-height:40px/);
+});
