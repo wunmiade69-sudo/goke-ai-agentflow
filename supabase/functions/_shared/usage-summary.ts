@@ -1,6 +1,7 @@
 export type UsageEventCostInput = {
   event_type?: unknown;
   metadata?: unknown;
+  estimated_cost_usd?: unknown;
 };
 
 export type ProviderUsageCostSummary = {
@@ -23,24 +24,46 @@ export function summarizeUsageCosts(events: readonly UsageEventCostInput[]): Usa
   let knownCostEvents = 0;
   const byProvider: Record<string, ProviderUsageCostSummary> = {};
 
+  const addProviderCost = (providerValue: unknown, costValue: unknown) => {
+    if (typeof costValue !== "number" || !Number.isFinite(costValue) || costValue < 0) return;
+    const provider = typeof providerValue === "string" && providerValue.trim()
+      ? providerValue.trim()
+      : "other";
+    const providerSummary = byProvider[provider] ??= { estimatedCostUsd: 0, knownCostEvents: 0 };
+    providerSummary.estimatedCostUsd += costValue;
+    providerSummary.knownCostEvents += 1;
+  };
+
   for (const event of events) {
     if (event.event_type !== "agent_message" && event.event_type !== "agent_message_failed") continue;
 
     const metadata = event.metadata && typeof event.metadata === "object" && !Array.isArray(event.metadata)
       ? event.metadata as Record<string, unknown>
       : {};
-    const rawCost = metadata.estimated_cost_usd;
-    if (typeof rawCost !== "number" || !Number.isFinite(rawCost) || rawCost < 0) continue;
+    const rawCost = typeof event.estimated_cost_usd === "number"
+      ? event.estimated_cost_usd
+      : metadata.estimated_cost_usd;
+    const breakdown = Array.isArray(metadata.provider_cost_breakdown)
+      ? metadata.provider_cost_breakdown.filter((item) => item && typeof item === "object" && !Array.isArray(item)) as Record<string, unknown>[]
+      : [];
 
-    const provider = typeof metadata.provider === "string" && metadata.provider.trim()
-      ? metadata.provider
-      : "other";
-    totalEstimatedCostUsd += rawCost;
-    knownCostEvents += 1;
+    if (typeof rawCost === "number" && Number.isFinite(rawCost) && rawCost >= 0) {
+      totalEstimatedCostUsd += rawCost;
+      knownCostEvents += 1;
+    } else if (breakdown.length) {
+      const breakdownTotal = breakdown.reduce((total, item) => {
+        const cost = item.estimated_cost_usd;
+        return typeof cost === "number" && Number.isFinite(cost) && cost >= 0 ? total + cost : total;
+      }, 0);
+      totalEstimatedCostUsd += breakdownTotal;
+      knownCostEvents += 1;
+    }
 
-    const providerSummary = byProvider[provider] ??= { estimatedCostUsd: 0, knownCostEvents: 0 };
-    providerSummary.estimatedCostUsd += rawCost;
-    providerSummary.knownCostEvents += 1;
+    if (breakdown.length) {
+      for (const item of breakdown) addProviderCost(item.provider, item.estimated_cost_usd);
+    } else {
+      addProviderCost(metadata.provider, rawCost);
+    }
   }
 
   const roundUsd = (value: number) => Number(value.toFixed(8));
