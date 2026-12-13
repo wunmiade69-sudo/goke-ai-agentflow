@@ -111,7 +111,7 @@ test("channel setup opens in an accessible dialog instead of expanding inline", 
   assert.ok(channelPage.includes('role="dialog" aria-modal="true"'));
   assert.ok(channelPage.includes('aria-labelledby="channel-setup-title"'));
   assert.ok(!channelPage.includes('channelDraft.displayName && <section className="panel">'));
-  assert.ok(app.includes("if (event.key === 'Escape') setChannelSetupOpen(false)"));
+  assert.match(app, /event\.key === 'Escape'[\s\S]*?setChannelPickerOpen\(false\); setChannelSetupOpen\(false\)/);
   assert.ok(globalCss.includes(".channel-setup-backdrop{position:fixed"));
   assert.ok(globalCss.includes(".channel-setup-backdrop{align-items:flex-end"));
 });
@@ -337,7 +337,8 @@ test("mobile unified inbox shows either the conversation list or the selected th
   assert.match(inboxPage, /className=\{"inbox panel " \+ \(conversation \? "conversation-open" : "conversation-list-open"\)\}/);
   assert.match(inboxPage, /aria-label="Back to conversation list"/);
   assert.match(inboxPage, /setConversation\(null\); setMessages\(\[\]\)/);
-  assert.match(inboxPage, /setConversation\(item\);\s*setMessages\(\[\]\)/);
+  assert.match(inboxPage, /onClick=\{\(\) => void openConversation\(item\)\}/);
+  assert.match(app, /function openConversation\(item: Conversation\)[\s\S]*?setConversation\(item\);\s*setMessages\(\[\]\)/);
 });
 
 test("mobile inbox thread has a scrollable message pane and a visible return-to-list control", () => {
@@ -398,13 +399,13 @@ test("Agent Studio form becomes a safe-area-aware mobile bottom sheet", () => {
 
 test("agent capabilities catalogue supports accessible search, category filters and empty-state reset", async () => {
   const capabilities = await readFile(new URL("../src/AgentCapabilities.tsx", import.meta.url), "utf8");
-  assert.match(capabilities, /useState, useMemo/);
+  assert.match(capabilities, /useMemo, useState/);
   assert.match(capabilities, /Search skills, tools and integrations/);
   assert.match(capabilities, /aria-label="Filter capabilities by category"/);
   assert.match(capabilities, /aria-pressed=\{activeGroup === group\}/);
   assert.match(capabilities, /visibleCapabilities\.length/);
   assert.match(capabilities, /No matching capabilities/);
-  assert.match(capabilities, /setQuery\("\\"\); setActiveGroup\("All"\)/);
+  assert.match(capabilities, /setQuery\(""\); setActiveGroup\("All"\)/);
   assert.match(globalCss, /\.capability-filters\{[^}]*overflow-x:auto/);
   assert.match(globalCss, /\.capability-search:focus-within/);
 });
@@ -451,4 +452,21 @@ test("task manager exposes count-labelled status filters and a clear-filter empt
   assert.match(globalCss, /\.task-filter-chips\{display:flex;min-width:0;flex:1/);
   assert.match(globalCss, /\.task-filter-chip:focus-visible/);
   assert.match(globalCss, /@media\(max-width:700px\)\{\.task-filter-toolbar/);
+});
+
+
+test("business knowledge library supports searchable FAQ and document filters", () => {
+  const knowledgePage = app.slice(app.indexOf("if (page === 'knowledge')"), app.indexOf("if (page === 'automations')"));
+  assert.match(knowledgePage, /const visibleKnowledge = knowledge\.filter/);
+  assert.match(knowledgePage, /aria-label="Search business knowledge"/);
+  assert.match(knowledgePage, /aria-label="Filter knowledge by source type"/);
+  assert.match(knowledgePage, /label: 'FAQs'/);
+  assert.match(knowledgePage, /label: 'Documents'/);
+  assert.match(knowledgePage, /aria-pressed=\{knowledgeSourceFilter === filter\.value\}/);
+  assert.match(knowledgePage, /\{visibleKnowledge\.length\} of \{knowledge\.length\}/);
+  assert.match(knowledgePage, /Clear filters/);
+  assert.match(knowledgePage, /No matching knowledge sources/);
+  assert.match(globalCss, /\.knowledge-browser\{display:grid;grid-template-columns:minmax\(220px,1fr\) auto auto/);
+  assert.match(globalCss, /\.knowledge-source-filter:focus-visible/);
+  assert.match(globalCss, /@media\(max-width:560px\)\{\.knowledge-browser/);
 });
