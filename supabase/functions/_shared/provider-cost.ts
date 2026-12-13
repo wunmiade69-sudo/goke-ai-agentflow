@@ -46,6 +46,8 @@ const MODEL_RATES: Record<string, Record<string, ModelRate>> = {
     "claude-haiku-4-5-20251001": {
       inputUsdPerMillion: 1.00,
       outputUsdPerMillion: 5.00,
+      cachedInputUsdPerMillion: 0.10,
+      cacheWriteInputUsdPerMillion: 1.25,
       source: "https://platform.claude.com/docs/en/models/haiku-4-5/overview"
     }
   }
