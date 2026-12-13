@@ -308,6 +308,9 @@ export default function App() {
   const [planAllowanceDrafts, setPlanAllowanceDrafts] = useState<Record<string, UsageAllowanceDraft>>({});
   const [planAllowanceSaving, setPlanAllowanceSaving] = useState('');
   const [planAllowanceNotice, setPlanAllowanceNotice] = useState('');
+  const [planAllowanceOpen, setPlanAllowanceOpen] = useState('');
+  const planAllowanceDialogRef = useRef<HTMLElement>(null);
+  const planAllowanceSavingRef = useRef(false);
   const [subscription, setSubscription] = useState<{ plan_code: string; status: string; currency: string; current_period_end?: string | null } | null>(null);
   const [billingSaving, setBillingSaving] = useState(false);
   const [billingNotice, setBillingNotice] = useState('');
@@ -575,6 +578,46 @@ export default function App() {
   }, [usagePolicyOpen, role]);
 
   useEffect(() => {
+    if (!planAllowanceOpen || !monthlyUsage?.isPlatformAdmin) return;
+    const previousBodyOverflow = document.body.style.overflow;
+    const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    document.body.style.overflow = 'hidden';
+    const dialog = planAllowanceDialogRef.current;
+    const firstFocusable = dialog?.querySelector<HTMLElement>('.plan-allowance-form input, .plan-allowance-form select');
+    firstFocusable?.focus();
+    const focusableSelector = 'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+    const keepFocusInDialog = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        if (!planAllowanceSavingRef.current) setPlanAllowanceOpen('');
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const activeDialog = planAllowanceDialogRef.current;
+      if (!activeDialog) return;
+      const focusable = Array.from(activeDialog.querySelectorAll<HTMLElement>(focusableSelector));
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (!first || !last) {
+        event.preventDefault();
+        activeDialog.focus();
+      } else if (event.shiftKey && (document.activeElement === first || !activeDialog.contains(document.activeElement))) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (document.activeElement === last || !activeDialog.contains(document.activeElement))) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    window.addEventListener('keydown', keepFocusInDialog);
+    return () => {
+      document.body.style.overflow = previousBodyOverflow;
+      window.removeEventListener('keydown', keepFocusInDialog);
+      if (previouslyFocused?.isConnected) previouslyFocused.focus();
+    };
+  }, [planAllowanceOpen, monthlyUsage?.isPlatformAdmin]);
+
+  useEffect(() => {
     let alive = true;
     supabase.auth.getSession().then(({ data }) => {
       if (alive) { setSession(data.session); setAuthLoading(false); }
@@ -718,20 +761,36 @@ export default function App() {
     const draft = planAllowanceDrafts[planCode];
     if (!draft) return;
     const thresholds = draft.warningThresholds.split(',').map((value) => Number(value.trim())).filter(Number.isFinite);
-    if (thresholds.length < 1 || thresholds.length > 5) { setPlanAllowanceNotice('Enter between one and five warning percentages.'); return; }
-    setPlanAllowanceSaving(planCode); setPlanAllowanceNotice('');
-    const { data, error: invokeError } = await supabase.functions.invoke('agentflow-agent-chat', {
-      body: {
-        action: 'update_plan_usage_allowance', organizationId: org?.id, planCode,
-        maxMonthlyAiRequests: draft.maxMonthlyAiRequests.trim() || null,
-        maxMonthlyAiTokens: draft.maxMonthlyAiTokens.trim() || null,
-        maxMonthlyEstimatedSpendUsd: draft.maxMonthlyEstimatedSpendUsd.trim() || null,
-        warningThresholds: thresholds, enforcementMode: draft.enforcementMode
+    if (thresholds.length < 1 || thresholds.length > 5) {
+      setPlanAllowanceNotice('Enter between one and five warning percentages.');
+      return;
+    }
+    planAllowanceSavingRef.current = true;
+    setPlanAllowanceSaving(planCode);
+    setPlanAllowanceNotice('');
+    try {
+      const { data, error: invokeError } = await supabase.functions.invoke('agentflow-agent-chat', {
+        body: {
+          action: 'update_plan_usage_allowance', organizationId: org?.id, planCode,
+          maxMonthlyAiRequests: draft.maxMonthlyAiRequests.trim() || null,
+          maxMonthlyAiTokens: draft.maxMonthlyAiTokens.trim() || null,
+          maxMonthlyEstimatedSpendUsd: draft.maxMonthlyEstimatedSpendUsd.trim() || null,
+          warningThresholds: thresholds, enforcementMode: draft.enforcementMode
+        }
+      });
+      if (invokeError || data?.error) {
+        setPlanAllowanceNotice(await responseErrorMessage(invokeError) || data?.error || 'We could not save this plan allowance.');
+      } else {
+        setPlanAllowanceNotice(pretty(planCode) + ' allowances saved.');
+        setPlanAllowanceOpen('');
+        if (org) void loadUsageSummary(org.id);
       }
-    });
-    if (invokeError || data?.error) setPlanAllowanceNotice(await responseErrorMessage(invokeError) || data?.error || 'We could not save this plan allowance.');
-    else { setPlanAllowanceNotice(pretty(planCode) + ' allowances saved.'); if (org) void loadUsageSummary(org.id); }
-    setPlanAllowanceSaving('');
+    } catch (saveError) {
+      setPlanAllowanceNotice(await responseErrorMessage(saveError) || 'We could not save this plan allowance. Please try again.');
+    } finally {
+      planAllowanceSavingRef.current = false;
+      setPlanAllowanceSaving('');
+    }
   }
 
   async function acknowledgeUsageAlert(alert: UsageAlert) {
@@ -1830,22 +1889,47 @@ export default function App() {
             </> : <Notice kind="info">No platform finance data is available for this period.</Notice>}
         </section>}
 
-        {monthlyUsage?.isPlatformAdmin && <section className="panel">
+        {monthlyUsage?.isPlatformAdmin && <section className="panel plan-allowance-panel">
           <PanelTitle eyebrow="PLATFORM ADMINISTRATION" title="Default allowances by plan" />
           <Notice kind="info">These are the active plan-wide defaults loaded from the backend. Each organisation inherits the published request, token and estimated AI-spending limits; its own policy may lower, but cannot raise, those limits. Actual provider invoices may differ from the model-price estimates.</Notice>
-          <div className="plan-allowance-grid">{(monthlyUsage.planAllowances ?? []).map((plan) => {
-            const draft = planAllowanceDrafts[plan.plan_code] ?? { maxMonthlyAiRequests: '', maxMonthlyAiTokens: '', maxMonthlyEstimatedSpendUsd: '', warningThresholds: '50,80,90,100', enforcementMode: 'off' as const };
-            return <form className="plan-allowance-card" key={plan.plan_code} onSubmit={(event) => { event.preventDefault(); void savePlanAllowance(plan.plan_code); }}>
+          <div className="plan-allowance-grid">{(monthlyUsage.planAllowances ?? []).map((plan) => (
+            <article className="plan-allowance-card plan-allowance-summary-card" key={plan.plan_code}>
               <div className="plan-allowance-title"><strong>{pretty(plan.plan_code)}</strong><StatusTag value={plan.enforcement_mode} /></div>
-              <label>Monthly requests<input type="number" min="1" step="1" value={draft.maxMonthlyAiRequests} onChange={(event) => setPlanAllowanceDrafts({ ...planAllowanceDrafts, [plan.plan_code]: { ...draft, maxMonthlyAiRequests: event.target.value } })} placeholder="Unlimited" /></label>
-              <label>Monthly tokens<input type="number" min="1" step="1" value={draft.maxMonthlyAiTokens} onChange={(event) => setPlanAllowanceDrafts({ ...planAllowanceDrafts, [plan.plan_code]: { ...draft, maxMonthlyAiTokens: event.target.value } })} placeholder="Unlimited" /></label>
-              <label>Monthly estimated spend (USD)<input type="number" min="0.01" step="0.01" value={draft.maxMonthlyEstimatedSpendUsd} onChange={(event) => setPlanAllowanceDrafts({ ...planAllowanceDrafts, [plan.plan_code]: { ...draft, maxMonthlyEstimatedSpendUsd: event.target.value } })} placeholder="No cap" /></label>
-              <label>Warning thresholds (%)<input value={draft.warningThresholds} onChange={(event) => setPlanAllowanceDrafts({ ...planAllowanceDrafts, [plan.plan_code]: { ...draft, warningThresholds: event.target.value } })} /></label>
-              <label>Enforcement<select value={draft.enforcementMode} onChange={(event) => setPlanAllowanceDrafts({ ...planAllowanceDrafts, [plan.plan_code]: { ...draft, enforcementMode: event.target.value as UsageAllowanceDraft['enforcementMode'] } })}><option value="off">Off</option><option value="warn">Warn only</option><option value="block">Block at limit</option></select></label>
-              <button className="button primary wide" disabled={planAllowanceSaving === plan.plan_code}>{planAllowanceSaving === plan.plan_code ? 'Saving…' : 'Save ' + pretty(plan.plan_code) + ' defaults'}</button>
-            </form>;
-          })}</div>
-          {planAllowanceNotice && <Notice kind={planAllowanceNotice.toLowerCase().includes('saved') ? 'success' : 'info'}>{planAllowanceNotice}</Notice>}
+              <div className="plan-allowance-facts">
+                <div><span>Monthly requests</span><strong>{plan.max_monthly_ai_requests == null ? 'No cap' : Number(plan.max_monthly_ai_requests).toLocaleString()}</strong></div>
+                <div><span>Monthly tokens</span><strong>{plan.max_monthly_ai_tokens == null ? 'No cap' : Number(plan.max_monthly_ai_tokens).toLocaleString()}</strong></div>
+                <div><span>Estimated AI spend</span><strong>{plan.max_monthly_estimated_spend_usd == null ? 'No cap' : '$' + Number(plan.max_monthly_estimated_spend_usd).toFixed(2)}</strong></div>
+                <div><span>Warning thresholds</span><strong>{(plan.warning_thresholds ?? []).join(', ') || 'Not set'}%</strong></div>
+              </div>
+              <button type="button" className="button ghost wide" onClick={() => { setPlanAllowanceNotice(''); setPlanAllowanceOpen(plan.plan_code); }} aria-haspopup="dialog" aria-expanded={planAllowanceOpen === plan.plan_code}>
+                <Settings size={14} /> Edit {pretty(plan.plan_code)} defaults
+              </button>
+            </article>
+          ))}</div>
+          {planAllowanceNotice && !planAllowanceOpen && <Notice kind={planAllowanceNotice.toLowerCase().includes('saved') ? 'success' : 'error'}>{planAllowanceNotice}</Notice>}
+          {monthlyUsage.planAllowances?.filter((plan) => plan.plan_code === planAllowanceOpen).map((plan) => {
+            const draft = planAllowanceDrafts[plan.plan_code] ?? { maxMonthlyAiRequests: '', maxMonthlyAiTokens: '', maxMonthlyEstimatedSpendUsd: '', warningThresholds: '50,80,90,100', enforcementMode: 'off' as const };
+            return <div key={plan.plan_code} className="modal-backdrop plan-allowance-backdrop" onClick={(event) => { if (event.target === event.currentTarget && !planAllowanceSavingRef.current) setPlanAllowanceOpen(''); }}>
+              <section ref={planAllowanceDialogRef} className="modal-card plan-allowance-dialog" role="dialog" aria-modal="true" aria-labelledby="plan-allowance-title" aria-describedby="plan-allowance-description" tabIndex={-1}>
+                <div className="modal-heading">
+                  <div><div className="eyebrow">PLAN DEFAULTS</div><h2 id="plan-allowance-title">Edit {pretty(plan.plan_code)} allowances</h2><p id="plan-allowance-description" className="muted">Set the maximum AI activity and estimated spending for every organisation on this plan.</p></div>
+                  <button type="button" className="icon-button" aria-label="Close plan allowance editor" disabled={planAllowanceSaving === plan.plan_code} onClick={() => setPlanAllowanceOpen('')}><X size={17} /></button>
+                </div>
+                <form className="plan-allowance-form" onSubmit={(event) => { event.preventDefault(); void savePlanAllowance(plan.plan_code); }}>
+                  <label>Monthly AI requests<input type="number" min="1" step="1" value={draft.maxMonthlyAiRequests} onChange={(event) => setPlanAllowanceDrafts({ ...planAllowanceDrafts, [plan.plan_code]: { ...draft, maxMonthlyAiRequests: event.target.value } })} placeholder="No request cap" /><small className="field-help">Successful and failed requests count toward this allowance.</small></label>
+                  <label>Monthly AI tokens<input type="number" min="1" step="1" value={draft.maxMonthlyAiTokens} onChange={(event) => setPlanAllowanceDrafts({ ...planAllowanceDrafts, [plan.plan_code]: { ...draft, maxMonthlyAiTokens: event.target.value } })} placeholder="No token cap" /><small className="field-help">Input and output tokens combined.</small></label>
+                  <label>Monthly estimated AI spending (USD)<input type="number" min="0.01" step="0.01" value={draft.maxMonthlyEstimatedSpendUsd} onChange={(event) => setPlanAllowanceDrafts({ ...planAllowanceDrafts, [plan.plan_code]: { ...draft, maxMonthlyEstimatedSpendUsd: event.target.value } })} placeholder="No spend cap" /><small className="field-help">Uses supported model-price estimates, not provider invoices.</small></label>
+                  <label>Warning thresholds (%)<input value={draft.warningThresholds} onChange={(event) => setPlanAllowanceDrafts({ ...planAllowanceDrafts, [plan.plan_code]: { ...draft, warningThresholds: event.target.value } })} placeholder="50,80,90,100" /><small className="field-help">Enter one to five comma-separated warning percentages.</small></label>
+                  <label>Enforcement<select value={draft.enforcementMode} onChange={(event) => setPlanAllowanceDrafts({ ...planAllowanceDrafts, [plan.plan_code]: { ...draft, enforcementMode: event.target.value as UsageAllowanceDraft['enforcementMode'] } })}><option value="off">Off</option><option value="warn">Warn only</option><option value="block">Block at limit</option></select></label>
+                  {planAllowanceNotice && planAllowanceOpen === plan.plan_code && <Notice kind="error">{planAllowanceNotice}</Notice>}
+                  <div className="form-actions">
+                    <button type="button" className="button ghost" disabled={planAllowanceSaving === plan.plan_code} onClick={() => setPlanAllowanceOpen('')}>Cancel</button>
+                    <button className="button primary" disabled={planAllowanceSaving === plan.plan_code}>{planAllowanceSaving === plan.plan_code ? 'Saving allowances…' : 'Save plan defaults'}</button>
+                  </div>
+                </form>
+              </section>
+            </div>;
+          })}
         </section>}
       </>}
       <section className="panel"><PanelTitle eyebrow="RECENT ACTIVITY" title="AI usage" action={<span className="count-pill">{usage.length}</span>} />{usage.length ? usage.map((item) => <div className="usage-row" key={item.id}><div className="usage-symbol"><Activity size={16} /></div><div className="grow"><strong>{pretty(item.event_type)}</strong><small>{Number(item.quantity).toLocaleString()} {item.unit} · {dateLabel(item.created_at)}</small></div><small className="muted">Saved</small></div>) : <Empty icon={Activity} title="No activity yet" text="Your agent activity will appear here as your team starts using it." />}</section>

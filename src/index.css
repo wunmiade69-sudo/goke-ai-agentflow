@@ -1329,3 +1329,46 @@ body{overflow-x:clip}
   .usage-policy-dialog{padding-right:13px;padding-left:13px}
   .usage-policy-dialog .usage-policy-form .form-actions{grid-template-columns:1fr}
 }
+
+
+/* Platform plan allowances: view the defaults at a glance and edit one plan at a time. */
+.plan-allowance-summary-card{gap:13px}
+.plan-allowance-facts{display:grid;gap:0}
+.plan-allowance-facts>div{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:9px 0;border-top:1px solid #e9eef4}
+.plan-allowance-facts span{color:#8291a6;font-size:10px}
+.plan-allowance-facts strong{color:#263b58;font-size:10px;text-align:right;overflow-wrap:anywhere}
+.plan-allowance-summary-card>.button{margin-top:2px;min-height:42px}
+.plan-allowance-backdrop{display:flex;align-items:center;justify-content:center;padding:20px}
+.plan-allowance-dialog{
+  display:flex;
+  width:min(620px,100%);
+  max-height:min(90dvh,820px);
+  flex-direction:column;
+  gap:16px;
+  overflow-y:auto;
+  overscroll-behavior:contain;
+  padding:24px;
+  scrollbar-width:thin;
+}
+.plan-allowance-dialog .modal-heading{align-items:flex-start;gap:16px;margin-bottom:0}
+.plan-allowance-dialog .modal-heading>div{display:grid;gap:6px;min-width:0}
+.plan-allowance-dialog .modal-heading h2{margin:0;color:#142744;font-size:21px;letter-spacing:-.035em}
+.plan-allowance-dialog .modal-heading p{margin:0;font-size:12px;line-height:1.6}
+.plan-allowance-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.plan-allowance-form label{min-width:0}
+.plan-allowance-form .field-help{line-height:1.5}
+.plan-allowance-form .form-actions{grid-column:1/-1;display:flex;justify-content:flex-end;gap:9px;margin-top:2px;padding-top:13px;border-top:1px solid #edf1f5}
+.plan-allowance-form .form-actions .button{min-height:42px}
+@media(max-width:700px){
+  .plan-allowance-backdrop{align-items:flex-end;padding:0}
+  .plan-allowance-dialog{width:100%;max-height:94dvh;gap:14px;padding:18px 16px calc(18px + env(safe-area-inset-bottom));border-right:0;border-bottom:0;border-left:0;border-radius:22px 22px 0 0}
+  .plan-allowance-dialog .modal-heading h2{font-size:19px}
+  .plan-allowance-dialog .modal-heading p{font-size:11px}
+  .plan-allowance-form{grid-template-columns:minmax(0,1fr);gap:12px}
+  .plan-allowance-form .form-actions{display:grid;grid-template-columns:1fr 1.2fr}
+  .plan-allowance-form .form-actions .button{width:100%;min-width:0}
+}
+@media(max-width:380px){
+  .plan-allowance-dialog{padding-right:13px;padding-left:13px}
+  .plan-allowance-form .form-actions{grid-template-columns:1fr}
+}
