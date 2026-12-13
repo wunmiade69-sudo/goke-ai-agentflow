@@ -689,10 +689,10 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
             if (!byProvider[callProvider]) byProvider[callProvider] = { requests: 0, failedRequests: 0, tokens: 0, estimatedCostUsd: 0, knownCostEvents: 0, providerCalls: 0, continuationCalls: 0 };
             byProvider[callProvider].requests += 1;
             byProvider[callProvider].providerCalls += callCount;
-            byProvider[callProvider].continuationCalls += Math.max(0, callCount - 1);
+            byProvider[callProvider].continuationCalls += Math.max(0, Math.floor(Number(call.continuation_call_count) || 0));
             byProvider[callProvider].tokens += callTokens;
             totalProviderCalls += callCount;
-            totalContinuationCalls += Math.max(0, callCount - 1);
+            totalContinuationCalls += Math.max(0, Math.floor(Number(call.continuation_call_count) || 0));
           }
         } else {
           const eventProviderCalls = Math.max(1, Math.floor(Number(metadata.provider_call_count) || 1));
@@ -707,6 +707,8 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
         }
       }
     }
+
+    totalContinuationCalls = Math.max(0, totalProviderCalls - requestCount);
 
     const planAllowance: Record<string, any> = planResult.data ?? {
       plan_code: activeSubscription.plan_code, max_monthly_ai_requests: null, max_monthly_ai_tokens: null,
@@ -1306,7 +1308,7 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
   let currentCallReservedCostUsd = projectedCost.usd;
   const providerCostBreakdown: Array<{
     provider: string; model: string; input_tokens: number; output_tokens: number; total_tokens: number;
-    estimated_cost_usd: number; cost_source: string | null; call_count: number; token_count_method: string;
+    estimated_cost_usd: number; cost_source: string | null; call_count: number; continuation_call_count: number; token_count_method: string;
   }> = [];
 
   async function ensureCallReservation(
@@ -1352,7 +1354,8 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
     outputTokens: number,
     costUsd: number,
     costSource: string | null,
-    tokenCountMethod: string
+    tokenCountMethod: string,
+    isContinuationCall: boolean
   ): void {
     const existing = providerCostBreakdown.find((item) => item.provider === callProvider && item.model === callModel);
     if (existing) {
@@ -1361,13 +1364,14 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
       existing.total_tokens += inputTokens + outputTokens;
       existing.estimated_cost_usd = Number((existing.estimated_cost_usd + costUsd).toFixed(10));
       existing.call_count += 1;
+      if (isContinuationCall) existing.continuation_call_count += 1;
       if (existing.token_count_method !== tokenCountMethod) existing.token_count_method = 'mixed';
       if (existing.cost_source !== costSource) existing.cost_source = existing.cost_source ?? costSource;
     } else {
       providerCostBreakdown.push({
         provider: callProvider, model: callModel, input_tokens: inputTokens, output_tokens: outputTokens,
         total_tokens: inputTokens + outputTokens, estimated_cost_usd: costUsd, cost_source: costSource,
-        call_count: 1, token_count_method: tokenCountMethod
+        call_count: 1, continuation_call_count: isContinuationCall ? 1 : 0, token_count_method: tokenCountMethod
       });
     }
   }
@@ -1501,10 +1505,11 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
       const callCost = estimateProviderCost(callProvider, callModel, actualInputTokens, actualOutputTokens);
       if (callCost.usd === null) throw new Error('Provider returned a model without a verified cost rate.');
 
+      const isContinuationCall = providerCallCount > 0;
       providerCallCount += 1;
       result.inputTokens += actualInputTokens;
       result.outputTokens += actualOutputTokens;
-      addProviderCost(callProvider, callModel, actualInputTokens, actualOutputTokens, callCost.usd, callCost.source, callInputTokenCount.method);
+      addProviderCost(callProvider, callModel, actualInputTokens, actualOutputTokens, callCost.usd, callCost.source, callInputTokenCount.method, isContinuationCall);
       if (callResult.provider) activeProvider = callResult.provider;
       if (callResult.model) activeModel = callResult.model;
       result.finishReason = String(callResult.finishReason ?? '');
@@ -1576,10 +1581,26 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
       usd: Number(providerCostBreakdown.reduce((total, item) => total + item.estimated_cost_usd, 0).toFixed(10)),
       source: Array.from(new Set(providerCostBreakdown.map((item) => item.cost_source).filter(Boolean))).join('; ') || null
     };
-    await ctx.supabaseAdmin.rpc('finalize_ai_usage', {
+    const { data: emptyUsageFinalizeResult } = await admin.rpc('finalize_ai_usage', {
       p_reservation_id: reservationId, p_success: false, p_input_tokens: result.inputTokens, p_output_tokens: result.outputTokens,
       p_estimated_cost_usd: emptyResponseCost.usd, p_cost_source: emptyResponseCost.source, p_error_code: 'empty_provider_response'
     });
+    const emptyEventId = typeof emptyUsageFinalizeResult?.eventId === 'string' ? emptyUsageFinalizeResult.eventId : '';
+    if (emptyEventId) {
+      const emptyProvider = providerCostBreakdown.length === 1 ? providerCostBreakdown[0].provider : 'mixed';
+      const emptyModel = providerCostBreakdown.length === 1 ? providerCostBreakdown[0].model : 'mixed';
+      const { data: event, error: readError } = await admin.from('usage_events')
+        .select('metadata').eq('id', emptyEventId).eq('organization_id', organizationId).maybeSingle();
+      if (!readError && event) {
+        const prior = event.metadata && typeof event.metadata === 'object' ? event.metadata as Record<string, unknown> : {};
+        const { error: writeError } = await admin.from('usage_events').update({ metadata: {
+          ...prior, provider: emptyProvider, model: emptyModel, estimated_cost_usd: emptyResponseCost.usd,
+          provider_cost_breakdown: providerCostBreakdown, provider_call_count: providerCallCount,
+          continuation_call_count: Math.max(0, providerCallCount - 1)
+        }}).eq('id', emptyEventId).eq('organization_id', organizationId);
+        if (writeError) console.error('Empty-response provider cost details could not be saved.');
+      }
+    }
     return json({ ok: false, error: 'The provider returned an empty response. Please retry.', code: 'empty_provider_response', provider, conversationId });
   }
 
