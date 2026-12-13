@@ -1222,27 +1222,41 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
     return json({ ok: false, error: 'The ' + provider + ' provider is not connected yet. Ask your business owner to complete provider setup.', code: 'provider_not_configured', provider });
   }
 
-  // Use UTF-8 byte length as a conservative preflight estimate. This may reserve more
-  // than the provider ultimately bills, but reduces the risk of under-reserving a hard cap.
-  const projectedInputText = [
-    systemPrompt,
-    ...conversationHistory.map((turn) => turn.content),
-    message
-  ].join('\n');
-  let projectedInputTokens = new TextEncoder().encode(projectedInputText).length;
-  while (projectedInputTokens > maxInputTokensPerRequest && conversationHistory.length > 0) {
-    conversationHistory = conversationHistory.slice(1);
-    projectedInputTokens = new TextEncoder().encode([
-      systemPrompt, ...conversationHistory.map((turn) => turn.content), message
-    ].join('\n')).length;
+  // Fetch public search context before counting so the token preflight sees the
+  // same system prompt that the provider will receive.
+  let initialSearchResult: ExternalSearchResult | null = null;
+  let initialSystemPrompt = systemPrompt;
+  if (webBrowsingRequested) {
+    try {
+      initialSearchResult = await callExternalWebSearch(message);
+      initialSystemPrompt = buildExternalSearchContext(initialSearchResult.context);
+    } catch {
+      await recordFailedAttempt(ctx.supabaseAdmin, organizationId, agentId, provider, effectiveModelName, 'web_search_unavailable');
+      return json({ ok: false, error: 'Free public search sources are temporarily unavailable. No AI request was sent; please retry shortly.', code: 'web_search_unavailable', provider, conversationId }, 200);
+    }
   }
-  if (projectedInputTokens > maxInputTokensPerRequest) {
+
+  const initialCallTools = webBrowsingRequested ? [] : availableTools;
+  let initialInputTokenCount = await countProviderInputTokens({
+    provider, model: effectiveModelName, apiKey: providerKey,
+    systemPrompt: initialSystemPrompt, message, history: conversationHistory,
+    tools: initialCallTools
+  });
+  while (initialInputTokenCount.inputTokens > maxInputTokensPerRequest && conversationHistory.length > 0) {
+    conversationHistory = conversationHistory.slice(1);
+    initialInputTokenCount = await countProviderInputTokens({
+      provider, model: effectiveModelName, apiKey: providerKey,
+      systemPrompt: initialSystemPrompt, message, history: conversationHistory,
+      tools: initialCallTools
+    });
+  }
+  if (initialInputTokenCount.inputTokens > maxInputTokensPerRequest) {
     return json({ ok: false, error: 'This message is longer than the input limit for your current plan. Your message has been saved in this conversation; shorten it or upgrade your plan to send more context at once.', code: 'request_input_token_limit', maxInputTokensPerRequest, conversationId }, 413);
   }
-  const projectedInputTokenTotal = projectedInputTokens * maxProviderCallsPerResponse
-    + maxOutputTokensPerResponse * Math.max(0, maxProviderCallsPerResponse - 1);
-  const projectedTokens = projectedInputTokenTotal + maxOutputTokensPerResponse;
-  const projectedCost = estimateProviderCost(provider, effectiveModelName, projectedInputTokenTotal, maxOutputTokensPerResponse);
+
+  const initialCallOutputLimit = Math.max(1, Math.min(maxOutputTokensPerRequest, maxOutputTokensPerResponse));
+  const projectedTokens = initialInputTokenCount.inputTokens + initialCallOutputLimit;
+  const projectedCost = estimateProviderCost(provider, effectiveModelName, initialInputTokenCount.inputTokens, initialCallOutputLimit);
   if (projectedCost.usd === null) {
     return json({ ok: false, error: 'This model does not have a verified API price in AgentFlow, so the request was not sent. Select a supported model to keep your business spending cap accurate.', code: 'model_cost_unknown', conversationId }, 409);
   }
@@ -1267,6 +1281,77 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
     return json({ ok: false, error: reservation.message ?? 'The AI usage allowance has been reached.', code: reservation.code ?? 'usage_limit_reached', usage: reservation, retryAfterSeconds: reservation.retryAfterSeconds ?? null, conversationId }, isRateLimited ? 429 : 200);
   }
   const reservationId = String(reservation.reservationId ?? '');
+
+  let currentCallReservedTokens = projectedTokens;
+  let currentCallReservedCostUsd = projectedCost.usd;
+  const providerCostBreakdown: Array<{
+    provider: string; model: string; input_tokens: number; output_tokens: number; total_tokens: number;
+    estimated_cost_usd: number; cost_source: string | null; call_count: number; token_count_method: string;
+  }> = [];
+
+  async function ensureCallReservation(
+    callProvider: string,
+    callModel: string,
+    inputTokens: number,
+    outputTokens: number,
+    alreadyReservedTokens = 0,
+    alreadyReservedCostUsd = 0
+  ): Promise<{ allowed: boolean; code?: string; message?: string; projectedTokens: number; projectedCostUsd: number }> {
+    const cost = estimateProviderCost(callProvider, callModel, inputTokens, outputTokens);
+    if (cost.usd === null) {
+      return { allowed: false, code: 'model_cost_unknown', message: 'This provider/model has no verified cost rate.', projectedTokens: inputTokens + outputTokens, projectedCostUsd: 0 };
+    }
+    const requestedTokens = inputTokens + outputTokens;
+    const additionalTokens = Math.max(0, requestedTokens - alreadyReservedTokens);
+    const additionalCostUsd = Math.max(0, cost.usd - alreadyReservedCostUsd);
+    if (additionalTokens === 0 && additionalCostUsd === 0) {
+      return { allowed: true, projectedTokens: requestedTokens, projectedCostUsd: cost.usd };
+    }
+    const { data, error } = await admin.rpc('extend_ai_usage_reservation', {
+      p_reservation_id: reservationId,
+      p_additional_tokens: additionalTokens,
+      p_additional_cost_usd: additionalCostUsd
+    });
+    if (error || !data) {
+      console.error('AI continuation usage reservation failed:', error?.code ?? 'unknown');
+      return { allowed: false, code: 'usage_preflight_unavailable', message: 'We could not verify the additional AI usage allowance.' , projectedTokens: requestedTokens, projectedCostUsd: cost.usd };
+    }
+    return {
+      allowed: data.allowed === true,
+      code: typeof data.code === 'string' ? data.code : undefined,
+      message: typeof data.message === 'string' ? data.message : undefined,
+      projectedTokens: requestedTokens,
+      projectedCostUsd: cost.usd
+    };
+  }
+
+  function addProviderCost(
+    callProvider: string,
+    callModel: string,
+    inputTokens: number,
+    outputTokens: number,
+    costUsd: number,
+    costSource: string | null,
+    tokenCountMethod: string
+  ): void {
+    const existing = providerCostBreakdown.find((item) => item.provider === callProvider && item.model === callModel);
+    if (existing) {
+      existing.input_tokens += inputTokens;
+      existing.output_tokens += outputTokens;
+      existing.total_tokens += inputTokens + outputTokens;
+      existing.estimated_cost_usd = Number((existing.estimated_cost_usd + costUsd).toFixed(10));
+      existing.call_count += 1;
+      if (existing.token_count_method !== tokenCountMethod) existing.token_count_method = 'mixed';
+      if (existing.cost_source !== costSource) existing.cost_source = existing.cost_source ?? costSource;
+    } else {
+      providerCostBreakdown.push({
+        provider: callProvider, model: callModel, input_tokens: inputTokens, output_tokens: outputTokens,
+        total_tokens: inputTokens + outputTokens, estimated_cost_usd: costUsd, cost_source: costSource,
+        call_count: 1, token_count_method: tokenCountMethod
+      });
+    }
+  }
+
   if (!validUuid(reservationId)) {
     console.error('Usage reservation did not return a valid reservation ID.');
     return json({ ok: false, error: 'We could not confirm the AI usage reservation. No AI request was sent.', code: 'usage_preflight_unavailable', conversationId }, 200);
@@ -1287,44 +1372,56 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
   const businessActionRequested = /\b(search|find|look up|lookup|create|add|update|change|delete|remove|book|cancel|send|email|message|schedule|approve|reject|customer record|crm|database|follow.?up task)\b/i.test(message);
   try {
     while (providerCallCount < maxProviderCallsPerResponse && result.outputTokens < maxOutputTokensPerResponse) {
-      const currentInputEstimate = new TextEncoder().encode([
-        systemPrompt,
-        ...continuationHistory.map((turn) => turn.content),
-        continuationMessage
-      ].join('\\n')).length;
-      if (currentInputEstimate > maxInputTokensPerRequest) {
+      const remainingOutputTokens = maxOutputTokensPerResponse - result.outputTokens;
+      const callOutputLimit = Math.max(1, Math.min(maxOutputTokensPerRequest, remainingOutputTokens));
+      const callTools = providerCallCount === 0 ? initialCallTools : [];
+      let callSystemPrompt = providerCallCount === 0 ? initialSystemPrompt : systemPrompt;
+      let callInputTokenCount = providerCallCount === 0 ? initialInputTokenCount : await countProviderInputTokens({
+        provider: activeProvider, model: activeModel, apiKey: activeProviderKey,
+        systemPrompt: callSystemPrompt, message: continuationMessage, history: continuationHistory,
+        tools: callTools
+      });
+
+      if (callInputTokenCount.inputTokens > maxInputTokensPerRequest) {
         responseTruncatedByPlan = true;
         break;
       }
 
-      const remainingOutputTokens = maxOutputTokensPerResponse - result.outputTokens;
-      const callOutputLimit = Math.max(1, Math.min(maxOutputTokensPerRequest, remainingOutputTokens));
-      const callTools = providerCallCount === 0 && !webBrowsingRequested ? availableTools : [];
+      if (providerCallCount > 0) {
+        const continuationReservation = await ensureCallReservation(
+          activeProvider, activeModel, callInputTokenCount.inputTokens, callOutputLimit
+        );
+        if (!continuationReservation.allowed) {
+          responseTruncatedByPlan = true;
+          break;
+        }
+        currentCallReservedTokens = continuationReservation.projectedTokens;
+        currentCallReservedCostUsd = continuationReservation.projectedCostUsd;
+      }
+
       let callResult: ProviderResult;
       try {
-        if (activeProvider === 'openrouter') callResult = await callOpenRouterFree(activeProviderKey, systemPrompt, continuationMessage, continuationHistory, callOutputLimit);
-        else if (activeProvider === 'openai') callResult = await callOpenAI(activeProviderKey, activeModel, systemPrompt, continuationMessage, callTools, continuationHistory, callOutputLimit);
-        else if (activeProvider === 'anthropic') callResult = await callAnthropic(activeProviderKey, activeModel, systemPrompt, continuationMessage, callTools, continuationHistory, callOutputLimit);
-        else if (webBrowsingRequested && providerCallCount === 0 && activeProvider === 'google') {
-          const external = await callExternalWebSearch(message);
-          callResult = await callGoogle(activeProviderKey, activeModel, buildExternalSearchContext(external.context), continuationMessage, [], continuationHistory, callOutputLimit);
-          callResult.sources = external.sources;
+        if (providerCallCount === 0 && webBrowsingRequested && initialSearchResult) {
+          if (activeProvider === 'google') {
+            callResult = await callGoogle(activeProviderKey, activeModel, callSystemPrompt, continuationMessage, [], continuationHistory, callOutputLimit);
+          } else if (activeProvider === 'openai') {
+            callResult = await callOpenAI(activeProviderKey, activeModel, callSystemPrompt, continuationMessage, [], continuationHistory, callOutputLimit);
+          } else if (activeProvider === 'anthropic') {
+            callResult = await callAnthropic(activeProviderKey, activeModel, callSystemPrompt, continuationMessage, [], continuationHistory, callOutputLimit);
+          } else {
+            throw new Error('This provider cannot run web-search-assisted responses.');
+          }
+          callResult.sources = initialSearchResult.sources;
           callResult.searchQueries = [message];
-          callResult.searchProvider = external.provider;
-        } else if (webBrowsingRequested && providerCallCount === 0 && activeProvider === 'openai') {
-          const external = await callExternalWebSearch(message);
-          callResult = await callOpenAI(activeProviderKey, activeModel, buildExternalSearchContext(external.context), continuationMessage, [], continuationHistory, callOutputLimit);
-          callResult.sources = external.sources;
-          callResult.searchQueries = [message];
-          callResult.searchProvider = external.provider;
-        } else if (webBrowsingRequested && providerCallCount === 0 && activeProvider === 'anthropic') {
-          const external = await callExternalWebSearch(message);
-          callResult = await callAnthropic(activeProviderKey, activeModel, buildExternalSearchContext(external.context), continuationMessage, [], continuationHistory, callOutputLimit);
-          callResult.sources = external.sources;
-          callResult.searchQueries = [message];
-          callResult.searchProvider = external.provider;
+          callResult.searchProvider = initialSearchResult.provider;
+        } else if (activeProvider === 'openrouter') {
+          callResult = await callOpenRouterFree(activeProviderKey, callSystemPrompt, continuationMessage, continuationHistory, callOutputLimit);
+        } else if (activeProvider === 'openai') {
+          callResult = await callOpenAI(activeProviderKey, activeModel, callSystemPrompt, continuationMessage, callTools, continuationHistory, callOutputLimit);
+        } else if (activeProvider === 'anthropic') {
+          callResult = await callAnthropic(activeProviderKey, activeModel, callSystemPrompt, continuationMessage, callTools, continuationHistory, callOutputLimit);
         } else {
-          callResult = await callGoogle(activeProviderKey, activeModel, systemPrompt, continuationMessage, callTools, continuationHistory, callOutputLimit);
+          callResult = await callGoogle(activeProviderKey, activeModel, callSystemPrompt, continuationMessage, callTools, continuationHistory, callOutputLimit);
         }
       } catch (continuationError) {
         const fallbackKey = Deno.env.get('OPENROUTER_API_KEY');
@@ -1342,6 +1439,22 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
         })) {
           try {
             const fallbackSystem = systemPrompt + '\\n\\nTEMPORARY TEXT-ONLY FALLBACK: Answer general informational and conversational questions normally. Business record lookup, customer changes, follow-up creation, messaging, bookings and other external actions are unavailable in this fallback. Never claim to have performed them; explain that the primary agent service is temporarily recovering and invite the user to retry those actions.';
+            const fallbackInputCount = await countProviderInputTokens({
+              provider: 'openrouter', model: 'openrouter/free', apiKey: fallbackKey,
+              systemPrompt: fallbackSystem, message: continuationMessage, history: continuationHistory, tools: []
+            });
+            const fallbackReservation = await ensureCallReservation(
+              'openrouter', 'openrouter/free', fallbackInputCount.inputTokens, callOutputLimit,
+              currentCallReservedTokens, currentCallReservedCostUsd
+            );
+            if (!fallbackReservation.allowed) {
+              if (providerCallCount > 0 && accumulatedReply.trim()) { continuationInterrupted = true; break; }
+              throw continuationError;
+            }
+            callInputTokenCount = fallbackInputCount;
+            callSystemPrompt = fallbackSystem;
+            currentCallReservedTokens = Math.max(currentCallReservedTokens, fallbackReservation.projectedTokens);
+            currentCallReservedCostUsd = Math.max(currentCallReservedCostUsd, fallbackReservation.projectedCostUsd);
             callResult = await callOpenRouterFree(fallbackKey, fallbackSystem, continuationMessage, continuationHistory, callOutputLimit);
             activeProvider = 'openrouter';
             activeModel = callResult.model ?? 'openrouter/free';
@@ -1356,9 +1469,22 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
         }
       }
 
+      const callProvider = String(callResult.provider ?? activeProvider);
+      const callModel = String(callResult.model ?? activeModel);
+      const actualInputTokens = callResult.usageAvailable
+        ? Math.max(0, Number(callResult.inputTokens) || 0)
+        : callInputTokenCount.inputTokens;
+      const estimatedOutputText = [callResult.reply, JSON.stringify(callResult.toolCalls ?? [])].filter(Boolean).join('\\n');
+      const actualOutputTokens = callResult.usageAvailable
+        ? Math.max(0, Number(callResult.outputTokens) || 0)
+        : (estimatedOutputText ? estimateProviderInputTokens({ systemPrompt: '', message: estimatedOutputText, history: [], tools: [] }) : 0);
+      const callCost = estimateProviderCost(callProvider, callModel, actualInputTokens, actualOutputTokens);
+      if (callCost.usd === null) throw new Error('Provider returned a model without a verified cost rate.');
+
       providerCallCount += 1;
-      result.inputTokens += Math.max(0, Number(callResult.inputTokens) || 0);
-      result.outputTokens += Math.max(0, Number(callResult.outputTokens) || 0);
+      result.inputTokens += actualInputTokens;
+      result.outputTokens += actualOutputTokens;
+      addProviderCost(callProvider, callModel, actualInputTokens, actualOutputTokens, callCost.usd, callCost.source, callInputTokenCount.method);
       if (callResult.provider) activeProvider = callResult.provider;
       if (callResult.model) activeModel = callResult.model;
       result.finishReason = String(callResult.finishReason ?? '');
