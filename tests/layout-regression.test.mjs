@@ -269,7 +269,7 @@ test("monthly AI budget dialog is a scrollable mobile bottom sheet with safe-are
   assert.match(dialogCss, /overflow-y:auto/);
   assert.match(dialogCss, /overscroll-behavior:contain/);
   assert.match(dialogCss, /@media\(max-width:700px\)/);
-  assert.match(dialogCss, /\.usage-policy-backdrop\{align-items:flex-end/);
+  assert.match(dialogCss, /\.usage-policy-backdrop\{[^}]*align-items:flex-end/);
   assert.match(dialogCss, /max-height:94dvh/);
   assert.match(dialogCss, /env\(safe-area-inset-bottom\)/);
   assert.match(dialogCss, /@media\(max-width:380px\)/);
