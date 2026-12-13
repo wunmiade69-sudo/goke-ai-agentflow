@@ -1474,3 +1474,12 @@ body{overflow-x:clip}
 .inbox-filter-grid select{width:100%;min-width:0}
 @media(max-width:760px){.inbox-filter-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:560px){.inbox-filter-panel{gap:12px}.inbox-filter-heading{align-items:flex-start}.inbox-filter-grid{grid-template-columns:1fr;gap:10px}.inbox-filter-heading .button{flex:0 0 auto;min-height:36px;padding:7px 10px}}
+
+
+/* Customer directory search: keep result context visible and make reset easy to reach. */
+.customer-directory-toolbar{align-items:center;justify-content:space-between;gap:14px}
+.customer-directory-toolbar .search-field{min-width:0;flex:1}
+.customer-directory-toolbar .search-field input{min-width:0}
+.customer-search-clear{width:30px;height:30px;flex:0 0 auto}
+.directory-results-meta{flex:0 0 auto;color:#849087;font-size:10px;font-weight:700;white-space:nowrap}
+@media(max-width:620px){.customer-directory-toolbar{align-items:stretch}.customer-directory-toolbar .search-field{width:100%}.directory-results-meta{align-self:flex-start}}
