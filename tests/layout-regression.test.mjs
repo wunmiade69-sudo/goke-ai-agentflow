@@ -485,3 +485,24 @@ test("business overview has a scoped, accessible responsive dashboard layout", (
   assert.match(globalCss, /\.overview-dashboard \.starter-list button:focus-visible/);
   assert.match(globalCss, /@media\(prefers-reduced-motion:reduce\)[\s\S]*?\.overview-dashboard \.starter-list button\{transition:none\}/);
 });
+
+
+test("Agent Studio directory supports search, status counts, accessible filters and a reset state", () => {
+  const agentPage = app.slice(app.indexOf("if (page === 'agents')"), app.indexOf("if (page === 'customers')"));
+  assert.match(app, /const \[agentSearch, setAgentSearch\] = useState\(''\)/);
+  assert.match(app, /const \[agentStatusFilter, setAgentStatusFilter\] = useState\('all'\)/);
+  assert.match(agentPage, /const visibleAgents = agents\.filter/);
+  assert.match(agentPage, /agent\.model_provider, agent\.model_name/);
+  assert.match(agentPage, /agentStatusCounts = \{/);
+  assert.match(agentPage, /role="group" aria-label="Filter agents by launch status"/);
+  assert.match(agentPage, /aria-pressed=\{agentStatusFilter === filter\.value\}/);
+  assert.match(agentPage, /aria-label="Search agents"/);
+  assert.match(agentPage, /aria-label="Clear agent search"/);
+  assert.match(agentPage, /\{visibleAgents\.length\} of \{agents\.length\} agents/);
+  assert.match(agentPage, /No matching agents/);
+  assert.match(agentPage, /Clear filters/);
+  assert.match(agentPage, /onClick=\{\(\) => \{ setAgentSearch\(''\); setAgentStatusFilter\('all'\); \}\}/);
+  assert.match(globalCss, /\.agent-directory-toolbar\{display:flex/);
+  assert.match(globalCss, /\.agent-filter-chip:focus-visible/);
+  assert.match(globalCss, /@media\(max-width:560px\)\{[\s\S]*?\.agent-directory-toolbar/);
+});
