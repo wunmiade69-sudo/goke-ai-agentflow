@@ -283,6 +283,7 @@ export default function App() {
   const [automationRules, setAutomationRules] = useState<AutomationRule[]>([]);
   const [automationRuns, setAutomationRuns] = useState<AutomationRun[]>([]);
   const [customerSearch, setCustomerSearch] = useState('');
+  const [customerContactFilter, setCustomerContactFilter] = useState('all');
   const [agentSearch, setAgentSearch] = useState('');
   const [agentStatusFilter, setAgentStatusFilter] = useState('all');
   const [knowledgeSearch, setKnowledgeSearch] = useState('');
@@ -1721,7 +1722,29 @@ export default function App() {
 
     if (page === 'customers') {
       const term = customerSearch.trim().toLowerCase();
-      const filtered = customers.filter((item) => [item.full_name, item.email, item.phone].some((value) => String(value ?? '').toLowerCase().includes(term)));
+      const customerMatchesSearch = (item: Customer) => [item.full_name, item.email, item.phone].some((value) => String(value ?? '').toLowerCase().includes(term));
+      const hasEmail = (item: Customer) => Boolean(item.email?.trim());
+      const hasPhone = (item: Customer) => Boolean(item.phone?.trim());
+      const contactCounts = {
+        all: customers.length,
+        email: customers.filter(hasEmail).length,
+        phone: customers.filter(hasPhone).length,
+        both: customers.filter((item) => hasEmail(item) && hasPhone(item)).length
+      };
+      const contactFilters = [
+        { value: 'all', label: 'All customers', count: contactCounts.all },
+        { value: 'email', label: 'Email available', count: contactCounts.email },
+        { value: 'phone', label: 'Phone available', count: contactCounts.phone },
+        { value: 'both', label: 'Email + phone', count: contactCounts.both }
+      ];
+      const filtered = customers.filter((item) => {
+        const matchesContact = customerContactFilter === 'all'
+          || (customerContactFilter === 'email' && hasEmail(item))
+          || (customerContactFilter === 'phone' && hasPhone(item))
+          || (customerContactFilter === 'both' && hasEmail(item) && hasPhone(item));
+        return customerMatchesSearch(item) && matchesContact;
+      });
+      const hasCustomerFilters = Boolean(customerSearch.trim()) || customerContactFilter !== 'all';
       return <><PageHeading eyebrow="CUSTOMER RECORDS" title="Know the people you serve." text="Keep customer contact details together for your team and agents." action={<div className="heading-actions">{(role === 'owner' || role === 'admin') && <button ref={customerFormTriggerRef} className="button primary" onClick={() => { setCustomerFormError(''); setCustomerFormOpen(true); }} aria-haspopup="dialog" aria-expanded={customerFormOpen}><Plus size={15} /> Add customer</button>}<span className="count-pill">{customers.length} customers</span></div>} />
         {customerFormOpen && (role === 'owner' || role === 'admin') && <div className="modal-backdrop customer-form-backdrop" onClick={(event) => { if (event.target === event.currentTarget && !customerSaving) setCustomerFormOpen(false); }}>
           <section ref={customerFormDialogRef} className="modal-card customer-form-dialog" role="dialog" aria-modal="true" aria-labelledby="customer-form-title" aria-describedby="customer-form-description" tabIndex={-1}>
@@ -1746,8 +1769,17 @@ export default function App() {
             </form>
           </section>
         </div>}
-        <section className="panel"><div className="directory-toolbar customer-directory-toolbar"><div className="search-field"><Search size={16} /><input aria-label="Search customers" value={customerSearch} onChange={(event) => setCustomerSearch(event.target.value)} placeholder="Search customers by name, email or phone" />{customerSearch && <button type="button" className="icon-button customer-search-clear" aria-label="Clear customer search" onClick={() => setCustomerSearch("")}><X size={15} /></button>}</div><span className="directory-results-meta" aria-live="polite">{filtered.length} of {customers.length} customers</span></div>
-          {filtered.length ? filtered.map((item) => <div className="directory-row" key={item.id}><div className="directory-avatar">{initials(item.full_name || item.email || 'Customer')}</div><div className="grow"><strong>{item.full_name || 'Unnamed customer'}</strong><small>{item.email || 'No email added'}{item.phone ? ' · ' + item.phone : ''}</small></div><small className="muted">Added {dateLabel(item.created_at)}</small></div>) : <Empty icon={Users} title={term ? 'No matching customers' : 'No customers yet'} text={term ? 'Try another name, email address or phone number, or clear your search.' : 'Add a customer here, or approve a customer record suggested by an agent.'} />}
+        <section className="panel"><div className="customer-directory-tools">
+          <div className="directory-toolbar customer-directory-toolbar">
+            <div className="search-field"><Search size={16} /><input aria-label="Search customers" value={customerSearch} onChange={(event) => setCustomerSearch(event.target.value)} placeholder="Search customers by name, email or phone" />{customerSearch && <button type="button" className="icon-button customer-search-clear" aria-label="Clear customer search" onClick={() => setCustomerSearch("")}><X size={15} /></button>}</div>
+            <span className="directory-results-meta" role="status" aria-live="polite">Showing {filtered.length} of {customers.length} customers</span>
+          </div>
+          <div className="customer-contact-filters" role="group" aria-label="Filter customers by available contact details">
+            {contactFilters.map((filter) => <button type="button" key={filter.value} className={'customer-contact-filter' + (customerContactFilter === filter.value ? ' active' : '')} aria-pressed={customerContactFilter === filter.value} onClick={() => setCustomerContactFilter(filter.value)}>{filter.label}<span>{filter.count}</span></button>)}
+          </div>
+          {hasCustomerFilters && <div className="customer-filter-footer"><span className="muted">Filtered customer list</span><button type="button" className="button ghost small" onClick={() => { setCustomerSearch(''); setCustomerContactFilter('all'); }}>Clear filters <X size={13} /></button></div>}
+        </div>
+          {filtered.length ? filtered.map((item) => <div className="directory-row customer-directory-row" key={item.id}><div className="directory-avatar">{initials(item.full_name || item.email || 'Customer')}</div><div className="grow"><strong>{item.full_name || 'Unnamed customer'}</strong><small>{item.email || 'No email added'}{item.phone ? ' · ' + item.phone : ''}</small></div><small className="muted customer-added-date">Added {dateLabel(item.created_at)}</small></div>) : <Empty icon={Users} title={hasCustomerFilters ? 'No matching customers' : 'No customers yet'} text={hasCustomerFilters ? 'Try another name, email address or phone number, or clear your filters.' : 'Add a customer here, or approve a customer record suggested by an agent.'} action={hasCustomerFilters ? 'Clear filters' : undefined} onClick={() => { setCustomerSearch(''); setCustomerContactFilter('all'); }} />}
         </section></>;
     }
 
