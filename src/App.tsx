@@ -1709,9 +1709,29 @@ export default function App() {
 
     if (page === 'tasks') {
       const filtered = tasks.filter((item) => taskFilter === 'all' || item.status === taskFilter);
+      const taskCounts = {
+        all: tasks.length,
+        open: tasks.filter((item) => item.status === 'open').length,
+        in_progress: tasks.filter((item) => item.status === 'in_progress').length,
+        completed: tasks.filter((item) => item.status === 'completed').length,
+        cancelled: tasks.filter((item) => item.status === 'cancelled').length
+      };
+      const taskFilterOptions = [
+        { value: 'all', label: 'All', count: taskCounts.all },
+        { value: 'open', label: 'Open', count: taskCounts.open },
+        { value: 'in_progress', label: 'In progress', count: taskCounts.in_progress },
+        { value: 'completed', label: 'Completed', count: taskCounts.completed },
+        { value: 'cancelled', label: 'Cancelled', count: taskCounts.cancelled }
+      ];
       return <><PageHeading eyebrow="FOLLOW-UPS" title="Keep every task moving." text="See the follow-ups your agents have prepared and track their progress." action={<span className="count-pill">{tasks.filter((item) => !['completed','cancelled'].includes(item.status)).length} open</span>} />
-        <section className="panel"><div className="directory-toolbar"><label className="filter-label">Show<select value={taskFilter} onChange={(event) => setTaskFilter(event.target.value)}><option value="all">All tasks</option><option value="open">Open</option><option value="in_progress">In progress</option><option value="completed">Completed</option><option value="cancelled">Cancelled</option></select></label></div>
-          {filtered.length ? filtered.map((item) => <div className="task-row" key={item.id}><div className="task-symbol"><ListTodo size={17} /></div><div className="grow"><strong>{item.title}</strong><small>{item.description || 'No extra details'} · {agentName(item.agent_id)} · {dateLabel(item.created_at)}</small>{item.due_at && <small>Due {dateLabel(item.due_at)}</small>}</div><StatusTag value={item.status} />{(role === 'owner' || role === 'admin') && !['completed','cancelled'].includes(item.status) && <select className="task-status-select" aria-label={'Update ' + item.title} value={item.status} onChange={(event) => void updateTaskStatus(item, event.target.value)}><option value="open">Open</option><option value="in_progress">In progress</option><option value="completed">Completed</option><option value="cancelled">Cancelled</option></select>}</div>) : <Empty icon={ListTodo} title="No tasks to show" text="When an agent suggests a follow-up and an owner approves it, it will appear here." />}
+        <section className="panel"><div className="task-filter-toolbar">
+          <div className="task-filter-heading"><strong>Task status</strong><small>Showing {filtered.length} of {tasks.length} tasks</small></div>
+          <div className="task-filter-chips" role="group" aria-label="Filter tasks by status">
+            {taskFilterOptions.map((filter) => <button type="button" key={filter.value} className={'task-filter-chip' + (taskFilter === filter.value ? ' active' : '')} aria-pressed={taskFilter === filter.value} onClick={() => setTaskFilter(filter.value)}>{filter.label}<span>{filter.count}</span></button>)}
+          </div>
+          {taskFilter !== 'all' && <button type="button" className="button ghost small task-filter-reset" onClick={() => setTaskFilter('all')}>Clear filter <X size={13} /></button>}
+        </div>
+          {filtered.length ? filtered.map((item) => <div className="task-row" key={item.id}><div className="task-symbol"><ListTodo size={17} /></div><div className="grow"><strong>{item.title}</strong><small>{item.description || 'No extra details'} · {agentName(item.agent_id)} · {dateLabel(item.created_at)}</small>{item.due_at && <small>Due {dateLabel(item.due_at)}</small>}</div><StatusTag value={item.status} />{(role === 'owner' || role === 'admin') && !['completed','cancelled'].includes(item.status) && <select className="task-status-select" aria-label={'Update ' + item.title} value={item.status} onChange={(event) => void updateTaskStatus(item, event.target.value)}><option value="open">Open</option><option value="in_progress">In progress</option><option value="completed">Completed</option><option value="cancelled">Cancelled</option></select>}</div>) : <Empty icon={ListTodo} title={taskFilter === 'all' ? 'No tasks yet' : 'No ' + pretty(taskFilter).toLowerCase() + ' tasks'} text={taskFilter === 'all' ? 'When an agent suggests a follow-up and an owner approves it, it will appear here.' : 'Try another status or clear the current filter to see all tasks.'} action={taskFilter !== 'all' ? 'Show all tasks' : undefined} onClick={() => setTaskFilter('all')} />}
         </section></>;
     }
 

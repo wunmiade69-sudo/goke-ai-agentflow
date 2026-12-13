@@ -1483,3 +1483,19 @@ body{overflow-x:clip}
 .customer-search-clear{width:30px;height:30px;flex:0 0 auto}
 .directory-results-meta{flex:0 0 auto;color:#849087;font-size:10px;font-weight:700;white-space:nowrap}
 @media(max-width:620px){.customer-directory-toolbar{align-items:stretch}.customer-directory-toolbar .search-field{width:100%}.directory-results-meta{align-self:flex-start}}
+
+
+/* Task status filters: provide at-a-glance counts without hiding the task list. */
+.task-filter-toolbar{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:16px;padding-bottom:14px;border-bottom:1px solid #edf1f6}
+.task-filter-heading{display:grid;gap:4px;flex:0 0 auto}
+.task-filter-heading strong{color:#203550;font-size:12px}
+.task-filter-heading small{color:#8090a5;font-size:10px}
+.task-filter-chips{display:flex;min-width:0;flex:1;align-items:center;gap:7px;overflow-x:auto;padding:2px;scrollbar-width:thin}
+.task-filter-chip{display:inline-flex;min-height:36px;flex:0 0 auto;align-items:center;gap:8px;padding:7px 10px;border:1px solid #e5eaf0;border-radius:10px;color:#61748a;background:#fff;font:inherit;font-size:10px;font-weight:700;white-space:nowrap;cursor:pointer;transition:background .15s ease,border-color .15s ease,color .15s ease}
+.task-filter-chip span{display:grid;min-width:20px;height:20px;place-items:center;padding:0 5px;border-radius:99px;color:#65788d;background:#f1f4f7;font-size:9px}
+.task-filter-chip:hover{border-color:#cbd7e3;background:#f8fafc}
+.task-filter-chip.active{border-color:#d6e6c3;color:#4b662e;background:#f3f8ed}
+.task-filter-chip.active span{color:#4b662e;background:#e4efd7}
+.task-filter-chip:focus-visible{outline:3px solid rgba(110,145,67,.35);outline-offset:2px}
+.task-filter-reset{flex:0 0 auto;min-height:34px}
+@media(max-width:700px){.task-filter-toolbar{align-items:stretch;gap:10px}.task-filter-heading{flex-direction:row;align-items:center;justify-content:space-between}.task-filter-chips{margin:0 -2px;padding:3px 2px 7px}.task-filter-reset{align-self:flex-start}}

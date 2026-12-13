@@ -436,3 +436,19 @@ test("customer directory search shows result context and a one-tap clear action"
   assert.match(globalCss, /\.customer-directory-toolbar\{align-items:center/);
   assert.match(globalCss, /\.directory-results-meta\{[^}]*white-space:nowrap/);
 });
+
+
+test("task manager exposes count-labelled status filters and a clear-filter empty state", () => {
+  const taskPage = app.slice(app.indexOf("if (page === 'tasks')"), app.indexOf("if (page === 'knowledge')"));
+  assert.match(taskPage, /const taskCounts = \{/);
+  assert.match(taskPage, /taskCounts\.in_progress/);
+  assert.match(taskPage, /taskCounts\.completed/);
+  assert.match(taskPage, /role="group" aria-label="Filter tasks by status"/);
+  assert.match(taskPage, /aria-pressed=\{taskFilter === filter\.value\}/);
+  assert.match(taskPage, /Showing \{filtered\.length\} of \{tasks\.length\} tasks/);
+  assert.match(taskPage, /onClick=\{\(\) => setTaskFilter\('all'\)\}/);
+  assert.match(taskPage, /Show all tasks/);
+  assert.match(globalCss, /\.task-filter-chips\{display:flex;min-width:0;flex:1/);
+  assert.match(globalCss, /\.task-filter-chip:focus-visible/);
+  assert.match(globalCss, /@media\(max-width:700px\)\{\.task-filter-toolbar/);
+});
