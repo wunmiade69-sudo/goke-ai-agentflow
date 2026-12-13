@@ -524,3 +524,21 @@ test("customer directory filters by available contact details with live counts a
   assert.match(globalCss, /\.customer-contact-filter:focus-visible/);
   assert.match(globalCss, /@media\(max-width:620px\)\{[\s\S]*?\.customer-directory-row/);
 });
+
+
+test("workflow directory supports combined search, count-labelled status filters and reset", () => {
+  const workflowPage = app.slice(app.indexOf("if (page === 'automations')"), app.indexOf("if (page === 'channels')"));
+  assert.match(app, /const \[automationSearch, setAutomationSearch\] = useState\(''\)/);
+  assert.match(app, /const \[automationStatusFilter, setAutomationStatusFilter\] = useState\('all'\)/);
+  assert.match(app, /const visibleAutomationRules = automationRules\.filter/);
+  assert.match(app, /agentName\(rule\.agent_id\)/);
+  assert.match(workflowPage, /aria-label="Search workflows"/);
+  assert.match(workflowPage, /Filter workflows by status/);
+  assert.match(workflowPage, /aria-pressed=\{automationStatusFilter === filter\.value\}/);
+  assert.match(workflowPage, /Showing \{visibleAutomationRules\.length\} of \{automationRules\.length\} workflows/);
+  assert.match(workflowPage, /No matching workflows/);
+  assert.match(workflowPage, /setAutomationSearch\(''\); setAutomationStatusFilter\('all'\)/);
+  assert.match(globalCss, /\.automation-directory-toolbar\{display:grid/);
+  assert.match(globalCss, /\.automation-filter-chip:focus-visible/);
+  assert.match(globalCss, /@media\(max-width:640px\)\{\.automation-directory-toolbar/);
+});
