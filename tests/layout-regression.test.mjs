@@ -405,7 +405,7 @@ test("agent capabilities catalogue supports accessible search, category filters 
   assert.match(capabilities, /aria-pressed=\{activeGroup === group\}/);
   assert.match(capabilities, /visibleCapabilities\.length/);
   assert.match(capabilities, /No matching capabilities/);
-  assert.match(capabilities, /setQuery\("\\"\); setActiveGroup\("All"\)/);
+  assert.match(capabilities, /setQuery\(""\); setActiveGroup\("All"\)/);
   assert.match(globalCss, /\.capability-filters\{[^}]*overflow-x:auto/);
   assert.match(globalCss, /\.capability-search:focus-within/);
 });
