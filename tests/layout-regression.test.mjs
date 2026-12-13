@@ -189,3 +189,49 @@ test("mobile navigation drawer has a clear visual hierarchy and comfortable touc
   assert.match(visualPolish, /@media\(max-width:420px\)/);
   assert.match(app, /setPage\(item\.id\); setMobileMenu\(false\)/);
 });
+
+
+test("business knowledge creation opens in a dedicated accessible dialog instead of an inline panel", () => {
+  const knowledgePage = app.slice(app.indexOf("if (page === 'knowledge')"), app.indexOf("if (page === 'automations')"));
+  assert.match(knowledgePage, /action=\{\(role === 'owner' \|\| role === 'admin'\) \? <button ref=\{knowledgeFormTriggerRef\}/);
+  assert.match(knowledgePage, /aria-haspopup="dialog" aria-expanded=\{knowledgeFormOpen\}/);
+  assert.doesNotMatch(knowledgePage, /<PanelTitle eyebrow="ADD INFORMATION"/);
+  assert.match(knowledgePage, /knowledge-list-panel/);
+  assert.match(knowledgePage, /knowledgeFormOpen && \(role === 'owner' \|\| role === 'admin'\)/);
+  assert.match(knowledgePage, /role="dialog" aria-modal="true"/);
+  assert.match(knowledgePage, /aria-labelledby="knowledge-form-title"/);
+  assert.match(knowledgePage, /aria-describedby="knowledge-form-description"/);
+  assert.match(knowledgePage, /onSubmit=\{saveKnowledge\}/);
+});
+
+test("knowledge source dialog manages focus, keyboard dismissal and background scrolling", () => {
+  assert.match(app, /if \(!knowledgeFormOpen \|\| \(role !== 'owner' && role !== 'admin'\)\) return/);
+  assert.match(app, /knowledgeTitleInputRef\.current\?\.focus\(\)/);
+  assert.match(app, /if \(event\.key === 'Escape'\)[\s\S]*?knowledgeFormSavingRef\.current/);
+  assert.match(app, /event\.key !== 'Tab'/);
+  assert.match(app, /knowledgeFormDialogRef\.current/);
+  assert.match(app, /document\.body\.style\.overflow = 'hidden'/);
+  assert.match(app, /if \(previouslyFocused\?\.isConnected\) previouslyFocused\.focus\(\)/);
+  assert.match(app, /knowledgeFormTriggerRef = useRef<HTMLButtonElement>\(null\)/);
+});
+
+test("knowledge document upload limits, private storage and agent assignment remain intact", () => {
+  const knowledgeSave = app.slice(app.indexOf("async function saveKnowledge"), app.indexOf("async function", app.indexOf("async function saveKnowledge") + 20));
+  assert.match(knowledgeSave, /knowledgeFile\.size > 10 \* 1024 \* 1024/);
+  assert.match(knowledgeSave, /extractKnowledgeText\(knowledgeFile\)/);
+  assert.match(knowledgeSave, /storage\.from\('agentflow-knowledge'\)\.upload/);
+  assert.match(knowledgeSave, /agent_id: knowledgeAgent \|\| null/);
+  assert.match(knowledgeSave, /if \(uploadedPath\).*remove/s);
+  assert.match(app, /accept="\.pdf,\.docx,\.txt,\.md,\.csv,\.json/);
+});
+
+test("knowledge dialog adapts into a scrollable mobile bottom sheet with safe-area spacing", () => {
+  const knowledgeDialogCss = globalCss.split("Business knowledge creation: focused dialog on desktop and bottom sheet on phones.")[1] ?? "";
+  assert.match(knowledgeDialogCss, /\.knowledge-form-dialog\{[^}]*max-height:min\(90dvh,860px\)/);
+  assert.match(knowledgeDialogCss, /overflow-y:auto/);
+  assert.match(knowledgeDialogCss, /@media\(max-width:700px\)/);
+  assert.match(knowledgeDialogCss, /\.knowledge-form-backdrop\{[^}]*align-items:flex-end/);
+  assert.match(knowledgeDialogCss, /max-height:94dvh/);
+  assert.match(knowledgeDialogCss, /env\(safe-area-inset-bottom\)/);
+  assert.match(knowledgeDialogCss, /@media\(max-width:380px\)/);
+});
