@@ -1492,6 +1492,7 @@ export default function App() {
     setInboxReplyNotice(null);
     try {
       const result = await gatewayClient().replyToXMention({ channelId: channel.id, tweetId, text: replyText, confirmedOptIn: true });
+      if (result?.ok !== true) throw new Error('X did not confirm that the reply was sent.');
       setInboxReplyDraft('');
       setInboxReplyConsent(false);
       await openConversation(conversation);
