@@ -1372,3 +1372,21 @@ body{overflow-x:clip}
   .plan-allowance-dialog{padding-right:13px;padding-left:13px}
   .plan-allowance-form .form-actions{grid-template-columns:1fr}
 }
+
+
+/* Mobile unified inbox: focus on one conversation pane at a time, with a clear route back to the list. */
+.inbox-back-button span{display:none}
+@media(max-width:700px){
+  .inbox.conversation-list-open .conversation-view{display:none}
+  .inbox.conversation-open{height:clamp(320px,calc(100dvh - 300px),620px);min-height:320px}
+  .inbox.conversation-open .conversation-list{display:none}
+  .inbox.conversation-open .conversation-view{display:flex;height:100%;min-height:0;flex-direction:column}
+  .inbox.conversation-open .conversation-top{flex:0 0 auto;align-items:flex-start;gap:10px;padding:12px}
+  .inbox.conversation-open .conversation-top>div{min-width:0}
+  .inbox.conversation-open .conversation-top strong{overflow-wrap:anywhere}
+  .inbox-back-button{display:inline-flex;flex:0 0 auto;align-items:center;gap:7px;min-height:40px;padding:8px 10px}
+  .inbox-back-button span{display:inline;font-size:11px;white-space:nowrap}
+  .inbox.conversation-open .message-stack{flex:1 1 0;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:14px}
+  .inbox.conversation-open .conversation-view>.empty-inbox{min-height:0;flex:1}
+  .inbox.conversation-list-open .conversation-list{max-height:min(52dvh,480px);overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+}
