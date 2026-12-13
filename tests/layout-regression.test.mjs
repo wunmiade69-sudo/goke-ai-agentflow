@@ -394,3 +394,17 @@ test("Agent Studio form becomes a safe-area-aware mobile bottom sheet", () => {
   assert.match(styles, /agent-form-dialog .form-grid\{grid-template-columns:1fr\}/);
   assert.match(styles, /@media\(max-height:620px\) and \(max-width:700px\)/);
 });
+
+
+test("agent capabilities catalogue supports accessible search, category filters and empty-state reset", async () => {
+  const capabilities = await readFile(new URL("../src/AgentCapabilities.tsx", import.meta.url), "utf8");
+  assert.match(capabilities, /useState, useMemo/);
+  assert.match(capabilities, /Search skills, tools and integrations/);
+  assert.match(capabilities, /aria-label="Filter capabilities by category"/);
+  assert.match(capabilities, /aria-pressed=\{activeGroup === group\}/);
+  assert.match(capabilities, /visibleCapabilities\.length/);
+  assert.match(capabilities, /No matching capabilities/);
+  assert.match(capabilities, /setQuery\("\\"\); setActiveGroup\("All"\)/);
+  assert.match(globalCss, /\.capability-filters\{[^}]*overflow-x:auto/);
+  assert.match(globalCss, /\.capability-search:focus-within/);
+});
