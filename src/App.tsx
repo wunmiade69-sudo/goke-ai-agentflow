@@ -1643,8 +1643,6 @@ export default function App() {
     void loadChatHistory(agent, channelId);
   };
 
-  const editingPlanAllowance = monthlyUsage?.planAllowances?.find((plan) => plan.plan_code === planAllowanceOpen);
-
   function renderPage(): ReactNode {
     // This renderer is declared before the authentication/business-account guards below.
     // Narrow the nullable state again inside the closure for strict TypeScript.
