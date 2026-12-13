@@ -235,3 +235,53 @@ test("knowledge dialog adapts into a scrollable mobile bottom sheet with safe-ar
   assert.match(knowledgeDialogCss, /env\(safe-area-inset-bottom\)/);
   assert.match(knowledgeDialogCss, /@media\(max-width:380px\)/);
 });
+
+
+test("monthly AI budget settings open in an accessible responsive dialog", () => {
+  const usagePage = app.slice(app.indexOf("if (page === 'usage')"), app.indexOf("return <><PageHeading eyebrow=\"BUSINESS SETTINGS\""));
+  assert.match(usagePage, /usage-policy-summary/);
+  assert.match(usagePage, /ref={usagePolicyTriggerRef}/);
+  assert.match(usagePage, /aria-haspopup="dialog" aria-expanded={usagePolicyOpen}/);
+  assert.match(usagePage, /usagePolicyOpen && \(role === 'owner' \|\| role === 'admin'\)/);
+  assert.match(usagePage, /role="dialog" aria-modal="true"/);
+  assert.match(usagePage, /aria-labelledby="usage-policy-title"/);
+  assert.match(usagePage, /aria-describedby="usage-policy-description"/);
+  assert.match(usagePage, /onSubmit={saveUsagePolicy}/);
+  assert.match(usagePage, /Monthly AI request allowance/);
+  assert.match(usagePage, /Monthly AI token allowance/);
+  assert.match(usagePage, /Monthly estimated spending budget/);
+  assert.match(usagePage, /Enable in-app usage alerts/);
+  assert.match(usagePage, /Block new requests before provider calls/);
+});
+
+test("monthly AI budget dialog locks background scroll, traps focus and prevents dismissal while saving", () => {
+  assert.match(app, /if \(!usagePolicyOpen \|\| \(role !== 'owner' && role !== 'admin'\)\) return/);
+  assert.match(app, /usagePolicyDialogRef\.current/);
+  assert.match(app, /usagePolicySavingRef\.current/);
+  assert.match(app, /if \(previouslyFocused\?\.isConnected\) previouslyFocused\.focus\(\)/);
+  assert.match(app, /document\.body\.style\.overflow = 'hidden'/);
+  assert.match(app, /aria-label="Close monthly AI budget dialog"/);
+});
+
+test("monthly AI budget dialog is a scrollable mobile bottom sheet with safe-area spacing", () => {
+  const dialogCss = globalCss.split("Monthly AI budget editor: keep the billing page focused and use an accessible mobile sheet.")[1] ?? "";
+  assert.match(dialogCss, /\.usage-policy-dialog\{[^}]*max-height:min\(90dvh,860px\)/);
+  assert.match(dialogCss, /overflow-y:auto/);
+  assert.match(dialogCss, /overscroll-behavior:contain/);
+  assert.match(dialogCss, /@media\(max-width:700px\)/);
+  assert.match(dialogCss, /\.usage-policy-backdrop\{align-items:flex-end/);
+  assert.match(dialogCss, /max-height:94dvh/);
+  assert.match(dialogCss, /env\(safe-area-inset-bottom\)/);
+  assert.match(dialogCss, /@media\(max-width:380px\)/);
+});
+
+test("monthly AI budget save handler still updates the existing business usage policy action", () => {
+  const saveHandler = app.slice(app.indexOf("async function saveUsagePolicy"), app.indexOf("async function savePlanAllowance"));
+  assert.match(saveHandler, /action: 'update_usage_policy'/);
+  assert.match(saveHandler, /maxMonthlyAiRequests/);
+  assert.match(saveHandler, /maxMonthlyAiTokens/);
+  assert.match(saveHandler, /maxMonthlyEstimatedSpendUsd/);
+  assert.match(saveHandler, /warningThresholds: thresholds/);
+  assert.match(saveHandler, /enforcementMode: usagePolicyDraft\.enforcementMode/);
+  assert.match(saveHandler, /alertsEnabled: usagePolicyAlertsEnabled/);
+});
