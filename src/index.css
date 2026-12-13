@@ -1278,3 +1278,54 @@ body{overflow-x:clip}
   .knowledge-form-dialog{padding-right:13px;padding-left:13px}
   .knowledge-form-actions{grid-template-columns:1fr}
 }
+
+
+/* Monthly AI budget editor: keep the billing page focused and use an accessible mobile sheet. */
+.usage-policy-summary .panel-heading{align-items:flex-start;gap:14px}
+.usage-policy-summary .usage-policy-intro{max-width:720px;margin:0 0 14px}
+.usage-policy-summary .panel-heading .button{flex:0 0 auto;min-height:40px}
+.usage-policy-backdrop{display:flex;align-items:center;justify-content:center;padding:20px}
+.usage-policy-dialog{
+  display:flex;
+  width:min(720px,100%);
+  max-height:min(90dvh,860px);
+  flex-direction:column;
+  gap:15px;
+  overflow-y:auto;
+  overscroll-behavior:contain;
+  padding:24px;
+  scrollbar-width:thin;
+}
+.usage-policy-dialog .modal-heading{align-items:flex-start;gap:16px;margin-bottom:0}
+.usage-policy-dialog .modal-heading>div{display:grid;min-width:0;gap:6px}
+.usage-policy-dialog .modal-heading h2{margin:0;color:#142744;font-size:21px;letter-spacing:-.035em}
+.usage-policy-dialog .modal-heading p{margin:0;font-size:12px;line-height:1.6}
+.usage-policy-dialog .usage-policy-intro{max-width:680px;margin:0;font-size:11px;line-height:1.6}
+.usage-policy-dialog .usage-policy-form{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.usage-policy-dialog .usage-policy-form .form-actions{grid-column:1/-1;display:flex;justify-content:flex-end;gap:9px;margin-top:2px;padding-top:13px;border-top:1px solid #edf1f5}
+.usage-policy-dialog .usage-policy-form .form-actions .button{min-height:42px}
+.usage-policy-dialog .field-help{line-height:1.5}
+@media(max-width:700px){
+  .usage-policy-summary .panel-heading{align-items:flex-start;flex-wrap:wrap}
+  .usage-policy-summary .panel-heading .button{width:100%;justify-content:center}
+  .usage-policy-backdrop{align-items:flex-end;padding:0}
+  .usage-policy-dialog{
+    width:100%;
+    max-height:94dvh;
+    gap:14px;
+    padding:18px 16px calc(18px + env(safe-area-inset-bottom));
+    border-right:0;
+    border-bottom:0;
+    border-left:0;
+    border-radius:22px 22px 0 0;
+  }
+  .usage-policy-dialog .modal-heading h2{font-size:19px}
+  .usage-policy-dialog .modal-heading p{font-size:11px}
+  .usage-policy-dialog .usage-policy-form{grid-template-columns:minmax(0,1fr);gap:12px}
+  .usage-policy-dialog .usage-policy-form .form-actions{display:grid;grid-template-columns:1fr 1.2fr}
+  .usage-policy-dialog .usage-policy-form .form-actions .button{width:100%;min-width:0}
+}
+@media(max-width:380px){
+  .usage-policy-dialog{padding-right:13px;padding-left:13px}
+  .usage-policy-dialog .usage-policy-form .form-actions{grid-template-columns:1fr}
+}
