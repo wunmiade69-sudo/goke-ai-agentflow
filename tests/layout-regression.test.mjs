@@ -289,7 +289,7 @@ test("monthly AI budget save handler still updates the existing business usage p
 
 
 test("platform-wide plan allowance cards show defaults without rendering all editors inline", () => {
-  const usagePage = app.slice(app.indexOf("if (page === 'usage')"), app.indexOf("return <><PageHeading eyebrow=\\"BUSINESS SETTINGS\\""));
+  const usagePage = app.slice(app.indexOf("if (page === 'usage')"), app.indexOf('return <><PageHeading eyebrow="BUSINESS SETTINGS"'));
   assert.match(usagePage, /plan-allowance-summary-card/);
   assert.match(usagePage, /Monthly requests/);
   assert.match(usagePage, /Monthly tokens/);
