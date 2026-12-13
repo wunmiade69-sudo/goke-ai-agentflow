@@ -1649,3 +1649,13 @@ body{overflow-x:clip}
 /* Keep the shared auth and app brand mark crisp at every display density. */
 .brand-mark .brand-symbol{display:block;width:100%;height:100%;overflow:visible;shape-rendering:geometricPrecision}
 .auth-aside .brand-mark,.mobile-brand .brand-mark{width:54px;height:54px;flex:0 0 54px}
+
+/* Optional channel catalog: clearly separated from launch-ready connections. */
+.channel-coming-soon{display:grid;grid-template-columns:minmax(0,1fr) minmax(220px,0.9fr);gap:18px;align-items:center;margin-top:18px;padding:18px;border:1px dashed var(--line,#d9dee8);border-radius:16px;background:var(--surface-muted,#f8fafc)}
+.channel-coming-soon-copy{display:grid;gap:6px}
+.channel-coming-soon-copy>strong{font-size:14px}
+.channel-coming-soon-copy>p{margin:0;color:var(--muted,#667085);font-size:12px;line-height:1.55}
+.channel-coming-soon-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.channel-coming-soon-list>span{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;padding:9px 10px;border:1px solid var(--line,#d9dee8);border-radius:10px;background:var(--surface,#fff);font-size:11px;font-weight:600}
+.channel-coming-soon-list small{color:var(--muted,#667085);font-size:10px;font-weight:500}
+@media(max-width:640px){.channel-coming-soon{grid-template-columns:1fr;padding:14px}.channel-coming-soon-list{grid-template-columns:1fr}}
