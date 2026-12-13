@@ -2109,7 +2109,54 @@ export default function App() {
 
 function Brand() {
   return <div className="brand" aria-label="Goke AI AgentFlow">
-    <div className="brand-mark" aria-hidden="true"><img src="/goke-ai-agentflow-mark.webp" alt="" /></div>
+    <div className="brand-mark" aria-hidden="true">
+      <svg className="brand-symbol" viewBox="0 0 96 96" xmlns="http://www.w3.org/2000/svg" focusable="false">
+        <defs>
+          <linearGradient id="agentflow-mark-blue" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stopColor="#38d9ff" />
+            <stop offset="1" stopColor="#087ce8" />
+          </linearGradient>
+          <radialGradient id="agentflow-mark-core" cx="35%" cy="25%" r="85%">
+            <stop offset="0" stopColor="#123e85" />
+            <stop offset="1" stopColor="#061735" />
+          </radialGradient>
+          <linearGradient id="agentflow-mark-spark" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stopColor="#ffe46b" />
+            <stop offset="1" stopColor="#ff9f00" />
+          </linearGradient>
+        </defs>
+        <path d="M48 3.5 88 26.5v43L48 92.5 8 69.5v-43Z" fill="none" stroke="#15345d" strokeWidth="1.8" opacity=".72" />
+        <g fill="none" stroke="url(#agentflow-mark-blue)" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M48 33V26.5M60.2 41l7.1-4.1M60.2 55l7.1 4.1M48 63v7.5M35.8 55l-7.1 4.1M35.8 41l-7.1-4.1" />
+        </g>
+        <g fill="#071a42" stroke="url(#agentflow-mark-blue)" strokeWidth="2.1" strokeLinejoin="round">
+          <path d="M48 7.5 56 12.1v9.2L48 25.9 40 21.3v-9.2Z" />
+          <path d="m75.7 23.5 8 4.6v9.2l-8 4.6-8-4.6v-9.2Z" />
+          <path d="m75.7 55.5 8 4.6v9.2l-8 4.6-8-4.6v-9.2Z" />
+          <path d="M48 71.5 56 76.1v9.2L48 89.9 40 85.3v-9.2Z" />
+          <path d="m20.3 55.5 8 4.6v9.2l-8 4.6-8-4.6v-9.2Z" />
+          <path d="m20.3 23.5 8 4.6v9.2l-8 4.6-8-4.6v-9.2Z" />
+        </g>
+        <g fill="#28d5ff" stroke="none">
+          <circle cx="48" cy="14.7" r="2.1" />
+          <circle cx="75.7" cy="30.7" r="2.1" />
+          <circle cx="75.7" cy="62.7" r="2.1" />
+          <circle cx="48" cy="78.7" r="2.1" />
+          <circle cx="20.3" cy="62.7" r="2.1" />
+          <circle cx="20.3" cy="30.7" r="2.1" />
+        </g>
+        <g fill="none" stroke="#28d5ff" strokeWidth="2" strokeLinecap="round">
+          <path d="M43.8 21.5c.6-3.1 2-4.5 4.2-4.5s3.6 1.4 4.2 4.5" />
+          <path d="M71.5 37.5c.6-3.1 2-4.5 4.2-4.5s3.6 1.4 4.2 4.5" />
+          <path d="M71.5 69.5c.6-3.1 2-4.5 4.2-4.5s3.6 1.4 4.2 4.5" />
+          <path d="M43.8 85.5c.6-3.1 2-4.5 4.2-4.5s3.6 1.4 4.2 4.5" />
+          <path d="M16.1 69.5c.6-3.1 2-4.5 4.2-4.5s3.6 1.4 4.2 4.5" />
+          <path d="M16.1 37.5c.6-3.1 2-4.5 4.2-4.5s3.6 1.4 4.2 4.5" />
+        </g>
+        <circle cx="48" cy="48" r="14.5" fill="url(#agentflow-mark-core)" stroke="url(#agentflow-mark-blue)" strokeWidth="3" />
+        <path d="M48 37.7c1.8 6.1 3.1 8.5 9.3 10.3-6.2 1.8-7.5 4.2-9.3 10.3-1.8-6.1-3.1-8.5-9.3-10.3 6.2-1.8 7.5-4.2 9.3-10.3Z" fill="url(#agentflow-mark-spark)" />
+      </svg>
+    </div>
     <span className="brand-lockup"><span className="brand-name">Goke AI</span><small className="brand-product">AGENTFLOW</small></span>
   </div>;
 }
