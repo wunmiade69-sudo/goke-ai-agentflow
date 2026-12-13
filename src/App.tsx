@@ -370,6 +370,9 @@ export default function App() {
   const [testChannelId, setTestChannelId] = useState('');
   const [conversation, setConversation] = useState<Conversation | null>(null);
   const [messages, setMessages] = useState<{ id: string; role: string; content: string; created_at: string }[]>([]);
+  const [conversationLoading, setConversationLoading] = useState(false);
+  const [conversationLoadError, setConversationLoadError] = useState('');
+  const conversationLoadSequenceRef = useRef(0);
   const [chatAgent, setChatAgent] = useState<Agent | null>(null);
   const [chatConversationId, setChatConversationId] = useState('');
   const [chatDraft, setChatDraft] = useState('');
@@ -1439,13 +1442,25 @@ export default function App() {
   }
 
   async function openConversation(item: Conversation) {
+    const requestId = ++conversationLoadSequenceRef.current;
     setConversation(item);
     setMessages([]);
-    const { data, error: messageError } = await supabase.from('messages')
-      .select('id,role,content,created_at').eq('conversation_id', item.id).eq('organization_id', org?.id)
-      .order('created_at', { ascending: true });
-    if (messageError) setError(friendlyError(messageError, 'We could not load this conversation. Please try again.'));
-    else setMessages(data ?? []);
+    setConversationLoading(true);
+    setConversationLoadError('');
+    try {
+      const { data, error: messageError } = await supabase.from('messages')
+        .select('id,role,content,created_at').eq('conversation_id', item.id).eq('organization_id', org?.id)
+        .order('created_at', { ascending: true });
+      if (requestId !== conversationLoadSequenceRef.current) return;
+      if (messageError) setConversationLoadError(friendlyError(messageError, 'We could not load this conversation. Please try again.'));
+      else setMessages(data ?? []);
+    } catch (loadError) {
+      if (requestId === conversationLoadSequenceRef.current) {
+        setConversationLoadError(friendlyError(loadError, 'We could not load this conversation. Please try again.'));
+      }
+    } finally {
+      if (requestId === conversationLoadSequenceRef.current) setConversationLoading(false);
+    }
   }
 
   async function requestChatMessage(message: string, appendUserMessage = true) {
@@ -1943,7 +1958,7 @@ export default function App() {
               {hasInboxFilters && <button type="button" className="button ghost small" onClick={clearInboxFilters}>Clear filters</button>}
             </div>}
           </div>
-          <div className="conversation-view">{conversation ? <><div className="conversation-top"><div><strong>{conversation.subject || 'Conversation'}</strong><small>{agentName(conversation.agent_id)} · {channels.find(c=>c.id===itemChannelId(conversation))?.display_name ?? 'Agent preview'} · {pretty(conversation.status)}</small></div><button className="icon-button inbox-back-button" onClick={() => { setConversation(null); setMessages([]); }} aria-label="Back to conversation list"><ArrowLeft size={16} /><span>Back to conversations</span></button></div>{messages.length ? <div className="message-stack">{messages.map((item) => <div className={'message-bubble ' + item.role} key={item.id}><small>{pretty(item.role)}</small><p>{item.content}</p><small>{dateLabel(item.created_at)}</small></div>)}</div> : <div className="empty-inbox"><MessageSquare size={20} /><span>No messages are stored in this conversation.</span></div>}</> : <div className="empty-inbox large"><MessageCircle size={26} /><strong>Select a conversation</strong><span>Choose a conversation on the left to review its history.</span></div>}</div>
+          <div className="conversation-view">{conversation ? <><div className="conversation-top"><div><strong>{conversation.subject || 'Conversation'}</strong><small>{agentName(conversation.agent_id)} · {channels.find(c=>c.id===itemChannelId(conversation))?.display_name ?? 'Agent preview'} · {pretty(conversation.status)}</small></div><button className="icon-button inbox-back-button" onClick={() => { conversationLoadSequenceRef.current += 1; setConversation(null); setMessages([]); setConversationLoading(false); setConversationLoadError(''); }} aria-label="Back to conversation list"><ArrowLeft size={16} /><span>Back to conversations</span></button></div>{conversationLoading ? <div className="empty-inbox large inbox-message-state" role="status"><RefreshCw size={20} className="spin" /><strong>Loading conversation</strong><span>Retrieving saved messages…</span></div> : conversationLoadError ? <div className="empty-inbox large inbox-message-state" role="alert"><AlertCircle size={20} /><strong>Couldn’t load messages</strong><span>{conversationLoadError}</span><button type="button" className="button ghost small" onClick={() => void openConversation(conversation)}>Try again</button></div> : messages.length ? <div className="message-stack">{messages.map((item) => <div className={'message-bubble ' + item.role} key={item.id}><small>{pretty(item.role)}</small><p>{item.content}</p><small>{dateLabel(item.created_at)}</small></div>)}</div> : <div className="empty-inbox"><MessageSquare size={20} /><span>No messages are stored in this conversation.</span></div>}</> : <div className="empty-inbox large"><MessageCircle size={26} /><strong>Select a conversation</strong><span>Choose a conversation on the left to review its history.</span></div>}</div>
         </div>
       </>;
     }
