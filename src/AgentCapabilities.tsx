@@ -1,3 +1,4 @@
+import { useMemo, useState } from "react";
 import { BookOpen, CheckCircle2, Cloud, FileSearch, Globe2, KeyRound, LockKeyhole, MessageSquare, Search, ShieldCheck, Sparkles, Users, Workflow, Wrench, XCircle } from "lucide-react";
 
 const planMatrix = {
@@ -30,6 +31,18 @@ function label(state: string) {
 
 export default function AgentCapabilities({ planCode }: { planCode: string }) {
   const plan = planMatrix[(planCode in planMatrix ? planCode : "starter") as keyof typeof planMatrix];
+  const [query, setQuery] = useState("");
+  const [activeGroup, setActiveGroup] = useState("All");
+  const groups = ["All", "Agent skills", "Agent tools", "Agentic tools", "Developer Studio", "Developer skills"];
+  const visibleCapabilities = useMemo(() => {
+    const normalizedQuery = query.trim().toLowerCase();
+    return capabilities.filter((item) => {
+      const matchesGroup = activeGroup === "All" || item.group === activeGroup;
+      const matchesQuery = !normalizedQuery || [item.name, item.group, item.description, item.availability, label(item.state)]
+        .join(" ").toLowerCase().includes(normalizedQuery);
+      return matchesGroup && matchesQuery;
+    });
+  }, [activeGroup, query]);
   const plans = [
     { code: "starter", name: "Starter", allowance: "1 tool per agent", models: planMatrix.starter.models, inclusions: ["Customer lookup", "Business knowledge", "Conversation memory", "Public web research"] },
     { code: "growth", name: "Growth", allowance: "2 tools per agent", models: planMatrix.growth.models, inclusions: ["Everything in Starter", "Follow-up task creation", "WhatsApp eligibility", "Expanded AI provider choice"] },
@@ -44,15 +57,33 @@ export default function AgentCapabilities({ planCode }: { planCode: string }) {
       <div><div className="eyebrow light"><Sparkles size={13}/> YOUR CURRENT PLAN</div><h2>{planCode.charAt(0).toUpperCase()+planCode.slice(1)}</h2><p>{plan.tools} enabled business tool slot{plan.tools===1?"":"s"} per agent · {plan.models}</p></div>
       <div className="capability-current-facts"><span><CheckCircle2 size={15}/> Customer lookup</span><span><LockKeyhole size={15}/> {plan.followUps ? "Follow-ups included" : "Follow-ups require Growth"}</span><span><LockKeyhole size={15}/> {plan.createCustomer ? "Customer creation included" : "Customer creation requires Business"}</span></div>
     </section>
-    <section className="capability-grid">
-      {capabilities.map((item) => <article className="capability-card" key={item.name}>
+    <section className="capability-browser" aria-label="Browse agent capabilities">
+      <div className="capability-browser-top">
+        <label className="capability-search">
+          <Search size={16} aria-hidden="true" />
+          <span className="sr-only">Search skills, tools and integrations</span>
+          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search skills, tools and integrations" type="search" />
+        </label>
+        <span className="capability-result-count" aria-live="polite">{visibleCapabilities.length} of {capabilities.length} capabilities</span>
+      </div>
+      <div className="capability-filters" role="group" aria-label="Filter capabilities by category">
+        {groups.map((group) => <button type="button" key={group} className={activeGroup === group ? "active" : ""} aria-pressed={activeGroup === group} onClick={() => setActiveGroup(group)}>{group}</button>)}
+      </div>
+    </section>
+    {visibleCapabilities.length > 0 ? <section className="capability-grid" aria-label="Capability results">
+      {visibleCapabilities.map((item) => <article className="capability-card" key={item.name}>
         <div className="capability-card-head"><span className="capability-icon"><item.icon size={18}/></span><span className={"capability-state " + item.state}>{label(item.state)}</span></div>
         <span className="eyebrow">{item.group}</span>
         <h3>{item.name}</h3>
         <p>{item.description}</p>
         <small>{item.availability}</small>
       </article>)}
-    </section>
+    </section> : <div className="panel capability-empty" role="status">
+      <Search size={22} />
+      <strong>No matching capabilities</strong>
+      <p>Try another search term or choose a different category.</p>
+      <button type="button" className="button secondary" onClick={() => { setQuery(""); setActiveGroup("All"); }}>Clear filters</button>
+    </div>}
     <section className="panel capability-plans">
       <div className="panel-heading"><div><div className="eyebrow">SUBSCRIPTION COMPARISON</div><h3>What each plan unlocks</h3></div><span className="count-pill">Current: {planCode}</span></div>
       <div className="capability-plan-grid">{plans.map((item) => <article className={"capability-plan " + (item.code === planCode ? "current" : "")} key={item.code}>
