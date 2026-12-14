@@ -2208,7 +2208,27 @@ export default function App() {
                 </div>;
               })}
             </div>
-            <div className="usage-provider-breakdown"><div className="usage-provider-heading"><div><strong>Usage by provider</strong><small>Provider-level activity and available cost estimates</small></div><span>{Object.keys(monthlyUsage.byProvider ?? {}).length} providers</span></div>{Object.entries(monthlyUsage.byProvider ?? {}).length ? <div className="usage-provider-list">{(Object.entries(monthlyUsage.byProvider ?? {}) as [string, UsageSummary['byProvider'][string]][]).map(([provider, item]) => <article className="usage-provider-card" key={provider}><div className="usage-provider-card-head"><strong>{pretty(provider)}</strong><span>{Number(item.knownCostEvents ?? 0).toLocaleString()} priced events</span></div><div className="usage-provider-stats"><div><small>Successful</small><strong>{Number(item.requests ?? 0).toLocaleString()}</strong></div><div><small>Failed</small><strong>{Number(item.failedRequests ?? 0).toLocaleString()}</strong></div><div><small>Tokens</small><strong>{Number(item.tokens ?? 0).toLocaleString()}</strong></div><div><small>Estimated cost</small><strong>{Number(item.knownCostEvents ?? 0) > 0 && typeof item.estimatedCostUsd === 'number' ? '
+            <div className="usage-provider-breakdown">
+              <div className="usage-provider-heading">
+                <div><strong>Usage by provider</strong><small>Provider-level activity and available cost estimates</small></div>
+                <span>{Object.keys(monthlyUsage.byProvider ?? {}).length} providers</span>
+              </div>
+              {Object.entries(monthlyUsage.byProvider ?? {}).length ? (
+                <div className="usage-provider-list">
+                  {(Object.entries(monthlyUsage.byProvider ?? {}) as [string, UsageSummary['byProvider'][string]][]).map(([provider, item]) => (
+                    <article className="usage-provider-card" key={provider}>
+                      <div className="usage-provider-card-head"><strong>{pretty(provider)}</strong><span>{Number(item.knownCostEvents ?? 0).toLocaleString()} priced events</span></div>
+                      <div className="usage-provider-stats">
+                        <div><small>Successful</small><strong>{Number(item.requests ?? 0).toLocaleString()}</strong></div>
+                        <div><small>Failed</small><strong>{Number(item.failedRequests ?? 0).toLocaleString()}</strong></div>
+                        <div><small>Tokens</small><strong>{Number(item.tokens ?? 0).toLocaleString()}</strong></div>
+                        <div><small>Estimated cost</small><strong>{Number(item.knownCostEvents ?? 0) > 0 && typeof item.estimatedCostUsd === 'number' ? `$${item.estimatedCostUsd.toFixed(4)} estimated` : 'Cost estimate unavailable'}</strong></div>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              ) : <div className="usage-provider-empty">No provider usage has been recorded for this billing period.</div>}
+            </div>
             {monthlyUsage.truncated && <Notice kind="info">This is a partial billing-period total. Contact support for a complete export.</Notice>}
             <p className="connection-note">{Number(monthlyUsage.failedRequests ?? 0)} failed attempts in this period. {monthlyUsage.costDisclaimer ?? 'Cost figures are estimates, not provider invoices.'}</p>
           </> : <Notice kind="info">Monthly usage is not available at the moment. Refresh to try again.</Notice>}
