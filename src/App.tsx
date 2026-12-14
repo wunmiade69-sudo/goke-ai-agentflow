@@ -129,6 +129,17 @@ const initials = (text: string) => text.trim().split(/\s+/).slice(0, 2).map((par
 const pretty = (text: string) => text.replace(/_/g, ' ').replace(/\b\w/g, (character: string) => character.toUpperCase());
 const statusLabel = (value: string) => ({ active: 'Running', draft: 'Not launched', connected: 'Connected', not_connected: 'Not connected', not_configured: 'Not connected', invalid_key: 'Invalid key', access_denied: 'Access denied', rate_limited: 'Rate limited', unavailable: 'Unavailable', checking: 'Checking', needs_attention: 'Check connection', paused: 'Paused', archived: 'Archived', pending: 'Needs review', approved: 'Approved', executed: 'Completed', rejected: 'Declined', expired: 'Expired', open: 'Open', in_progress: 'In progress', completed: 'Completed', cancelled: 'Cancelled', error: 'Needs your attention', awaiting_approval: 'Awaiting approval', processing: 'Processing', failed: 'Failed', trial: 'Trial', past_due: 'Payment needed', canceled: 'Canceled' } as Record<string, string>)[value] ?? pretty(value);
 const dateLabel = (value?: string | null) => value ? new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(new Date(value)) : '—';
+const taskDueState = (value: string) => {
+  const datePart = value.slice(0, 10).split('-').map(Number);
+  const dueDate = new Date(datePart[0], datePart[1] - 1, datePart[2]);
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const daysUntilDue = Math.round((dueDate.getTime() - today.getTime()) / 86400000);
+  if (daysUntilDue < 0) return { label: 'Overdue', tone: 'overdue' };
+  if (daysUntilDue === 0) return { label: 'Due today', tone: 'today' };
+  if (daysUntilDue <= 2) return { label: 'Due soon', tone: 'soon' };
+  return { label: 'Upcoming', tone: 'upcoming' };
+};
 const exportCustomersCsv = (items: Customer[]) => {
   const csvCell = (value: unknown) => {
     const text = String(value ?? '');
@@ -1931,7 +1942,7 @@ export default function App() {
           </div>
           {hasTaskFilters && <button type="button" className="button ghost small task-filter-reset" onClick={clearTaskFilters}>Clear filters <X size={13} /></button>}
         </div>
-          {filtered.length ? filtered.map((item) => <div className="task-row" key={item.id}><div className="task-symbol"><ListTodo size={17} /></div><div className="grow"><strong>{item.title}</strong><small>{item.description || 'No extra details'} · {agentName(item.agent_id)} · {dateLabel(item.created_at)}</small>{item.due_at && <small>Due {dateLabel(item.due_at)}</small>}</div><StatusTag value={item.status} />{(role === 'owner' || role === 'admin') && !['completed','cancelled'].includes(item.status) && <select className="task-status-select" aria-label={'Update ' + item.title} value={item.status} onChange={(event) => void updateTaskStatus(item, event.target.value)}><option value="open">Open</option><option value="in_progress">In progress</option><option value="completed">Completed</option><option value="cancelled">Cancelled</option></select>}</div>) : <Empty icon={ListTodo} title={tasks.length === 0 ? 'No tasks yet' : 'No matching tasks'} text={tasks.length === 0 ? 'When an agent suggests a follow-up and an owner approves it, it will appear here.' : 'Try another search or status, or clear your filters to see all tasks.'} action={hasTaskFilters ? 'Clear filters' : undefined} onClick={clearTaskFilters} />}
+          {filtered.length ? filtered.map((item) => { const due = item.due_at ? taskDueState(item.due_at) : null; return <div className="task-row" key={item.id}><div className="task-symbol"><ListTodo size={17} /></div><div className="grow"><strong>{item.title}</strong><small>{item.description || 'No extra details'} · {agentName(item.agent_id)} · {dateLabel(item.created_at)}</small>{due && <small className={'task-due-label ' + due.tone} aria-label={due.label + ': ' + dateLabel(item.due_at)}><span aria-hidden="true">•</span> {due.label} · {dateLabel(item.due_at)}</small>}</div><StatusTag value={item.status} />{(role === 'owner' || role === 'admin') && !['completed','cancelled'].includes(item.status) && <select className="task-status-select" aria-label={'Update ' + item.title} value={item.status} onChange={(event) => void updateTaskStatus(item, event.target.value)}><option value="open">Open</option><option value="in_progress">In progress</option><option value="completed">Completed</option><option value="cancelled">Cancelled</option></select>}</div>; }) : <Empty icon={ListTodo} title={tasks.length === 0 ? 'No tasks yet' : 'No matching tasks'} text={tasks.length === 0 ? 'When an agent suggests a follow-up and an owner approves it, it will appear here.' : 'Try another search or status, or clear your filters to see all tasks.'} action={hasTaskFilters ? 'Clear filters' : undefined} onClick={clearTaskFilters} />}
         </section></>;
     }
 
