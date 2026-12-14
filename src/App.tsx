@@ -954,7 +954,7 @@ export default function App() {
   const visibleApprovals = useMemo(() => {
     const query = approvalSearch.trim().toLowerCase();
     return approvals.filter((item) => {
-      const matchesSearch = !query || [item.action_summary, item.tool_key, agentName(item.agent_id)]
+      const matchesSearch = !query || [item.action_summary, item.tool_key, agents.find((agent) => agent.id === item.agent_id)?.name ?? 'Agent']
         .some((value) => String(value ?? '').toLowerCase().includes(query));
       return matchesSearch && (approvalStatusFilter === 'all' || item.status === approvalStatusFilter);
     });
