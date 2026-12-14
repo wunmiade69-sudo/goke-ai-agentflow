@@ -1767,3 +1767,13 @@ body{overflow-x:clip}
 .knowledge-preview-content{min-height:120px;overflow:auto;padding:16px;border:1px solid var(--line);border-radius:11px;background:var(--surface-muted,#f8fafc);color:var(--text,#26342c);font-size:13px;line-height:1.75;white-space:pre-wrap;overflow-wrap:anywhere}
 .knowledge-preview-dialog .form-actions{flex:0 0 auto;justify-content:flex-end}
 @media(max-width:600px){.knowledge-preview-dialog{width:calc(100vw - 20px);max-height:88dvh;padding:16px}.knowledge-preview-content{padding:13px;font-size:12px;line-height:1.7}}
+
+/* Overview onboarding progress */
+.onboarding-progress{display:flex;align-items:center;gap:10px;margin-top:17px}
+.onboarding-progress-track{width:min(180px,55%);height:6px;overflow:hidden;border-radius:99px;background:#edf1e9}
+.onboarding-progress-track span{display:block;height:100%;border-radius:inherit;background:#8bb65a;transition:width .2s ease}
+.onboarding-progress>strong{color:#6f7e70;font-size:10px;white-space:nowrap}
+.starter-list button.starter-step-done{border-color:#e4edda;background:#f8fbf4}
+.starter-list button.starter-step-done>b{display:grid;width:19px;height:19px;place-items:center;color:#6c9a3d}
+.starter-step-status{flex:0 0 auto!important;color:#648d3d;font-size:9px;font-weight:800;text-transform:uppercase}
+@media(max-width:700px){.onboarding-progress-track{width:100px}}
