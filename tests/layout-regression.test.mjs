@@ -466,7 +466,7 @@ test("task manager exposes count-labelled status filters and a clear-filter empt
   assert.match(taskPage, /role="group" aria-label="Filter tasks by status"/);
   assert.match(taskPage, /aria-pressed=\{taskFilter === filter\.value\}/);
   assert.match(taskPage, /Showing \{filtered\.length\} of \{tasks\.length\} tasks/);
-  assert.match(taskPage, /const clearTaskFilters = \(\) => \{ setTaskSearch\(''\); setTaskFilter\('all'\); \}/);
+  assert.match(taskPage, /const clearTaskFilters = \(\) => \{ setTaskSearch\(''\); setTaskFilter\('all'\); setTaskDueFilter\('all'\); \}/);
   assert.match(taskPage, /onClick=\{clearTaskFilters\}/);
   assert.match(taskPage, /action=\{hasTaskFilters \? 'Clear filters' : undefined\}/);
   assert.match(globalCss, /\.task-filter-chips\{display:flex;min-width:0;flex:1/);
@@ -590,7 +590,7 @@ test("follow-up task directory searches task details and agent while preserving 
   assert.match(taskPage, /aria-label="Search follow-up tasks"/);
   assert.match(taskPage, /Showing \{filtered\.length\} of \{tasks\.length\} tasks/);
   assert.match(taskPage, /aria-pressed=\{taskFilter === filter\.value\}/);
-  assert.match(taskPage, /const clearTaskFilters = \(\) => \{ setTaskSearch\(''\); setTaskFilter\('all'\); \}/);
+  assert.match(taskPage, /const clearTaskFilters = \(\) => \{ setTaskSearch\(''\); setTaskFilter\('all'\); setTaskDueFilter\('all'\); \}/);
   assert.match(taskPage, /No matching tasks/);
   assert.match(taskPage, /onClick=\{clearTaskFilters\}/);
   assert.match(globalCss, /\.task-directory-toolbar\{display:grid/);
@@ -725,4 +725,26 @@ test("task due dates show clear overdue, today, soon and upcoming labels", () =>
   assert.match(globalCss, /\.task-due-label\.overdue/);
   assert.match(globalCss, /\.task-due-label\.today/);
   assert.match(globalCss, /@media\(max-width:640px\)\{\.task-row \.task-due-label/);
+});
+
+
+test("channel page summarizes verified, unchecked and attention-needed connections", () => {
+  const channelStart = app.indexOf("if (page === 'channels')");
+  const channelEnd = app.indexOf("if (page === 'inbox')", channelStart);
+  const channelPage = app.slice(channelStart, channelEnd);
+
+  assert.match(app, /const channelHealthSummary = useMemo\(\(\) => channels\.reduce/);
+  assert.match(app, /const providerCheck = channelHealth\[item\.id\]/);
+  assert.match(app, /item\.settings\?\.connection_state === 'disconnected' \|\| item\.status !== 'connected'/);
+  assert.match(app, /providerCheck && providerCheck\.status !== 'ok'/);
+  assert.match(app, /providerCheck\?\.status === 'ok'/);
+  assert.match(channelPage, /channels\.length > 0 && <section className="channel-health-summary"/);
+  assert.match(channelPage, /channelHealthSummary\.verifiedHealthy/);
+  assert.match(channelPage, /channelHealthSummary\.needsAttention/);
+  assert.match(channelPage, /channelHealthSummary\.notChecked/);
+  assert.match(channelPage, /Verified healthy/);
+  assert.match(channelPage, /Needs attention/);
+  assert.match(channelPage, /Not checked yet/);
+  assert.match(globalCss, /\.channel-health-summary\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
+  assert.match(globalCss, /@media\(max-width:560px\)\{\s*\.channel-health-summary\{grid-template-columns:minmax\(0,1fr\);gap:7px\}/);
 });
