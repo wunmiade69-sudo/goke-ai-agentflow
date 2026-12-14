@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } 
 import {
   Activity, AlertCircle, ArrowLeft, ArrowUpRight, Bot, Check, CheckCircle2, ChevronDown, Code2, Download,
   Command, CreditCard, Database, FileText, Globe, LayoutDashboard, LogOut, Menu,
-  MessageCircle, MessageSquare, MessageSquarePlus, History, MoreHorizontal, Plus, RefreshCw, Search, Send,
+  MessageCircle, MessageSquare, MessageSquarePlus, History, Mail, MoreHorizontal, Phone, Plus, RefreshCw, Search, Send,
   Settings, ShieldCheck, Sparkles, Trash2, X, Zap, Users, ListTodo, CalendarClock, FileUp,
 } from 'lucide-react';
 import type { Session } from '@supabase/supabase-js';
@@ -1903,7 +1903,7 @@ export default function App() {
           </div>
           {hasCustomerFilters && <div className="customer-filter-footer"><span className="muted">Filtered customer list</span><button type="button" className="button ghost small" onClick={() => { setCustomerSearch(''); setCustomerContactFilter('all'); }}>Clear filters <X size={13} /></button></div>}
         </div>
-          {filtered.length ? filtered.map((item) => <div className="directory-row customer-directory-row" key={item.id}><div className="directory-avatar">{initials(item.full_name || item.email || 'Customer')}</div><div className="grow"><strong>{item.full_name || 'Unnamed customer'}</strong><small>{item.email || 'No email added'}{item.phone ? ' · ' + item.phone : ''}</small></div><small className="muted customer-added-date">Added {dateLabel(item.created_at)}</small></div>) : <Empty icon={Users} title={hasCustomerFilters ? 'No matching customers' : 'No customers yet'} text={hasCustomerFilters ? 'Try another name, email address or phone number, or clear your filters.' : 'Add a customer here, or approve a customer record suggested by an agent.'} action={hasCustomerFilters ? 'Clear filters' : undefined} onClick={() => { setCustomerSearch(''); setCustomerContactFilter('all'); }} />}
+          {filtered.length ? filtered.map((item) => <div className="directory-row customer-directory-row" key={item.id}><div className="directory-avatar">{initials(item.full_name || item.email || 'Customer')}</div><div className="grow customer-identity"><strong>{item.full_name || 'Unnamed customer'}</strong><div className="customer-contact-actions">{item.email ? <a className="customer-contact-link" href={'mailto:' + item.email} aria-label={'Email ' + (item.full_name || item.email)}><Mail size={13} aria-hidden="true" /><span>{item.email}</span></a> : <small className="muted">No email added</small>}{item.phone && <a className="customer-contact-link" href={'tel:' + item.phone.replace(/[^\d+]/g, '')} aria-label={'Call ' + (item.full_name || item.phone)}><Phone size={13} aria-hidden="true" /><span>{item.phone}</span></a>}</div></div><small className="muted customer-added-date">Added {dateLabel(item.created_at)}</small></div>) : <Empty icon={Users} title={hasCustomerFilters ? 'No matching customers' : 'No customers yet'} text={hasCustomerFilters ? 'Try another name, email address or phone number, or clear your filters.' : 'Add a customer here, or approve a customer record suggested by an agent.'} action={hasCustomerFilters ? 'Clear filters' : undefined} onClick={() => { setCustomerSearch(''); setCustomerContactFilter('all'); }} />}
         </section></>;
     }
 
