@@ -1777,3 +1777,14 @@ body{overflow-x:clip}
 .starter-list button.starter-step-done>b{display:grid;width:19px;height:19px;place-items:center;color:#6c9a3d}
 .starter-step-status{flex:0 0 auto!important;color:#648d3d;font-size:9px;font-weight:800;text-transform:uppercase}
 @media(max-width:700px){.onboarding-progress-track{width:100px}}
+
+/* Channel connection health summary */
+.channel-health-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0 0 14px}
+.channel-health-summary-item{display:flex;align-items:center;gap:10px;min-width:0;padding:13px 15px;border:1px solid var(--line);border-radius:12px;background:#fff}
+.channel-health-dot{width:9px;height:9px;flex:0 0 auto;border-radius:50%;background:#a2aaa3}
+.channel-health-summary-item.verified .channel-health-dot{background:#78a94b}
+.channel-health-summary-item.attention .channel-health-dot{background:#d48b52}
+.channel-health-summary-item>div{display:grid;gap:3px}
+.channel-health-summary-item strong{font-size:17px;line-height:1.1;color:#26342a}
+.channel-health-summary-item small{font-size:10px;color:#849087}
+@media(max-width:560px){.channel-health-summary{gap:7px}.channel-health-summary-item{gap:7px;padding:11px 9px}.channel-health-summary-item strong{font-size:15px}.channel-health-summary-item small{font-size:9px}}
