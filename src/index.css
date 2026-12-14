@@ -1796,3 +1796,22 @@ body{overflow-x:clip}
 .usage-provider-stats strong{overflow-wrap:anywhere;color:#39463b;font-size:11px;font-variant-numeric:tabular-nums}
 .usage-provider-empty{padding:18px;border:1px dashed var(--line);border-radius:10px;color:#89958c;font-size:11px;text-align:center}
 @media(max-width:560px){.usage-provider-stats{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:12px}.usage-provider-card{padding:11px}}
+
+
+/* Business overview: compact, readable recent usage activity feed. */
+.overview-activity{margin-top:14px;min-width:0}
+.overview-activity-list{display:grid;gap:0}
+.overview-activity-item{display:flex;min-width:0;min-height:58px;align-items:center;gap:11px;padding:9px 2px;border-bottom:1px solid #edf1f6}
+.overview-activity-item:last-child{border-bottom:0}
+.overview-activity-icon{display:grid;width:34px;height:34px;flex:0 0 auto;place-items:center;border:1px solid #e4edf4;border-radius:11px;color:#1689a8;background:#f3f9fc}
+.overview-activity-copy{display:grid;min-width:0;flex:1;gap:4px}
+.overview-activity-copy strong{overflow:hidden;color:#24364e;font-size:11px;text-overflow:ellipsis;white-space:nowrap}
+.overview-activity-copy small{color:#8795a7;font-size:10px}
+.overview-activity-value{flex:0 0 auto;color:#52647a;font-size:10px;font-weight:750;font-variant-numeric:tabular-nums;text-align:right}
+.overview-activity-empty{min-height:130px}
+.overview-activity-empty span{max-width:320px}
+@media(max-width:480px){
+ .overview-activity{margin-top:12px;padding:15px}
+ .overview-activity-item{min-height:56px;gap:9px}
+ .overview-activity-value{max-width:100px;overflow-wrap:anywhere}
+}
