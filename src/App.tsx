@@ -132,14 +132,14 @@ const dateLabel = (value?: string | null) => value ? new Intl.DateTimeFormat(und
 const exportCustomersCsv = (items: Customer[]) => {
   const csvCell = (value: unknown) => {
     const text = String(value ?? '');
-    const safe = /^[\\s]*[=+\\-@]/.test(text) ? "'" + text : text;
+    const safe = /^[\s]*[=+\-@]/.test(text) ? "'" + text : text;
     return '"' + safe.replace(/"/g, '""') + '"';
   };
   const rows = [
     ['Name', 'Email', 'Phone', 'Added'],
     ...items.map((item) => [item.full_name, item.email, item.phone, item.created_at])
   ];
-  const csv = '\\uFEFF' + rows.map((row) => row.map(csvCell).join(',')).join('\\r\\n');
+  const csv = '\uFEFF' + rows.map((row) => row.map(csvCell).join(',')).join('\r\n');
   const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
   const link = document.createElement('a');
   link.href = url;
