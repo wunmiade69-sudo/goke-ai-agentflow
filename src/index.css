@@ -1743,3 +1743,13 @@ body{overflow-x:clip}
 .approval-filter-empty strong{color:#4f5c53;font-size:12px}
 .approval-filter-empty span{color:#9aa49c;font-size:10px;line-height:1.6}
 @media(max-width:720px){.approval-directory-toolbar{grid-template-columns:1fr}.approval-filter-chips{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.approval-filter-chip{justify-content:space-between;min-height:38px}.approval-results-meta{grid-column:auto}.approval-row-enhanced{align-items:flex-start}.approval-row-enhanced .approval-actions{width:100%;padding-left:45px}.approval-row-enhanced .approval-actions .button{flex:1}.approval-row-enhanced>.status-tag{margin-left:auto}}
+
+
+/* Task due-date clarity: show urgency in text as well as color. */
+.task-due-label{display:inline-flex;align-items:center;gap:5px;width:max-content;max-width:100%;margin-top:2px;font-size:10px;font-weight:750;line-height:1.4}
+.task-due-label.overdue{color:#a33e36}
+.task-due-label.today{color:#9a651c}
+.task-due-label.soon{color:#8b6b24}
+.task-due-label.upcoming{color:var(--muted,#77847b);font-weight:600}
+.task-due-label.overdue span,.task-due-label.today span{font-size:13px}
+@media(max-width:640px){.task-row .task-due-label{font-size:10px}.task-row .task-status-select{min-height:38px}}

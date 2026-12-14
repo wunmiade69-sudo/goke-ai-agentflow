@@ -709,3 +709,20 @@ test("customer CSV export is restricted to owners and admins and uses the active
   assert.match(customerPage, /disabled=\{!filtered\.length\}/);
   assert.match(customerPage, /Export CSV/);
 });
+
+
+test("task due dates show clear overdue, today, soon and upcoming labels", () => {
+  const taskStart = app.indexOf("if (page === 'tasks')");
+  const taskEnd = app.indexOf("if (page === 'knowledge')", taskStart);
+  const taskPage = app.slice(taskStart, taskEnd);
+  assert.match(app, /const taskDueState = \(value: string\)/);
+  assert.match(app, /label: 'Overdue', tone: 'overdue'/);
+  assert.match(app, /label: 'Due today', tone: 'today'/);
+  assert.match(app, /label: 'Due soon', tone: 'soon'/);
+  assert.match(app, /label: 'Upcoming', tone: 'upcoming'/);
+  assert.match(taskPage, /taskDueState\(item\.due_at\)/);
+  assert.match(taskPage, /aria-label=\{due\.label \+ ': ' \+ dateLabel\(item\.due_at\)\}/);
+  assert.match(globalCss, /\.task-due-label\.overdue/);
+  assert.match(globalCss, /\.task-due-label\.today/);
+  assert.match(globalCss, /@media\(max-width:640px\)\{\.task-row \.task-due-label/);
+});
