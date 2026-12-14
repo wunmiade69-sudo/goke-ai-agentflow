@@ -1920,8 +1920,8 @@ export default function App() {
 
     if (page === 'tasks') {
       const normalizedTaskSearch = taskSearch.trim().toLowerCase();
-      const isActionableTask = (item: Task) => !['completed', 'cancelled'].includes(item.status);
-      const dueFilterMatches = (item: Task) => {
+      const isActionableTask = (item: AgentTask) => !['completed', 'cancelled'].includes(item.status);
+      const dueFilterMatches = (item: AgentTask) => {
         if (taskDueFilter === 'all') return true;
         if (!isActionableTask(item)) return false;
         if (taskDueFilter === 'no_date') return !item.due_at;
