@@ -659,3 +659,19 @@ test("Inbox conversation list shows readable and accessible status labels", () =
   assert.match(globalCss, /\.conversation-status\.waiting\{/);
   assert.match(globalCss, /\.conversation-status\.closed\{/);
 });
+
+test("Inbox messages visually distinguish inbound and outbound direction and delivery metadata", () => {
+  const inboxStart = app.indexOf("if (page === 'inbox')");
+  const inboxEnd = app.indexOf("if (page === 'approvals'", inboxStart);
+  const inboxPage = app.slice(inboxStart, inboxEnd);
+  assert.match(inboxPage, /item\.direction === 'inbound' \? ' inbound' : item\.direction === 'outbound' \? ' outbound'/);
+  assert.match(inboxPage, /message-direction/);
+  assert.match(inboxPage, /<time dateTime=\{item\.created_at\}>/);
+  assert.match(inboxPage, /message-delivery-status/);
+  assert.match(inboxPage, /aria-label=\{'Delivery status: ' \+ pretty\(item\.delivery_status\)\}/);
+  assert.match(globalCss, /\.message-bubble\.inbound\{/);
+  assert.match(globalCss, /\.message-bubble\.outbound\{/);
+  assert.match(globalCss, /\.message-direction\.inbound\{/);
+  assert.match(globalCss, /\.message-direction\.outbound\{/);
+  assert.match(globalCss, /\.message-delivery-status\{/);
+});
