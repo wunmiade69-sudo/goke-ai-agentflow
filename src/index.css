@@ -1777,3 +1777,18 @@ body{overflow-x:clip}
 .starter-list button.starter-step-done>b{display:grid;width:19px;height:19px;place-items:center;color:#6c9a3d}
 .starter-step-status{flex:0 0 auto!important;color:#648d3d;font-size:9px;font-weight:800;text-transform:uppercase}
 @media(max-width:700px){.onboarding-progress-track{width:100px}}
+
+/* Overview recent activity feed */
+.overview-activity-panel{margin:0 0 16px}
+.overview-activity-list{display:grid}
+.overview-activity-row{display:flex;align-items:center;gap:12px;min-width:0;padding:11px 0;border-top:1px solid #eef1ed}
+.overview-activity-row:first-child{border-top:0}
+.overview-activity-icon{display:grid;width:32px;height:32px;flex:0 0 auto;place-items:center;border-radius:10px;background:#f1f6eb;color:#718d4d}
+.overview-activity-row .grow{display:grid;gap:3px;min-width:0}
+.overview-activity-row strong{overflow:hidden;color:#344238;font-size:11px;text-overflow:ellipsis;white-space:nowrap}
+.overview-activity-row small,.overview-activity-row time{color:#929d95;font-size:10px}
+.overview-activity-row time{flex:0 0 auto}
+.overview-activity-empty{display:grid;justify-items:center;gap:6px;padding:22px 12px;color:#87948a;text-align:center}
+.overview-activity-empty strong{color:#4d5b50;font-size:11px}
+.overview-activity-empty span{font-size:10px;line-height:1.6}
+@media(max-width:520px){.overview-activity-row{gap:8px}.overview-activity-row time{max-width:82px;text-align:right;font-size:9px}}
