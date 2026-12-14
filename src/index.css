@@ -1753,3 +1753,6 @@ body{overflow-x:clip}
 .task-due-label.upcoming{color:var(--muted,#77847b);font-weight:600}
 .task-due-label.overdue span,.task-due-label.today span{font-size:13px}
 @media(max-width:640px){.task-row .task-due-label{font-size:10px}.task-row .task-status-select{min-height:38px}}
+
+/* Customer directory quick contact actions */
+.customer-identity{display:grid;gap:6px;min-width:0}.customer-contact-actions{display:flex;flex-wrap:wrap;align-items:center;gap:7px 14px}.customer-contact-link{display:inline-flex;align-items:center;gap:6px;min-width:0;color:#526b62;text-decoration:none;font-size:12px;line-height:1.5;overflow-wrap:anywhere}.customer-contact-link svg{flex:0 0 auto;color:#72934c}.customer-contact-link:hover{color:#234e39;text-decoration:underline;text-underline-offset:3px}.customer-contact-link:focus-visible{outline:2px solid #72934c;outline-offset:3px;border-radius:4px}@media(max-width:640px){.customer-directory-row{align-items:flex-start}.customer-directory-row .customer-added-date{white-space:nowrap;font-size:10px}.customer-contact-actions{display:grid;gap:5px}.customer-contact-link{font-size:11px}}
