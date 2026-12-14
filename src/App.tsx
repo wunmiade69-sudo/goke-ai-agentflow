@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
-  Activity, AlertCircle, ArrowLeft, ArrowUpRight, Bot, Check, CheckCircle2, ChevronDown, Code2,
+  Activity, AlertCircle, ArrowLeft, ArrowUpRight, Bot, Check, CheckCircle2, ChevronDown, Code2, Download,
   Command, CreditCard, Database, FileText, Globe, LayoutDashboard, LogOut, Menu,
   MessageCircle, MessageSquare, MessageSquarePlus, History, MoreHorizontal, Plus, RefreshCw, Search, Send,
   Settings, ShieldCheck, Sparkles, Trash2, X, Zap, Users, ListTodo, CalendarClock, FileUp,
@@ -129,6 +129,26 @@ const initials = (text: string) => text.trim().split(/\s+/).slice(0, 2).map((par
 const pretty = (text: string) => text.replace(/_/g, ' ').replace(/\b\w/g, (character: string) => character.toUpperCase());
 const statusLabel = (value: string) => ({ active: 'Running', draft: 'Not launched', connected: 'Connected', not_connected: 'Not connected', not_configured: 'Not connected', invalid_key: 'Invalid key', access_denied: 'Access denied', rate_limited: 'Rate limited', unavailable: 'Unavailable', checking: 'Checking', needs_attention: 'Check connection', paused: 'Paused', archived: 'Archived', pending: 'Needs review', approved: 'Approved', executed: 'Completed', rejected: 'Declined', expired: 'Expired', open: 'Open', in_progress: 'In progress', completed: 'Completed', cancelled: 'Cancelled', error: 'Needs your attention', awaiting_approval: 'Awaiting approval', processing: 'Processing', failed: 'Failed', trial: 'Trial', past_due: 'Payment needed', canceled: 'Canceled' } as Record<string, string>)[value] ?? pretty(value);
 const dateLabel = (value?: string | null) => value ? new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(new Date(value)) : '—';
+const exportCustomersCsv = (items: Customer[]) => {
+  const csvCell = (value: unknown) => {
+    const text = String(value ?? '');
+    const safe = /^[\s]*[=+\-@]/.test(text) ? "'" + text : text;
+    return '"' + safe.replace(/"/g, '""') + '"';
+  };
+  const rows = [
+    ['Name', 'Email', 'Phone', 'Added'],
+    ...items.map((item) => [item.full_name, item.email, item.phone, item.created_at])
+  ];
+  const csv = '\uFEFF' + rows.map((row) => row.map(csvCell).join(',')).join('\r\n');
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'goke-ai-agentflow-customers-' + new Date().toISOString().slice(0, 10) + '.csv';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+};
 const friendlyError = (error: unknown, fallback: string) => {
   const message = error instanceof Error ? error.message.toLowerCase() : String(error ?? '').toLowerCase();
   if (message.includes('invalid login') || message.includes('invalid credentials')) return 'Your email or password is incorrect.';
@@ -1838,7 +1858,7 @@ export default function App() {
         return customerMatchesSearch(item) && matchesContact;
       });
       const hasCustomerFilters = Boolean(customerSearch.trim()) || customerContactFilter !== 'all';
-      return <><PageHeading eyebrow="CUSTOMER RECORDS" title="Know the people you serve." text="Keep customer contact details together for your team and agents." action={<div className="heading-actions">{(role === 'owner' || role === 'admin') && <button ref={customerFormTriggerRef} className="button primary" onClick={() => { setCustomerFormError(''); setCustomerFormOpen(true); }} aria-haspopup="dialog" aria-expanded={customerFormOpen}><Plus size={15} /> Add customer</button>}<span className="count-pill">{customers.length} customers</span></div>} />
+      return <><PageHeading eyebrow="CUSTOMER RECORDS" title="Know the people you serve." text="Keep customer contact details together for your team and agents." action={<div className="heading-actions">{(role === 'owner' || role === 'admin') && <><button type="button" className="button ghost" disabled={!filtered.length} onClick={() => exportCustomersCsv(filtered)} title="Export the currently filtered customer list as CSV"><Download size={15} /> Export CSV</button><button ref={customerFormTriggerRef} className="button primary" onClick={() => { setCustomerFormError(''); setCustomerFormOpen(true); }} aria-haspopup="dialog" aria-expanded={customerFormOpen}><Plus size={15} /> Add customer</button></>}<span className="count-pill">{customers.length} customers</span></div>} />
         {customerFormOpen && (role === 'owner' || role === 'admin') && <div className="modal-backdrop customer-form-backdrop" onClick={(event) => { if (event.target === event.currentTarget && !customerSaving) setCustomerFormOpen(false); }}>
           <section ref={customerFormDialogRef} className="modal-card customer-form-dialog" role="dialog" aria-modal="true" aria-labelledby="customer-form-title" aria-describedby="customer-form-description" tabIndex={-1}>
             <div className="modal-heading">

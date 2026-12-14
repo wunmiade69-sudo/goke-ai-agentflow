@@ -694,3 +694,18 @@ test("approval queue supports searchable status triage with counts and a reset p
   assert.match(globalCss, /\.approval-filter-chip\.active\{/);
   assert.match(globalCss, /@media\(max-width:720px\)\{\.approval-directory-toolbar/);
 });
+
+test("customer CSV export is restricted to owners and admins and uses the active filtered customer list", () => {
+  const customerStart = app.indexOf("if (page === 'customers')");
+  const customerEnd = app.indexOf("if (page === 'tasks')", customerStart);
+  const customerPage = app.slice(customerStart, customerEnd);
+  assert.match(app, /const exportCustomersCsv = \(items: Customer\[\]\)/);
+  assert.match(app, /const safe =/);
+  assert.match(app, /join\('\\r\\n'\)/);
+  assert.match(app, /const csv =/);
+  assert.match(app, /URL\.createObjectURL\(new Blob\(\[csv\]/);
+  assert.match(customerPage, /role === 'owner' \|\| role === 'admin'/);
+  assert.match(customerPage, /onClick=\{\(\) => exportCustomersCsv\(filtered\)\}/);
+  assert.match(customerPage, /disabled=\{!filtered\.length\}/);
+  assert.match(customerPage, /Export CSV/);
+});
