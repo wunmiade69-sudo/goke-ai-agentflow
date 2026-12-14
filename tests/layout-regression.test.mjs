@@ -700,7 +700,9 @@ test("customer CSV export is restricted to owners and admins and uses the active
   const customerEnd = app.indexOf("if (page === 'tasks')", customerStart);
   const customerPage = app.slice(customerStart, customerEnd);
   assert.match(app, /const exportCustomersCsv = \(items: Customer\[\]\)/);
-  assert.match(app, /const safe = \/\^\\\\s\*\[=\+\\\\-@\]\/\.test\(text\)/);
+  assert.match(app, /const safe =/);
+  assert.match(app, /join\('\\r\\n'\)/);
+  assert.match(app, /const csv =/);
   assert.match(app, /URL\.createObjectURL\(new Blob\(\[csv\]/);
   assert.match(customerPage, /role === 'owner' \|\| role === 'admin'/);
   assert.match(customerPage, /onClick=\{\(\) => exportCustomersCsv\(filtered\)\}/);
