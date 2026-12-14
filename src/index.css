@@ -1777,3 +1777,15 @@ body{overflow-x:clip}
 .starter-list button.starter-step-done>b{display:grid;width:19px;height:19px;place-items:center;color:#6c9a3d}
 .starter-step-status{flex:0 0 auto!important;color:#648d3d;font-size:9px;font-weight:800;text-transform:uppercase}
 @media(max-width:700px){.onboarding-progress-track{width:100px}}
+
+/* Search and filter controls for AI activity */
+.usage-activity-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:14px 0 8px}
+.usage-activity-search{display:flex;align-items:center;gap:8px;flex:1 1 260px;min-width:0;min-height:38px;padding:0 11px;border:1px solid var(--line);border-radius:9px;color:#8a968d;background:#fff}
+.usage-activity-search input{width:100%;min-width:0;border:0;outline:0;background:transparent;color:var(--ink);font:inherit;font-size:11px}
+.usage-activity-type-filter{display:flex;align-items:center;gap:7px;color:#7c887e;font-size:10px}
+.usage-activity-type-filter select{min-height:36px;max-width:180px;padding:0 26px 0 9px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);font:inherit;font-size:10px}
+.usage-activity-results{flex:1 0 100%;color:#929d95;font-size:10px}
+.usage-activity-empty{display:grid;justify-items:center;gap:7px;padding:24px 12px;color:#8b978e;text-align:center}
+.usage-activity-empty strong{color:var(--ink);font-size:12px}
+.usage-activity-empty span{font-size:10px}
+@media(max-width:560px){.usage-activity-toolbar{align-items:stretch}.usage-activity-type-filter{justify-content:space-between;flex:1 1 100%}.usage-activity-type-filter select{flex:1;max-width:none}.usage-activity-toolbar>.button{align-self:flex-start}}
