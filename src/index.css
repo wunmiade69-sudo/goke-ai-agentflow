@@ -1822,3 +1822,21 @@ body{overflow-x:clip}
 .task-sort-control select{min-width:190px;max-width:100%;min-height:40px;padding:8px 30px 8px 10px;border:1px solid var(--line);border-radius:10px;color:var(--text);background:var(--surface,#fff);font:inherit;font-size:10px;font-weight:650}
 .task-sort-control select:focus-visible{outline:3px solid rgba(36,173,151,.22);outline-offset:2px}
 @media(max-width:640px){.task-sort-control{width:100%;justify-content:space-between}.task-sort-control select{flex:1;min-width:0}}
+
+
+/* Channel connection health summary: readable at a glance and on narrow screens. */
+.channel-health-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0 0 14px}
+.channel-health-summary-item{display:flex;align-items:center;gap:11px;min-width:0;padding:13px 15px;border:1px solid var(--line);border-radius:13px;background:#fff}
+.channel-health-summary-item>div{display:grid;min-width:0;gap:4px}
+.channel-health-summary-item strong{color:var(--ink);font-size:18px;line-height:1.1;font-variant-numeric:tabular-nums}
+.channel-health-summary-item small{color:var(--muted);font-size:10px;line-height:1.4}
+.channel-health-dot{width:9px;height:9px;flex:0 0 auto;border-radius:50%;background:#8794a5}
+.channel-health-summary-item.healthy .channel-health-dot{background:#218b68}
+.channel-health-summary-item.attention .channel-health-dot{background:#c47a37}
+.channel-health-summary-item.unchecked .channel-health-dot{background:#6687b7}
+@media(max-width:560px){
+  .channel-health-summary{grid-template-columns:minmax(0,1fr);gap:7px}
+  .channel-health-summary-item{min-height:48px;padding:10px 12px}
+  .channel-health-summary-item strong{font-size:16px}
+  .channel-health-summary-item small{font-size:11px}
+}
