@@ -278,6 +278,8 @@ export default function App() {
   const [knowledge, setKnowledge] = useState<Knowledge[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [approvals, setApprovals] = useState<Approval[]>([]);
+  const [approvalSearch, setApprovalSearch] = useState('');
+  const [approvalStatusFilter, setApprovalStatusFilter] = useState('pending');
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [tasks, setTasks] = useState<AgentTask[]>([]);
   const [automationRules, setAutomationRules] = useState<AutomationRule[]>([]);
@@ -943,6 +945,20 @@ export default function App() {
   const activeAgents = useMemo(() => agents.filter((agent) => agent.status === 'active').length, [agents]);
   const openConversations = useMemo(() => conversations.filter((item) => ['open', 'waiting'].includes(item.status)).length, [conversations]);
   const pendingApprovals = useMemo(() => approvals.filter((item) => item.status === 'pending').length, [approvals]);
+  const approvalStatusCounts = useMemo(() => ({
+    all: approvals.length,
+    pending: approvals.filter((item) => item.status === 'pending').length,
+    approved: approvals.filter((item) => item.status === 'approved').length,
+    rejected: approvals.filter((item) => item.status === 'rejected').length,
+  }), [approvals]);
+  const visibleApprovals = useMemo(() => {
+    const query = approvalSearch.trim().toLowerCase();
+    return approvals.filter((item) => {
+      const matchesSearch = !query || [item.action_summary, item.tool_key, agents.find((agent) => agent.id === item.agent_id)?.name ?? 'Agent']
+        .some((value) => String(value ?? '').toLowerCase().includes(query));
+      return matchesSearch && (approvalStatusFilter === 'all' || item.status === approvalStatusFilter);
+    });
+  }, [approvals, approvalSearch, approvalStatusFilter, agents]);
   const agentName = (id: string) => agents.find((agent) => agent.id === id)?.name ?? 'Agent';
 
   async function signIn(event: FormEvent<HTMLFormElement>) {
@@ -2036,7 +2052,25 @@ export default function App() {
       </>;
     }
 
-    if (page === 'approvals') return <><PageHeading eyebrow="ACTION APPROVALS" title="Review important actions." text="Your agents ask before making changes that need your permission." action={<span className="count-pill">{pendingApprovals} waiting</span>} /><section className="panel">{approvals.length ? approvals.map((item) => <div className="approval-row" key={item.id}><div className="approval-symbol"><ShieldCheck size={18} /></div><div className="grow"><strong>{item.action_summary}</strong><small>{agentName(item.agent_id)} · {dateLabel(item.created_at)}</small></div><StatusTag value={item.status} />{item.status === 'pending' && (role === 'owner' || role === 'admin') && <div className="approval-actions"><button className="button approve small" onClick={() => void decideApproval(item, 'approve')}><Check size={13} /> Approve</button><button className="button reject small" onClick={() => void decideApproval(item, 'reject')}>Reject</button></div>}</div>) : <Empty icon={ShieldCheck} title="Approval queue is clear" text="Sensitive action requests will appear here for an owner or admin to review." />}</section></>;
+    if (page === 'approvals') return <>
+      <PageHeading eyebrow="ACTION APPROVALS" title="Review important actions." text="Your agents ask before making changes that need your permission." action={<span className="count-pill">{pendingApprovals} waiting</span>} />
+      <section className="panel approval-directory">
+        <div className="approval-directory-toolbar">
+          <label className="approval-search"><Search size={15} /><input type="search" aria-label="Search approvals" value={approvalSearch} onChange={(event) => setApprovalSearch(event.target.value)} placeholder="Search action, tool or agent" />{approvalSearch && <button type="button" className="icon-button" aria-label="Clear approval search" onClick={() => setApprovalSearch('')}><X size={14} /></button>}</label>
+          <div className="approval-filter-chips" role="group" aria-label="Filter approvals by status">
+            {([{ value: 'pending', label: 'Pending' }, { value: 'approved', label: 'Approved' }, { value: 'rejected', label: 'Rejected' }, { value: 'all', label: 'All' }] as const).map((filter) => <button type="button" key={filter.value} className={'approval-filter-chip' + (approvalStatusFilter === filter.value ? ' active' : '')} aria-pressed={approvalStatusFilter === filter.value} onClick={() => setApprovalStatusFilter(filter.value)}>{filter.label}<span>{approvalStatusCounts[filter.value]}</span></button>)}
+          </div>
+          <small className="approval-results-meta">Showing {visibleApprovals.length} of {approvals.length} requests</small>
+          {(approvalSearch || approvalStatusFilter !== 'pending') && <button type="button" className="button ghost small approval-clear" onClick={() => { setApprovalSearch(''); setApprovalStatusFilter('pending'); }}>Reset filters</button>}
+        </div>
+        {approvals.length ? visibleApprovals.length ? visibleApprovals.map((item) => <div className="approval-row approval-row-enhanced" key={item.id}>
+          <div className="approval-symbol"><ShieldCheck size={18} /></div>
+          <div className="grow"><strong>{item.action_summary}</strong><small>{agentName(item.agent_id)} · {dateLabel(item.created_at)}</small><small className="approval-tool-key">{pretty(item.tool_key)}</small></div>
+          <StatusTag value={item.status} />
+          {item.status === 'pending' && (role === 'owner' || role === 'admin') && <div className="approval-actions"><button className="button approve small" onClick={() => void decideApproval(item, 'approve')}><Check size={13} /> Approve</button><button className="button reject small" onClick={() => void decideApproval(item, 'reject')}>Reject</button></div>}
+        </div>) : <div className="approval-filter-empty"><ShieldCheck size={22} /><strong>No matching approval requests</strong><span>Try another search or view a different status.</span><button type="button" className="button ghost small" onClick={() => { setApprovalSearch(''); setApprovalStatusFilter('all'); }}>View all requests</button></div> : <Empty icon={ShieldCheck} title="Approval queue is clear" text="Sensitive action requests will appear here for an owner or admin to review." />}
+      </section>
+    </>;
 
     if (page === 'usage') return <>
       <PageHeading eyebrow="YOUR PLAN" title="Plans, payments and usage." text="Choose the plan that fits your business and keep track of your AI activity." />

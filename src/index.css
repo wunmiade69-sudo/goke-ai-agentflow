@@ -1721,3 +1721,25 @@ body{overflow-x:clip}
 .message-footer time{font-size:9px;line-height:1.4}
 .message-delivery-status{color:#667585;border-color:#e2e9f0;background:#f1f5f8}
 @media(max-width:700px){.message-bubble{max-width:min(90%,500px)}}
+
+/* Approval queue triage: searchable, count-labelled status filters with compact mobile layout. */
+.approval-directory-toolbar{display:grid;grid-template-columns:minmax(220px,1fr) auto;align-items:center;gap:12px;margin-bottom:14px}
+.approval-search{display:flex;min-width:0;align-items:center;gap:9px;padding:0 11px;border:1px solid var(--line);border-radius:10px;color:#8a968e;background:#fbfcfa}
+.approval-search:focus-within{border-color:#a8c86e;box-shadow:0 0 0 3px rgba(183,218,118,.18)}
+.approval-search input{min-width:0;padding:11px 0;border:0;outline:0;background:transparent;box-shadow:none}
+.approval-search input:focus{border:0;box-shadow:none}
+.approval-search .icon-button{flex:0 0 auto}
+.approval-filter-chips{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.approval-filter-chip{display:inline-flex;align-items:center;gap:7px;min-height:34px;padding:0 10px;border:1px solid #e8ede5;border-radius:9px;color:#718078;background:#fff;font-size:10px;font-weight:750}
+.approval-filter-chip span{display:grid;min-width:18px;height:18px;place-items:center;border-radius:99px;color:#77847b;background:#f0f3ef;font-size:9px}
+.approval-filter-chip.active{border-color:#dce8ce;color:#4d6d34;background:#f2f8eb}
+.approval-filter-chip.active span{color:#4d6d34;background:#e2efd3}
+.approval-results-meta{grid-column:1/-1;color:#929d95;font-size:10px}
+.approval-clear{justify-self:start}
+.approval-row-enhanced{align-items:center;flex-wrap:wrap}
+.approval-row-enhanced .grow{display:grid;gap:4px}
+.approval-tool-key{color:#9aa49c;font-size:9px}
+.approval-filter-empty{display:grid;justify-items:center;gap:9px;padding:38px 16px;color:#8b9b80;text-align:center}
+.approval-filter-empty strong{color:#4f5c53;font-size:12px}
+.approval-filter-empty span{color:#9aa49c;font-size:10px;line-height:1.6}
+@media(max-width:720px){.approval-directory-toolbar{grid-template-columns:1fr}.approval-filter-chips{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.approval-filter-chip{justify-content:space-between;min-height:38px}.approval-results-meta{grid-column:auto}.approval-row-enhanced{align-items:flex-start}.approval-row-enhanced .approval-actions{width:100%;padding-left:45px}.approval-row-enhanced .approval-actions .button{flex:1}.approval-row-enhanced>.status-tag{margin-left:auto}}

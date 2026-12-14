@@ -675,3 +675,22 @@ test("Inbox messages visually distinguish inbound and outbound direction and del
   assert.match(globalCss, /\.message-direction\.outbound\{/);
   assert.match(globalCss, /\.message-delivery-status\{/);
 });
+
+test("approval queue supports searchable status triage with counts and a reset path", () => {
+  const approvalPage = app.slice(app.indexOf("if (page === 'approvals')"), app.indexOf("if (page === 'usage')"));
+  assert.match(app, /const \[approvalSearch, setApprovalSearch\] = useState\(''\)/);
+  assert.match(app, /const \[approvalStatusFilter, setApprovalStatusFilter\] = useState\('pending'\)/);
+  assert.match(app, /const visibleApprovals = useMemo/);
+  assert.match(approvalPage, /aria-label="Search approvals"/);
+  assert.match(approvalPage, /Filter approvals by status/);
+  assert.match(approvalPage, /aria-pressed=\{approvalStatusFilter === filter\.value\}/);
+  assert.match(approvalPage, /approvalStatusCounts\[filter\.value\]/);
+  assert.match(approvalPage, /Showing \{visibleApprovals\.length\} of \{approvals\.length\} requests/);
+  assert.match(approvalPage, /setApprovalSearch\(''\); setApprovalStatusFilter\('pending'\)/);
+  assert.match(approvalPage, /No matching approval requests/);
+  assert.match(approvalPage, /decideApproval\(item, 'approve'\)/);
+  assert.match(approvalPage, /decideApproval\(item, 'reject'\)/);
+  assert.match(globalCss, /\.approval-directory-toolbar\{display:grid/);
+  assert.match(globalCss, /\.approval-filter-chip\.active\{/);
+  assert.match(globalCss, /@media\(max-width:720px\)\{\.approval-directory-toolbar/);
+});
