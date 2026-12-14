@@ -1815,3 +1815,10 @@ body{overflow-x:clip}
  .overview-activity-item{min-height:56px;gap:9px}
  .overview-activity-value{max-width:100px;overflow-wrap:anywhere}
 }
+
+
+/* Follow-up task directory sorting control. */
+.task-sort-control{display:flex;min-width:0;align-items:center;gap:8px;color:var(--muted);font-size:10px;font-weight:700}
+.task-sort-control select{min-width:190px;max-width:100%;min-height:40px;padding:8px 30px 8px 10px;border:1px solid var(--line);border-radius:10px;color:var(--text);background:var(--surface,#fff);font:inherit;font-size:10px;font-weight:650}
+.task-sort-control select:focus-visible{outline:3px solid rgba(36,173,151,.22);outline-offset:2px}
+@media(max-width:640px){.task-sort-control{width:100%;justify-content:space-between}.task-sort-control select{flex:1;min-width:0}}
