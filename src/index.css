@@ -1756,3 +1756,14 @@ body{overflow-x:clip}
 
 /* Customer directory quick contact actions */
 .customer-identity{display:grid;gap:6px;min-width:0}.customer-contact-actions{display:flex;flex-wrap:wrap;align-items:center;gap:7px 14px}.customer-contact-link{display:inline-flex;align-items:center;gap:6px;min-width:0;color:#526b62;text-decoration:none;font-size:12px;line-height:1.5;overflow-wrap:anywhere}.customer-contact-link svg{flex:0 0 auto;color:#72934c}.customer-contact-link:hover{color:#234e39;text-decoration:underline;text-underline-offset:3px}.customer-contact-link:focus-visible{outline:2px solid #72934c;outline-offset:3px;border-radius:4px}@media(max-width:640px){.customer-directory-row{align-items:flex-start}.customer-directory-row .customer-added-date{white-space:nowrap;font-size:10px}.customer-contact-actions{display:grid;gap:5px}.customer-contact-link{font-size:11px}}
+
+
+/* Knowledge source details: provide a readable full-text view without expanding the directory row. */
+.knowledge-view-details{display:inline-flex;align-items:center;gap:6px;width:max-content;margin-top:3px}
+.knowledge-preview-dialog{width:min(680px,calc(100vw - 32px));max-height:min(82dvh,760px);display:flex;flex-direction:column;gap:16px;overflow:hidden}
+.knowledge-preview-dialog .modal-heading{flex:0 0 auto}
+.knowledge-preview-dialog .modal-heading>div{min-width:0}
+.knowledge-preview-dialog .modal-heading h2{overflow-wrap:anywhere}
+.knowledge-preview-content{min-height:120px;overflow:auto;padding:16px;border:1px solid var(--line);border-radius:11px;background:var(--surface-muted,#f8fafc);color:var(--text,#26342c);font-size:13px;line-height:1.75;white-space:pre-wrap;overflow-wrap:anywhere}
+.knowledge-preview-dialog .form-actions{flex:0 0 auto;justify-content:flex-end}
+@media(max-width:600px){.knowledge-preview-dialog{width:calc(100vw - 20px);max-height:88dvh;padding:16px}.knowledge-preview-content{padding:13px;font-size:12px;line-height:1.7}}
