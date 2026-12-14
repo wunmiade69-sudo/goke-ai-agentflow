@@ -333,6 +333,7 @@ export default function App() {
   const customerNameInputRef = useRef<HTMLInputElement>(null);
   const [taskFilter, setTaskFilter] = useState('all');
   const [taskDueFilter, setTaskDueFilter] = useState('all');
+  const [taskSort, setTaskSort] = useState<'due' | 'newest' | 'oldest'>('due');
   const [taskSearch, setTaskSearch] = useState('');
   const [usage, setUsage] = useState<Usage[]>([]);
   const [monthlyUsage, setMonthlyUsage] = useState<UsageSummary | null>(null);
@@ -1936,6 +1937,13 @@ export default function App() {
         const matchesSearch = !normalizedTaskSearch || [item.title, item.description, agentName(item.agent_id)]
           .some((value) => String(value ?? '').toLowerCase().includes(normalizedTaskSearch));
         return matchesStatus && matchesSearch && dueFilterMatches(item);
+      }).sort((a, b) => {
+        if (taskSort === 'newest') return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+        if (taskSort === 'oldest') return new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
+        if (!a.due_at && !b.due_at) return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+        if (!a.due_at) return 1;
+        if (!b.due_at) return -1;
+        return new Date(a.due_at).getTime() - new Date(b.due_at).getTime();
       });
       const hasTaskFilters = Boolean(normalizedTaskSearch) || taskFilter !== 'all' || taskDueFilter !== 'all';
       const clearTaskFilters = () => { setTaskSearch(''); setTaskFilter('all'); setTaskDueFilter('all'); };
@@ -1964,7 +1972,7 @@ export default function App() {
       return <><PageHeading eyebrow="FOLLOW-UPS" title="Keep every task moving." text="See the follow-ups your agents have prepared and track their progress." action={<span className="count-pill">{tasks.filter((item) => !['completed','cancelled'].includes(item.status)).length} open</span>} />
         <section className="panel"><div className="task-directory-toolbar">
           <label className="task-search-field"><Search size={16} aria-hidden="true" /><input type="search" aria-label="Search follow-up tasks" value={taskSearch} onChange={(event) => setTaskSearch(event.target.value)} placeholder="Search task, details or agent" />{taskSearch && <button type="button" className="icon-button" aria-label="Clear task search" onClick={() => setTaskSearch('')}><X size={14} /></button>}</label>
-          <small className="task-directory-results">Showing {filtered.length} of {tasks.length} tasks</small>
+          <label className="task-sort-control"><span>Sort by</span><select aria-label="Sort follow-up tasks" value={taskSort} onChange={(event) => setTaskSort(event.target.value as 'due' | 'newest' | 'oldest')}><option value="due">Due date · soonest first</option><option value="newest">Recently created</option><option value="oldest">Oldest created</option></select></label><small className="task-directory-results">Showing {filtered.length} of {tasks.length} tasks</small>
         </div><div className="task-filter-toolbar">
           <div className="task-filter-heading"><strong>Task status</strong></div>
           <div className="task-filter-chips" role="group" aria-label="Filter tasks by status">
