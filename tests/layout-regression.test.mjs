@@ -111,7 +111,7 @@ test("channel setup opens in an accessible dialog instead of expanding inline", 
   assert.ok(channelPage.includes('role="dialog" aria-modal="true"'));
   assert.ok(channelPage.includes('aria-labelledby="channel-setup-title"'));
   assert.ok(!channelPage.includes('channelDraft.displayName && <section className="panel">'));
-  assert.match(app, /event\.key === 'Escape'[\s\S]*?setChannelPickerOpen\(false\); setChannelSetupOpen\(false\)/);
+  assert.match(app, /event\.key === 'Escape'[\s\S]*?closeChannelSetup\(\)/);
   assert.ok(globalCss.includes(".channel-setup-backdrop{position:fixed"));
   assert.ok(globalCss.includes(".channel-setup-backdrop{align-items:flex-end"));
 });
@@ -392,7 +392,7 @@ test("channel provider picker is a mobile-safe bottom sheet with keyboard close 
   assert.match(pickerCss, /@media\(max-width:700px\)/);
   assert.match(pickerCss, /env\(safe-area-inset-bottom\)/);
   assert.match(pickerCss, /@media\(max-width:380px\)/);
-  assert.match(app, /if \(event.key === 'Escape'\) \{ setChannelPickerOpen\(false\); setChannelSetupOpen\(false\); \}/);
+  assert.match(app, /if \(event.key === 'Escape'\) \{ closeChannelSetup\(\); \}/);
 });
 
 
