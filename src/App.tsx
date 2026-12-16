@@ -160,6 +160,26 @@ const exportCustomersCsv = (items: Customer[]) => {
   link.remove();
   URL.revokeObjectURL(url);
 };
+const exportUsageActivityCsv = (items: Usage[]) => {
+  const csvCell = (value: unknown) => {
+    const text = String(value ?? '');
+    const safe = /^[\\s]*[=+\\-@]/.test(text) ? "'" + text : text;
+    return '"' + safe.replace(/"/g, '""') + '"';
+  };
+  const rows = [
+    ['Activity type', 'Quantity', 'Unit', 'Created at (ISO 8601)'],
+    ...items.map((item) => [item.event_type, item.quantity, item.unit, item.created_at])
+  ];
+  const csv = '\\uFEFF' + rows.map((row) => row.map(csvCell).join(',')).join('\\r\\n');
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'goke-ai-agentflow-usage-activity-' + new Date().toISOString().slice(0, 10) + '.csv';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+};
 const friendlyError = (error: unknown, fallback: string) => {
   const message = error instanceof Error ? error.message.toLowerCase() : String(error ?? '').toLowerCase();
   if (message.includes('invalid login') || message.includes('invalid credentials')) return 'Your email or password is incorrect.';
@@ -2406,7 +2426,7 @@ export default function App() {
       });
       const clearActivityFilters = () => { setUsageActivitySearch(''); setUsageActivityFilter('all'); };
       return <section className="panel usage-activity-panel">
-        <PanelTitle eyebrow="RECENT ACTIVITY" title="AI usage" action={<span className="count-pill">{visibleActivity.length} of {usage.length}</span>} />
+        <PanelTitle eyebrow="RECENT ACTIVITY" title="AI usage" action={<div className="usage-activity-heading-actions"><span className="count-pill">{visibleActivity.length} of {usage.length}</span>{(role === 'owner' || role === 'admin') && <button type="button" className="button ghost small" disabled={!visibleActivity.length} aria-label={`Export ${visibleActivity.length} visible AI usage records as CSV`} onClick={() => exportUsageActivityCsv(visibleActivity)}><Download size={13} /> Export CSV</button>}</div>} />
         {usage.length > 0 && <div className="usage-activity-toolbar">
           <label className="usage-activity-search"><Search size={15} aria-hidden="true" /><input type="search" aria-label="Search AI activity" value={usageActivitySearch} onChange={(event) => setUsageActivitySearch(event.target.value)} placeholder="Search activity type, unit or quantity" />{usageActivitySearch && <button type="button" className="icon-button" aria-label="Clear activity search" onClick={() => setUsageActivitySearch('')}><X size={14} /></button>}</label>
           <label className="usage-activity-type-filter"><span>Activity type</span><select value={usageActivityFilter} onChange={(event) => setUsageActivityFilter(event.target.value)}><option value="all">All activity</option>{activityTypes.map((type) => <option key={type} value={type}>{pretty(type)}</option>)}</select></label>
