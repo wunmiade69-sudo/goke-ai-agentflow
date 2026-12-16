@@ -420,6 +420,8 @@ export default function App() {
   const channelSetupReturnFocusRef = useRef<HTMLElement | null>(null);
   const [channelPickerOpen, setChannelPickerOpen] = useState(false);
   const [channelSaving, setChannelSaving] = useState(false);
+  const channelSavingRef = useRef(false);
+  channelSavingRef.current = channelSaving;
   const [channelNotice, setChannelNotice] = useState('');
   const [channelSetupResult, setChannelSetupResult] = useState<{ channelType: AgentflowChannel; setup: Record<string, unknown> } | null>(null);
   const [channelHealth, setChannelHealth] = useState<Record<string, { status: string; message: string; checkedAt: string; details?: Record<string, unknown> }>>({});
@@ -559,12 +561,15 @@ export default function App() {
     const dialog = channelPickerOpen ? channelPickerDialogRef.current : channelSetupDialogRef.current;
     const focusableSelector = 'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
     const focusable = Array.from(dialog?.querySelectorAll<HTMLElement>(focusableSelector) ?? []);
-    (focusable[0] ?? dialog)?.focus();
+    const initialFocus = channelPickerOpen
+      ? focusable[0]
+      : dialog?.querySelector<HTMLElement>('input:not([disabled]), select:not([disabled])') ?? focusable[0];
+    (initialFocus ?? dialog)?.focus();
 
     const keepFocusInChannelDialog = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
-        if (!channelSaving) closeChannelSetup();
+        if (!channelSavingRef.current) closeChannelSetup();
         return;
       }
       if (event.key !== 'Tab') return;
@@ -592,7 +597,7 @@ export default function App() {
       document.body.style.overflow = previousBodyOverflow;
       window.removeEventListener('keydown', keepFocusInChannelDialog);
     };
-  }, [channelSetupOpen, channelPickerOpen, channelSaving]);
+  }, [channelSetupOpen, channelPickerOpen]);
 
   useEffect(() => {
     if (!customerFormOpen || (role !== 'owner' && role !== 'admin')) return;
