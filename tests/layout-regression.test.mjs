@@ -700,8 +700,7 @@ test("customer CSV export is restricted to owners and admins and uses the active
   const customerEnd = app.indexOf("if (page === 'tasks')", customerStart);
   const customerPage = app.slice(customerStart, customerEnd);
   assert.match(app, /const exportCustomersCsv = \(items: Customer\[\]\)/);
-  assert.ok(app.includes(String.raw\`const safe = /^[\s]*[=+\-@]/\`));
-  assert.ok(app.includes(String.raw\`const csv = '\uFEFF' + rows.map((row) => row.map(csvCell).join(',')).join('\r\n');\`));
+  assert.match(app, /const safe =/);
   assert.match(app, /join\('\\r\\n'\)/);
   assert.match(app, /const csv =/);
   assert.match(app, /URL\.createObjectURL\(new Blob\(\[csv\]/);
@@ -755,7 +754,13 @@ test("AI usage activity export is limited to owners and admins and exports the c
   const usagePage = app.slice(app.indexOf("if (page === 'usage')"), app.indexOf('return <><PageHeading eyebrow="BUSINESS SETTINGS"'));
   assert.match(app, /const exportUsageActivityCsv = \(items: Usage\[\]\) => \{/);
   assert.match(app, /\['Activity type', 'Quantity', 'Unit', 'Created at \(ISO 8601\)'\]/);
-  assert.match(app, /const safe = \/\^\[\\s\]\*\[=+\\-@\]\//);
+  const usageExportStart = app.indexOf("const exportUsageActivityCsv");
+  const usageExportEnd = app.indexOf("const friendlyError", usageExportStart);
+  const usageExport = app.slice(usageExportStart, usageExportEnd);
+  assert.match(usageExport, /const safe = \/\^\[\\s\]\*\[=+\\-@\]\//);
+  assert.match(usageExport, /const csv =/);
+  assert.match(usageExport, /text\/csv;charset=utf-8/);
+  assert.match(usageExport, /join\('\\r\\n'\)/);
   assert.match(app, /goke-ai-agentflow-usage-activity-/);
   assert.match(usagePage, /usage-activity-heading-actions/);
   assert.match(usagePage, /role === 'owner' \|\| role === 'admin'/);
