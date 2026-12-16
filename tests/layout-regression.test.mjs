@@ -748,3 +748,24 @@ test("channel page summarizes verified, unchecked and attention-needed connectio
   assert.match(globalCss, /\.channel-health-summary\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(globalCss, /@media\(max-width:560px\)\{\s*\.channel-health-summary\{grid-template-columns:minmax\(0,1fr\);gap:7px\}/);
 });
+
+
+test("AI usage activity export is limited to owners and admins and exports the currently filtered records", () => {
+  const usagePage = app.slice(app.indexOf("if (page === 'usage')"), app.indexOf('return <><PageHeading eyebrow="BUSINESS SETTINGS"'));
+  assert.match(app, /const exportUsageActivityCsv = \(items: Usage\[\]\) => \{/);
+  assert.match(app, /\['Activity type', 'Quantity', 'Unit', 'Created at \(ISO 8601\)'\]/);
+  const usageExportStart = app.indexOf("const exportUsageActivityCsv");
+  const usageExportEnd = app.indexOf("const friendlyError", usageExportStart);
+  const usageExport = app.slice(usageExportStart, usageExportEnd);
+  assert.ok(usageExport.includes("const safe = /^[\\s]*[=+\\-@]/.test(text)"));
+  assert.match(usageExport, /const csv =/);
+  assert.match(usageExport, /text\/csv;charset=utf-8/);
+  assert.match(usageExport, /join\('\\r\\n'\)/);
+  assert.match(app, /goke-ai-agentflow-usage-activity-/);
+  assert.match(usagePage, /usage-activity-heading-actions/);
+  assert.match(usagePage, /role === 'owner' \|\| role === 'admin'/);
+  assert.match(usagePage, /onClick=\{\(\) => exportUsageActivityCsv\(visibleActivity\)\}/);
+  assert.match(usagePage, /disabled=\{!visibleActivity\.length\}/);
+  assert.match(globalCss, /\.usage-activity-heading-actions\{/);
+  assert.match(globalCss, /@media\(max-width:560px\)\{\.usage-activity-heading-actions/);
+});
