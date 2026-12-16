@@ -1858,3 +1858,38 @@ body{overflow-x:clip}
 /* Export action paired with the visible AI usage activity count. */
 .usage-activity-heading-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px;min-width:0}
 @media(max-width:560px){.usage-activity-heading-actions{justify-content:space-between;width:100%}}
+
+
+/* iOS and mobile touch-target polish. */
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+@media(max-width:600px) {
+  input:not([type="checkbox"]):not([type="radio"]),
+  select,
+  textarea {
+    font-size:16px;
+  }
+  .icon-button,
+  .mobile-menu,
+  .mobile-drawer-close {
+    min-width:44px;
+    min-height:44px;
+    width:44px;
+    height:44px;
+  }
+  .text-button,
+  .button,
+  .button.small,
+  .nav-item,
+  .approval-filter-chip {
+    min-height:48px;
+  }
+  .auth-card .button.primary {
+    min-height:48px;
+  }
+  .text-button {
+    padding:10px 8px;
+  }
+}

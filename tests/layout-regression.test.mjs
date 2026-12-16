@@ -769,3 +769,22 @@ test("AI usage activity export is limited to owners and admins and exports the c
   assert.match(globalCss, /\.usage-activity-heading-actions\{/);
   assert.match(globalCss, /@media\(max-width:560px\)\{\.usage-activity-heading-actions/);
 });
+
+
+test("mobile Safari form fields avoid focus zoom and primary controls meet 44px touch targets", () => {
+  const deviceStyles = globalCss.slice(globalCss.lastIndexOf("/* iOS and mobile touch-target polish. */"));
+  assert.match(deviceStyles, /-webkit-text-size-adjust:\s*100%/);
+  assert.match(deviceStyles, /input:not\(\[type="checkbox"\]\):not\(\[type="radio"\]\),\s*select,\s*textarea\s*\{\s*font-size:\s*16px/);
+  assert.match(deviceStyles, /\.icon-button,\s*\.mobile-menu,\s*\.mobile-drawer-close\s*\{\s*min-width:\s*44px;\s*min-height:\s*44px/);
+  assert.match(deviceStyles, /\.text-button,\s*\.button,\s*\.button\.small,\s*\.nav-item,\s*\.approval-filter-chip\s*\{\s*min-height:\s*48px/);
+});
+
+test("device smoke suite covers desktop, mobile widths and iPhone WebKit", async () => {
+  const smokeSuite = await readFile(new URL("./device-smoke.mjs", import.meta.url), "utf8");
+  assert.match(smokeSuite, /desktop-chromium/);
+  assert.match(smokeSuite, /mobile-chromium-320/);
+  assert.match(smokeSuite, /mobile-chromium-390/);
+  assert.match(smokeSuite, /ios-webkit-iphone/);
+  assert.match(smokeSuite, /scrollWidth/);
+  assert.match(smokeSuite, /screenshot/);
+});
