@@ -788,3 +788,21 @@ test("device smoke suite covers desktop, mobile widths and iPhone WebKit", async
   assert.match(smokeSuite, /scrollWidth/);
   assert.match(smokeSuite, /screenshot/);
 });
+
+
+test("channel picker and setup dialogs trap keyboard focus and restore the opener", () => {
+  const channelDialogEffect = app.slice(
+    app.indexOf("if (!channelSetupOpen) {"),
+    app.indexOf("if (!customerFormOpen")
+  );
+  assert.match(app, /channelPickerDialogRef = useRef/);
+  assert.match(app, /channelSetupDialogRef = useRef/);
+  assert.match(app, /channelSetupReturnFocusRef = useRef/);
+  assert.match(channelDialogEffect, /event\.key === 'Escape'/);
+  assert.match(channelDialogEffect, /event\.key !== 'Tab'/);
+  assert.match(channelDialogEffect, /last\.focus\(\)/);
+  assert.match(channelDialogEffect, /first\.focus\(\)/);
+  assert.match(channelDialogEffect, /returnFocus\.focus\(\)/);
+  assert.match(app, /ref=\{channelPickerDialogRef\} tabIndex=\{-1\}/);
+  assert.match(app, /ref=\{channelSetupDialogRef\} tabIndex=\{-1\}/);
+});
