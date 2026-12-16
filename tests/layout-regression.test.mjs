@@ -757,7 +757,7 @@ test("AI usage activity export is limited to owners and admins and exports the c
   const usageExportStart = app.indexOf("const exportUsageActivityCsv");
   const usageExportEnd = app.indexOf("const friendlyError", usageExportStart);
   const usageExport = app.slice(usageExportStart, usageExportEnd);
-  assert.match(usageExport, /const safe = \/\^\[\\s\]\*\[=+\\-@\]\//);
+  assert.ok(usageExport.includes("const safe = /^[\\s]*[=+\\-@]/.test(text)"));
   assert.match(usageExport, /const csv =/);
   assert.match(usageExport, /text\/csv;charset=utf-8/);
   assert.match(usageExport, /join\('\\r\\n'\)/);
