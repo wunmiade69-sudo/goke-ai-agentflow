@@ -1881,9 +1881,13 @@ html {
   }
   .text-button,
   .button,
+  .button.small,
   .nav-item,
   .approval-filter-chip {
-    min-height:44px;
+    min-height:48px;
+  }
+  .auth-card .button.primary {
+    min-height:48px;
   }
   .text-button {
     padding:10px 8px;
