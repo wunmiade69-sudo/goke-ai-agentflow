@@ -779,8 +779,8 @@ test("mobile Safari form fields avoid focus zoom and primary controls meet 44px 
   assert.match(deviceStyles, /\.text-button,\s*\.button,\s*\.nav-item,\s*\.approval-filter-chip\s*\{\s*min-height:\s*44px/);
 });
 
-test("device smoke suite covers desktop, mobile widths and iPhone WebKit", () => {
-  const smokeSuite = fs.readFileSync(new URL("./device-smoke.mjs", import.meta.url), "utf8");
+test("device smoke suite covers desktop, mobile widths and iPhone WebKit", async () => {
+  const smokeSuite = await readFile(new URL("./device-smoke.mjs", import.meta.url), "utf8");
   assert.match(smokeSuite, /desktop-chromium/);
   assert.match(smokeSuite, /mobile-chromium-320/);
   assert.match(smokeSuite, /mobile-chromium-390/);
