@@ -25,9 +25,9 @@ test("mobile navigation is independently scrollable on short and long screens", 
 
 test("mobile drawer prevents background scrolling and closes on Escape", () => {
   assert.match(app, /document\.body\.style\.overflow = 'hidden'/);
-  assert.match(app, /window\.addEventListener\('keydown', closeOnEscape\)/);
+  assert.match(app, /window\.addEventListener\('keydown', closeOnEscapeAndContainFocus\)/);
   assert.match(app, /event\.key === 'Escape'/);
-  assert.match(app, /window\.removeEventListener\('keydown', closeOnEscape\)/);
+  assert.match(app, /window\.removeEventListener\('keydown', closeOnEscapeAndContainFocus\)/);
   assert.match(app, /document\.body\.style\.overflow = previousBodyOverflow/);
 });
 
