@@ -163,14 +163,14 @@ const exportCustomersCsv = (items: Customer[]) => {
 const exportUsageActivityCsv = (items: Usage[]) => {
   const csvCell = (value: unknown) => {
     const text = String(value ?? '');
-    const safe = /^[\\s]*[=+\\-@]/.test(text) ? "'" + text : text;
+    const safe = /^[\s]*[=+\-@]/.test(text) ? "'" + text : text;
     return '"' + safe.replace(/"/g, '""') + '"';
   };
   const rows = [
     ['Activity type', 'Quantity', 'Unit', 'Created at (ISO 8601)'],
     ...items.map((item) => [item.event_type, item.quantity, item.unit, item.created_at])
   ];
-  const csv = '\\uFEFF' + rows.map((row) => row.map(csvCell).join(',')).join('\\r\\n');
+  const csv = '\uFEFF' + rows.map((row) => row.map(csvCell).join(',')).join('\r\n');
   const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
   const link = document.createElement('a');
   link.href = url;
