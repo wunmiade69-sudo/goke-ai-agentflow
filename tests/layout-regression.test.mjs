@@ -777,6 +777,7 @@ test("mobile Safari form fields avoid focus zoom and primary controls meet 44px 
   assert.match(deviceStyles, /input:not\(\[type="checkbox"\]\):not\(\[type="radio"\]\),\s*select,\s*textarea\s*\{\s*font-size:\s*16px/);
   assert.match(deviceStyles, /\.icon-button,\s*\.mobile-menu,\s*\.mobile-drawer-close\s*\{\s*min-width:\s*44px;\s*min-height:\s*44px/);
   assert.match(deviceStyles, /\.text-button,\s*\.button,\s*\.button\.small,\s*\.nav-item,\s*\.approval-filter-chip\s*\{\s*min-height:\s*48px/);
+  assert.match(deviceStyles, /\.auth-card \.button\.primary\s*\{\s*height:\s*48px;\s*min-height:\s*48px;/);
 });
 
 test("device smoke suite covers desktop, mobile widths and iPhone WebKit", async () => {
