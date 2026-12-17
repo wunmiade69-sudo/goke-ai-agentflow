@@ -25,6 +25,21 @@ const profiles = [
     context: { viewport: { width: 320, height: 720 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }
   },
   {
+    name: "mobile-chromium-360",
+    engine: chromium,
+    context: { viewport: { width: 360, height: 800 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }
+  },
+  {
+    name: "mobile-chromium-412",
+    engine: chromium,
+    context: { viewport: { width: 412, height: 915 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }
+  },
+  {
+    name: "compact-desktop-chromium-1024",
+    engine: chromium,
+    context: { viewport: { width: 1024, height: 768 }, deviceScaleFactor: 1 }
+  },
+  {
     name: "ios-webkit-iphone",
     engine: webkit,
     context: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true }
