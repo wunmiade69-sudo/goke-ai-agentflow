@@ -28,6 +28,11 @@ const profiles = [
     name: "ios-webkit-iphone",
     engine: webkit,
     context: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true }
+  },
+  {
+    name: "ios-webkit-iphone-short",
+    engine: webkit,
+    context: { viewport: { width: 390, height: 568 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true }
   }
 ];
 
@@ -242,6 +247,48 @@ async function runAuthenticatedWorkspaceSmoke(browser, profile) {
       const drawerWidth = await drawer.evaluate(element => element.getBoundingClientRect().width);
       assert.ok(drawerWidth > 0 && drawerWidth <= profile.context.viewport.width, profile.name + ": navigation drawer exceeds the viewport");
       assert.equal(await page.evaluate(() => document.body.style.overflow), "hidden", profile.name + ": background scroll was not locked");
+
+      if (profile.name === "ios-webkit-iphone-short") {
+        const initialScroll = await drawer.evaluate(element => ({
+          scrollHeight: element.scrollHeight,
+          clientHeight: element.clientHeight,
+          scrollTop: element.scrollTop
+        }));
+        assert.ok(initialScroll.scrollHeight > initialScroll.clientHeight + 80,
+          profile.name + ": fixture did not create a scrollable navigation drawer");
+
+        await page.mouse.move(Math.min(drawerWidth - 24, 180), Math.round(profile.context.viewport.height * 0.65));
+        await page.mouse.wheel(0, 900);
+        await page.waitForFunction(() => {
+          const element = document.querySelector("#agentflow-navigation");
+          return element instanceof HTMLElement && element.scrollTop > 0;
+        }, { timeout: 5000 });
+        await page.mouse.wheel(0, 1800);
+        await page.waitForFunction(() => {
+          const element = document.querySelector("#agentflow-navigation");
+          return element instanceof HTMLElement && element.scrollTop + element.clientHeight >= element.scrollHeight - 2;
+        }, { timeout: 5000 });
+
+        const finalNavigationItem = page.locator(".side-nav .nav-item").last();
+        assert.equal(await finalNavigationItem.innerText(), "Settings",
+          profile.name + ": the final navigation destination is not present");
+        const finalItemBounds = await finalNavigationItem.boundingBox();
+        const accountFooterBounds = await page.locator(".sidebar-bottom").boundingBox();
+        const closeControlBounds = await page.locator(".mobile-drawer-close").boundingBox();
+        assert.ok(finalItemBounds && finalItemBounds.top >= 0 && finalItemBounds.bottom <= profile.context.viewport.height,
+          profile.name + ": the final navigation item cannot be reached inside the drawer");
+        assert.ok(accountFooterBounds && accountFooterBounds.top >= 0 && accountFooterBounds.bottom <= profile.context.viewport.height,
+          profile.name + ": the account and sign-out controls cannot be reached at the bottom of the drawer");
+        assert.ok(closeControlBounds && closeControlBounds.top >= 0 && closeControlBounds.bottom <= profile.context.viewport.height,
+          profile.name + ": the close control is lost while the drawer is scrolled");
+
+        await page.mouse.wheel(0, -2400);
+        await page.waitForFunction(() => {
+          const element = document.querySelector("#agentflow-navigation");
+          return element instanceof HTMLElement && element.scrollTop <= 1;
+        }, { timeout: 5000 });
+      }
+
       await page.keyboard.press("Escape");
       await page.waitForFunction(() => document.querySelector("#agentflow-navigation")?.classList.contains("mobile-open") === false);
       assert.equal(await menuToggle.getAttribute("aria-expanded"), "false");
