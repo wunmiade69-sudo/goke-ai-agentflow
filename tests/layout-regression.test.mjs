@@ -25,9 +25,9 @@ test("mobile navigation is independently scrollable on short and long screens", 
 
 test("mobile drawer prevents background scrolling and closes on Escape", () => {
   assert.match(app, /document\.body\.style\.overflow = 'hidden'/);
-  assert.match(app, /window\.addEventListener\('keydown', closeOnEscape\)/);
+  assert.match(app, /window\.addEventListener\('keydown', closeOnEscapeAndContainFocus\)/);
   assert.match(app, /event\.key === 'Escape'/);
-  assert.match(app, /window\.removeEventListener\('keydown', closeOnEscape\)/);
+  assert.match(app, /window\.removeEventListener\('keydown', closeOnEscapeAndContainFocus\)/);
   assert.match(app, /document\.body\.style\.overflow = previousBodyOverflow/);
 });
 
@@ -111,7 +111,7 @@ test("channel setup opens in an accessible dialog instead of expanding inline", 
   assert.ok(channelPage.includes('role="dialog" aria-modal="true"'));
   assert.ok(channelPage.includes('aria-labelledby="channel-setup-title"'));
   assert.ok(!channelPage.includes('channelDraft.displayName && <section className="panel">'));
-  assert.match(app, /event\.key === 'Escape'[\s\S]*?setChannelPickerOpen\(false\); setChannelSetupOpen\(false\)/);
+  assert.match(app, /event\.key === 'Escape'[\s\S]*?closeChannelSetup\(\)/);
   assert.ok(globalCss.includes(".channel-setup-backdrop{position:fixed"));
   assert.ok(globalCss.includes(".channel-setup-backdrop{align-items:flex-end"));
 });
@@ -392,7 +392,7 @@ test("channel provider picker is a mobile-safe bottom sheet with keyboard close 
   assert.match(pickerCss, /@media\(max-width:700px\)/);
   assert.match(pickerCss, /env\(safe-area-inset-bottom\)/);
   assert.match(pickerCss, /@media\(max-width:380px\)/);
-  assert.match(app, /if \(event.key === 'Escape'\) \{ setChannelPickerOpen\(false\); setChannelSetupOpen\(false\); \}/);
+  assert.match(app, /event\.key === 'Escape'[\s\S]*?closeChannelSetup\(\)/);
 });
 
 
@@ -787,4 +787,22 @@ test("device smoke suite covers desktop, mobile widths and iPhone WebKit", async
   assert.match(smokeSuite, /ios-webkit-iphone/);
   assert.match(smokeSuite, /scrollWidth/);
   assert.match(smokeSuite, /screenshot/);
+});
+
+
+test("channel picker and setup dialogs trap keyboard focus and restore the opener", () => {
+  const channelDialogEffect = app.slice(
+    app.indexOf("if (!channelSetupOpen) {"),
+    app.indexOf("if (!customerFormOpen")
+  );
+  assert.match(app, /channelPickerDialogRef = useRef/);
+  assert.match(app, /channelSetupDialogRef = useRef/);
+  assert.match(app, /channelSetupReturnFocusRef = useRef/);
+  assert.match(channelDialogEffect, /event\.key === 'Escape'/);
+  assert.match(channelDialogEffect, /event\.key !== 'Tab'/);
+  assert.match(channelDialogEffect, /last\.focus\(\)/);
+  assert.match(channelDialogEffect, /first\.focus\(\)/);
+  assert.match(channelDialogEffect, /returnFocus\.focus\(\)/);
+  assert.match(app, /ref=\{channelPickerDialogRef\} tabIndex=\{-1\}/);
+  assert.match(app, /ref=\{channelSetupDialogRef\} tabIndex=\{-1\}/);
 });
