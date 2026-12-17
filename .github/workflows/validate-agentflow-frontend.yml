@@ -68,6 +68,9 @@ jobs:
       - name: Verify combined cost ceiling migration invariants
         run: node --test tests/combined-cost-ceiling-migration.test.mjs
 
+      - name: Verify platform operating-cost ledger UI and access invariants
+        run: node --test tests/platform-operating-cost-ledger-ui.test.mjs
+
       - name: Install OpenCode workstation bridge dependency
         run: npm install --prefix tools/goke-remote-bridge --no-audit --no-fund
 
