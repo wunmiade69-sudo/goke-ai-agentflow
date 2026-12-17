@@ -381,7 +381,7 @@ test("channel provider choices open in a focused picker dialog instead of stayin
   assert.match(channelPage, /className="channel-picker-dialog"/);
   assert.match(channelPage, /aria-describedby="channel-picker-description"/);
   assert.match(channelPage, /className="channel-picker-card"/);
-  assert.match(app, /function openChannelPicker\(\) \{\s*setChannelNotice\(''\);\s*setChannelPickerOpen\(true\);\s*setChannelSetupOpen\(true\);\s*\}/);
+  assert.match(app, /function openChannelPicker\(\) \{\s*setChannelFeedback\('info', ''\);\s*setChannelPickerOpen\(true\);\s*setChannelSetupOpen\(true\);\s*\}/);
 });
 
 test("channel provider picker is a mobile-safe bottom sheet with keyboard close support", () => {
