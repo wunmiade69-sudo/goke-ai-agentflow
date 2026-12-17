@@ -787,7 +787,10 @@ test("device smoke suite covers desktop, mobile widths and iPhone WebKit", async
   const smokeSuite = await readFile(new URL("./device-smoke.mjs", import.meta.url), "utf8");
   assert.match(smokeSuite, /desktop-chromium/);
   assert.match(smokeSuite, /mobile-chromium-320/);
+  assert.match(smokeSuite, /mobile-chromium-360/);
   assert.match(smokeSuite, /mobile-chromium-390/);
+  assert.match(smokeSuite, /mobile-chromium-412/);
+  assert.match(smokeSuite, /compact-desktop-chromium-1024/);
   assert.match(smokeSuite, /ios-webkit-iphone/);
   assert.match(smokeSuite, /scrollWidth/);
   assert.match(smokeSuite, /screenshot/);
