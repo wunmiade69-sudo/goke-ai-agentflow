@@ -916,15 +916,18 @@ test("device smoke suite validates authenticated workspace, inbox, channels and 
 });
 
 
-test("short iPhone device smoke test verifies mobile drawer scroll reaches its final controls", async () => {
+test("short iPhone device smoke test verifies the navigation menu scroll range and final controls", async () => {
   const smokeSuite = await readFile(new URL("./device-smoke.mjs", import.meta.url), "utf8");
   assert.ok(smokeSuite.includes("ios-webkit-iphone-short"));
   assert.ok(smokeSuite.includes("viewport: { width: 390, height: 568 }"));
+  assert.ok(smokeSuite.includes('page.locator(".side-nav")'));
   assert.ok(smokeSuite.includes("initialScroll.scrollHeight > initialScroll.clientHeight + 80"));
-  assert.ok(smokeSuite.includes("await page.mouse.wheel(0, 900)"));
-  assert.ok(smokeSuite.includes("await page.mouse.wheel(0, 1800)"));
+  assert.ok(smokeSuite.includes('overflowY: getComputedStyle(element).overflowY'));
+  assert.ok(smokeSuite.includes('touchAction: getComputedStyle(element).touchAction'));
+  assert.ok(smokeSuite.includes("element.scrollTop = element.scrollHeight"));
   assert.ok(smokeSuite.includes("scrollTop + element.clientHeight >= element.scrollHeight - 2"));
   assert.ok(smokeSuite.includes('innerText(), "Settings"'));
   assert.ok(smokeSuite.includes("the account and sign-out controls cannot be reached"));
   assert.ok(smokeSuite.includes("the close control is lost while the drawer is scrolled"));
+  assert.ok(!smokeSuite.includes("page.mouse.wheel"));
 });
