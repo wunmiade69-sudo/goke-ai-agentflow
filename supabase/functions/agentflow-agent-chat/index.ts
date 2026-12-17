@@ -682,6 +682,7 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
             (sum, segment) => sum + Math.max(0, Math.floor(Number(segment.continuation_calls) || 0)), 0
           )));
 
+          const eventProviders = new Set<string>();
           for (const segment of providerUsage) {
             const segmentProvider = typeof segment.provider === 'string' && segment.provider.trim()
               ? segment.provider
@@ -692,11 +693,12 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
             const segmentCalls = Math.max(0, Math.floor(Number(segment.provider_calls) || 0));
             const segmentContinuations = Math.max(0, Math.floor(Number(segment.continuation_calls) || 0));
             if (!byProvider[segmentProvider]) byProvider[segmentProvider] = { requests: 0, failedRequests: 0, tokens: 0, estimatedCostUsd: 0, knownCostEvents: 0, providerCalls: 0, continuationCalls: 0 };
-            byProvider[segmentProvider].requests += segmentCalls > 0 ? 1 : 0;
+            if (segmentCalls > 0) eventProviders.add(segmentProvider);
             byProvider[segmentProvider].providerCalls += segmentCalls;
             byProvider[segmentProvider].continuationCalls += segmentContinuations;
             byProvider[segmentProvider].tokens += segmentTokens;
           }
+          for (const segmentProvider of eventProviders) byProvider[segmentProvider].requests += 1;
         } else {
           // Legacy events attribute their whole request to the final provider.
           const eventProviderCalls = Math.max(1, Math.floor(Number(metadata.provider_call_count) || 1));
