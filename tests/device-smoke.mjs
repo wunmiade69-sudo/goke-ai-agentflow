@@ -376,18 +376,38 @@ for (const profile of profiles) {
     assert.ok(response && response.status() < 400, `${profile.name}: app did not return a successful response`);
     await page.getByRole("heading", { name: "Welcome back." }).waitFor({ state: "visible", timeout: 20000 });
 
-    const layout = await page.evaluate(() => ({
-      viewportWidth: window.innerWidth,
-      documentWidth: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth),
-      cardWidth: document.querySelector(".auth-card")?.getBoundingClientRect().width ?? 0,
-      primaryButtonHeight: document.querySelector(".auth-card .auth-submit")?.getBoundingClientRect().height ?? 0,
-      emailFontSize: getComputedStyle(document.querySelector('input[type="email"]')).fontSize,
-      switchButtonHeight: document.querySelector(".auth-switch .text-button")?.getBoundingClientRect().height ?? 0
-    }));
+    const layout = await page.evaluate(() => {
+      const overflowingElements = Array.from(document.body.querySelectorAll("*")).map(element => {
+        const rect = element.getBoundingClientRect();
+        const style = getComputedStyle(element);
+        return {
+          tag: element.tagName.toLowerCase(),
+          className: typeof element.className === "string" ? element.className : "",
+          left: Math.round(rect.left * 100) / 100,
+          right: Math.round(rect.right * 100) / 100,
+          width: Math.round(rect.width * 100) / 100,
+          scrollWidth: element.scrollWidth,
+          clientWidth: element.clientWidth,
+          position: style.position,
+          transform: style.transform,
+          overflowX: style.overflowX
+        };
+      }).filter(element => element.width > 0 && (element.left < -1 || element.right > window.innerWidth + 1)).slice(0, 20);
+      return {
+        viewportWidth: window.innerWidth,
+        documentWidth: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth),
+        cardWidth: document.querySelector(".auth-card")?.getBoundingClientRect().width ?? 0,
+        primaryButtonHeight: document.querySelector(".auth-card .auth-submit")?.getBoundingClientRect().height ?? 0,
+        emailFontSize: getComputedStyle(document.querySelector('input[type="email"]')).fontSize,
+        switchButtonHeight: document.querySelector(".auth-switch .text-button")?.getBoundingClientRect().height ?? 0,
+        overflowingElements
+      };
+    });
+    await page.screenshot({ path: "artifacts/device-auth-" + profile.name + ".png", fullPage: true });
 
     assert.ok(
       layout.documentWidth <= layout.viewportWidth + 1,
-      `${profile.name}: horizontal overflow (${layout.documentWidth}px content in ${layout.viewportWidth}px viewport)`
+      `${profile.name}: horizontal overflow (${layout.documentWidth}px content in ${layout.viewportWidth}px viewport); elements: ${JSON.stringify(layout.overflowingElements)}`
     );
     assert.ok(layout.cardWidth > 0 && layout.cardWidth <= layout.viewportWidth, `${profile.name}: auth card exceeds viewport`);
 
