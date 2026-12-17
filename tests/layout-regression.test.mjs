@@ -817,3 +817,38 @@ test("channel connection checks expose checking and webhook repair progress befo
   assert.match(checkHandler, /Re-registering the provider webhook/);
   assert.match(checkHandler, /await gatewayClient\(\)\.checkChannel\(channel\.id, repairWebhook\)/);
 });
+
+
+test("channel setup validates provider-specific values before calling the gateway", () => {
+  const validatorStart = app.indexOf("function validateChannelSetupDraft");
+  const validatorEnd = app.indexOf("const statusLabel", validatorStart);
+  const validator = app.slice(validatorStart, validatorEnd);
+  assert.ok(validatorStart >= 0 && validatorEnd > validatorStart);
+  assert.match(validator, /displayName\.length < 2/);
+  assert.match(validator, /displayName\.length > 100/);
+  assert.match(validator, /hasActiveAgent/);
+  assert.match(validator, /origins\.length > 20/);
+  assert.match(validator, /parsed\.protocol === 'https:'/);
+  assert.match(validator, /\['localhost', '127\.0\.0\.1'\]/);
+  assert.match(validator, /!draft\.channelId && !draft\.botToken\.trim\(\)/);
+  assert.match(validator, /operatorTelegramUserIds/);
+  assert.match(validator, /new Set\(ids\)/);
+  assert.match(validator, /phoneNumberId\.trim\(\)/);
+  assert.match(validator, /wabaId\.trim\(\)/);
+  assert.match(app, /const validationErrors = validateChannelSetupDraft/);
+  assert.match(app, /setChannelFieldErrors\(validationErrors\)/);
+  assert.match(app, /document\.getElementById\('channel-field-' \+ firstInvalidField\)\?\.focus\(\)/);
+  assert.match(app, /<form className="form-stack" noValidate onSubmit=\{saveChannel\}>/);
+  assert.match(app, /aria-invalid=\{Boolean\(channelFieldErrors\.displayName\)\}/);
+  assert.match(app, /className="field-error" role="alert"/);
+  assert.match(app, /channel-field-phoneNumberId/);
+  assert.match(app, /channel-field-wabaId/);
+});
+
+test("channel setup validation feedback clears when a field is corrected and remains accessible", () => {
+  assert.match(app, /setChannelFieldErrors\(current=>\(\{\.\.\.current,displayName:undefined\}\)\)/);
+  assert.match(app, /setChannelFieldErrors\(current=>\(\{\.\.\.current,allowedOrigins:undefined\}\)\)/);
+  assert.match(app, /aria-describedby=\{channelFieldErrors\.botToken \? "channel-error-botToken" : undefined\}/);
+  assert.match(globalCss, /\.channel-setup-dialog \.field-error/);
+  assert.match(globalCss, /input\[aria-invalid="true"\]/);
+});
