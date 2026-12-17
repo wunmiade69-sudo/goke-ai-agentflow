@@ -42,3 +42,38 @@ Deno.test("calculates a precise remaining trial balance and clamps it at zero", 
   assertEquals(calculateTrialCreditRemaining(1.5, 1.6), 0, "No negative credit balance");
   assertEquals(calculateTrialCreditRemaining(null, 0.1), null, "No trial balance for paid subscriptions");
 });
+
+
+Deno.test("attributes mixed-provider event cost to each provider segment without double counting", () => {
+  const summary = summarizeUsageCosts([
+    {
+      event_type: "agent_message",
+      metadata: {
+        provider: "mixed",
+        model: "multiple_models",
+        estimated_cost_usd: 0.00155,
+        provider_usage: [
+          { provider: "google", model: "gemini-3.5-flash-lite", estimated_cost_usd: 0.00155, input_tokens: 1_000, output_tokens: 500 },
+          { provider: "openrouter", model: "openrouter/free", estimated_cost_usd: 0, input_tokens: 500, output_tokens: 250 }
+        ]
+      }
+    }
+  ]);
+
+  assertEquals(summary.estimatedCostUsd, 0.00155, "The event total is counted once");
+  assertEquals(summary.knownCostEvents, 1, "The event remains one known-cost event");
+  assertEquals(summary.byProvider, {
+    google: { estimatedCostUsd: 0.00155, knownCostEvents: 1 },
+    openrouter: { estimatedCostUsd: 0, knownCostEvents: 1 }
+  }, "The event cost is attributed to its actual provider segments");
+});
+
+Deno.test("keeps legacy single-provider events compatible", () => {
+  const summary = summarizeUsageCosts([
+    { event_type: "agent_message", metadata: { provider: "google", estimated_cost_usd: 0.0004 } }
+  ]);
+
+  assertEquals(summary.byProvider, {
+    google: { estimatedCostUsd: 0.0004, knownCostEvents: 1 }
+  }, "Legacy provider attribution");
+});
