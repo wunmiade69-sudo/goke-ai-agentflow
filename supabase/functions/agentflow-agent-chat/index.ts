@@ -1,5 +1,5 @@
 import { withSupabase } from 'npm:@supabase/server';
-import { estimateProviderCost } from '../_shared/provider-cost.ts';
+import { estimateProviderCost, summarizeProviderUsageCosts, type ProviderUsageCall } from '../_shared/provider-cost.ts';
 import { calculateTrialCreditRemaining, summarizeUsageCosts } from '../_shared/usage-summary.ts';
 import { shouldUseFreeFallback } from '../_shared/provider-fallback.ts';
 
@@ -666,18 +666,49 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
       }
       if (event.event_type === 'agent_message') {
         requestCount += 1;
-        const eventProviderCalls = Math.max(1, Math.floor(Number(metadata.provider_call_count) || 1));
-        const eventContinuationCalls = Math.max(0, Math.floor(Number(metadata.continuation_call_count) || (eventProviderCalls - 1)));
-        totalProviderCalls += eventProviderCalls;
-        totalContinuationCalls += eventContinuationCalls;
         totalTokens += quantity;
         inputTokens += eventInput;
         outputTokens += eventOutput;
-        if (!byProvider[providerName]) byProvider[providerName] = { requests: 0, failedRequests: 0, tokens: 0, estimatedCostUsd: 0, knownCostEvents: 0, providerCalls: 0, continuationCalls: 0 };
-        byProvider[providerName].requests += 1;
-        byProvider[providerName].providerCalls += eventProviderCalls;
-        byProvider[providerName].continuationCalls += eventContinuationCalls;
-        byProvider[providerName].tokens += quantity;
+
+        const providerUsage = Array.isArray(metadata.provider_usage)
+          ? metadata.provider_usage.filter((segment): segment is Record<string, unknown> =>
+            !!segment && typeof segment === 'object' && !Array.isArray(segment))
+          : [];
+        if (providerUsage.length) {
+          totalProviderCalls += Math.max(0, Math.floor(Number(metadata.provider_call_count) || providerUsage.reduce(
+            (sum, segment) => sum + Math.max(0, Math.floor(Number(segment.provider_calls) || 0)), 0
+          )));
+          totalContinuationCalls += Math.max(0, Math.floor(Number(metadata.continuation_call_count) || providerUsage.reduce(
+            (sum, segment) => sum + Math.max(0, Math.floor(Number(segment.continuation_calls) || 0)), 0
+          )));
+
+          for (const segment of providerUsage) {
+            const segmentProvider = typeof segment.provider === 'string' && segment.provider.trim()
+              ? segment.provider
+              : 'other';
+            const segmentInput = Math.max(0, Number(segment.input_tokens) || 0);
+            const segmentOutput = Math.max(0, Number(segment.output_tokens) || 0);
+            const segmentTokens = segmentInput + segmentOutput;
+            const segmentCalls = Math.max(0, Math.floor(Number(segment.provider_calls) || 0));
+            const segmentContinuations = Math.max(0, Math.floor(Number(segment.continuation_calls) || 0));
+            if (!byProvider[segmentProvider]) byProvider[segmentProvider] = { requests: 0, failedRequests: 0, tokens: 0, estimatedCostUsd: 0, knownCostEvents: 0, providerCalls: 0, continuationCalls: 0 };
+            byProvider[segmentProvider].requests += segmentCalls > 0 ? 1 : 0;
+            byProvider[segmentProvider].providerCalls += segmentCalls;
+            byProvider[segmentProvider].continuationCalls += segmentContinuations;
+            byProvider[segmentProvider].tokens += segmentTokens;
+          }
+        } else {
+          // Legacy events attribute their whole request to the final provider.
+          const eventProviderCalls = Math.max(1, Math.floor(Number(metadata.provider_call_count) || 1));
+          const eventContinuationCalls = Math.max(0, Math.floor(Number(metadata.continuation_call_count) || (eventProviderCalls - 1)));
+          totalProviderCalls += eventProviderCalls;
+          totalContinuationCalls += eventContinuationCalls;
+          if (!byProvider[providerName]) byProvider[providerName] = { requests: 0, failedRequests: 0, tokens: 0, estimatedCostUsd: 0, knownCostEvents: 0, providerCalls: 0, continuationCalls: 0 };
+          byProvider[providerName].requests += 1;
+          byProvider[providerName].providerCalls += eventProviderCalls;
+          byProvider[providerName].continuationCalls += eventContinuationCalls;
+          byProvider[providerName].tokens += quantity;
+        }
       }
     }
 
@@ -1267,6 +1298,7 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
 
   let result: ProviderResult = { reply: '', inputTokens: 0, outputTokens: 0, toolCalls: [], finishReason: '' };
   let providerCallCount = 0;
+  const providerUsageCalls: ProviderUsageCall[] = [];
   let responseTruncatedByPlan = false;
   let continuationInterrupted = false;
   let accumulatedReply = '';
@@ -1293,6 +1325,9 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
       const remainingOutputTokens = maxOutputTokensPerResponse - result.outputTokens;
       const callOutputLimit = Math.max(1, Math.min(maxOutputTokensPerRequest, remainingOutputTokens));
       const callTools = providerCallCount === 0 && !webBrowsingRequested ? availableTools : [];
+      const attemptedProvider = activeProvider;
+      const attemptedModel = activeModel;
+      const isContinuationCall = providerCallCount > 0;
       let callResult: ProviderResult;
       try {
         if (activeProvider === 'openrouter') callResult = await callOpenRouterFree(activeProviderKey, systemPrompt, continuationMessage, continuationHistory, callOutputLimit);
@@ -1349,6 +1384,13 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
         }
       }
 
+      providerUsageCalls.push({
+        provider: callResult.provider ?? attemptedProvider,
+        model: callResult.model ?? attemptedModel,
+        inputTokens: Math.max(0, Math.floor(Number(callResult.inputTokens) || 0)),
+        outputTokens: Math.max(0, Math.floor(Number(callResult.outputTokens) || 0)),
+        continuation: isContinuationCall
+      });
       providerCallCount += 1;
       result.inputTokens += Math.max(0, Number(callResult.inputTokens) || 0);
       result.outputTokens += Math.max(0, Number(callResult.outputTokens) || 0);
@@ -1380,12 +1422,16 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
     }
     result.reply = accumulatedReply.trim();
   } catch (providerError) {
-    const failureCost = estimateProviderCost(activeProvider, activeModel, result.inputTokens, result.outputTokens);
+    const failureCost = summarizeProviderUsageCosts(providerUsageCalls);
+    const failureCostUsd = failureCost.estimatedCostUsd ?? projectedCostUsd;
+    const failureCostSource = failureCost.estimatedCostUsd === null
+      ? 'preflight_projection_fallback'
+      : failureCost.costSource;
     if (providerError instanceof ProviderHttpError) {
       const failure = providerFailure(providerError.httpStatus);
       await ctx.supabaseAdmin.rpc('finalize_ai_usage', {
         p_reservation_id: reservationId, p_success: false, p_input_tokens: result.inputTokens, p_output_tokens: result.outputTokens,
-        p_estimated_cost_usd: failureCost.usd, p_cost_source: failureCost.source, p_error_code: failure.code,
+        p_estimated_cost_usd: failureCostUsd, p_cost_source: failureCostSource, p_error_code: failure.code,
         p_provider_http_status: providerError.httpStatus
       });
       return json({
@@ -1402,7 +1448,7 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
     const failureCode = isTimeout ? 'provider_timeout' : isNetwork ? 'provider_network_error' : 'provider_request_failed';
     await ctx.supabaseAdmin.rpc('finalize_ai_usage', {
       p_reservation_id: reservationId, p_success: false, p_input_tokens: result.inputTokens, p_output_tokens: result.outputTokens,
-      p_estimated_cost_usd: failureCost.usd, p_cost_source: failureCost.source, p_error_code: failureCode
+      p_estimated_cost_usd: failureCostUsd, p_cost_source: failureCostSource, p_error_code: failureCode
     });
     return json({
       ok: false,
@@ -1417,10 +1463,14 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
     }, 200);
   }
   if (!result.reply && !(result.toolCalls?.length)) {
-    const emptyResponseCost = estimateProviderCost(provider, effectiveModelName, result.inputTokens, result.outputTokens);
+    const emptyResponseCost = summarizeProviderUsageCosts(providerUsageCalls);
+    const emptyResponseCostUsd = emptyResponseCost.estimatedCostUsd ?? projectedCostUsd;
+    const emptyResponseCostSource = emptyResponseCost.estimatedCostUsd === null
+      ? 'preflight_projection_fallback'
+      : emptyResponseCost.costSource;
     await ctx.supabaseAdmin.rpc('finalize_ai_usage', {
       p_reservation_id: reservationId, p_success: false, p_input_tokens: result.inputTokens, p_output_tokens: result.outputTokens,
-      p_estimated_cost_usd: emptyResponseCost.usd, p_cost_source: emptyResponseCost.source, p_error_code: 'empty_provider_response'
+      p_estimated_cost_usd: emptyResponseCostUsd, p_cost_source: emptyResponseCostSource, p_error_code: 'empty_provider_response'
     });
     return json({ ok: false, error: 'The provider returned an empty response. Please retry.', code: 'empty_provider_response', provider, conversationId });
   }
@@ -1533,10 +1583,12 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
   if (!finalReply.trim()) finalReply = 'I could not complete that request. Please provide a little more detail and try again.';
 
 
-  const costEstimate = estimateProviderCost(activeProvider, activeModel, result.inputTokens, result.outputTokens);
+  const providerCostSummary = summarizeProviderUsageCosts(providerUsageCalls);
   const groundedSearchCostUsd = 0;
-  const finalEstimatedCostUsd = costEstimate.usd;
-  const finalCostSource = costEstimate.source;
+  const finalEstimatedCostUsd = providerCostSummary.estimatedCostUsd ?? projectedCostUsd;
+  const finalCostSource = providerCostSummary.estimatedCostUsd === null
+    ? 'preflight_projection_fallback'
+    : providerCostSummary.costSource;
   const { data: usageFinalizeResult, error: usageFinalizeError } = await admin.rpc('finalize_ai_usage', {
     p_reservation_id: reservationId,
     p_success: true,
@@ -1560,11 +1612,25 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
       const { error: metricWriteError } = await admin.from('usage_events').update({
         metadata: {
           ...eventMetadata,
-          provider: activeProvider,
-          model: activeModel,
+          provider: new Set(providerCostSummary.segments.map((segment) => segment.provider)).size > 1
+            ? 'mixed'
+            : (providerCostSummary.segments[0]?.provider ?? activeProvider),
+          model: new Set(providerCostSummary.segments.map((segment) => segment.model)).size > 1
+            ? 'multiple_models'
+            : (providerCostSummary.segments[0]?.model ?? activeModel),
+          provider_usage: providerCostSummary.segments.map((segment) => ({
+            provider: segment.provider,
+            model: segment.model,
+            input_tokens: segment.inputTokens,
+            output_tokens: segment.outputTokens,
+            provider_calls: segment.providerCalls,
+            continuation_calls: segment.continuationCalls,
+            estimated_cost_usd: segment.estimatedCostUsd,
+            cost_source: segment.costSource
+          })),
           provider_call_count: providerCallCount,
           continuation_call_count: Math.max(0, providerCallCount - 1),
-          used_free_fallback: activeProvider === 'openrouter',
+          used_free_fallback: providerCostSummary.segments.some((segment) => segment.provider === 'openrouter'),
           ...(developerProjectId ? { developer_project_id: developerProjectId } : {})
         }
       }).eq('id', usageEventId).eq('organization_id', organizationId);
