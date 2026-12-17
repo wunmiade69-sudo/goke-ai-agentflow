@@ -284,7 +284,7 @@ async function runAuthenticatedWorkspaceSmoke(browser, profile) {
         }, { timeout: 5000 });
 
         const finalNavigationItem = page.locator(".side-nav .nav-item").last();
-        assert.equal(await finalNavigationItem.innerText(), "Settings",
+        assert.equal((await finalNavigationItem.innerText()).trim(), "Settings",
           profile.name + ": the final navigation destination is not present");
         const finalItemBounds = await finalNavigationItem.boundingBox();
         const accountFooterBounds = await page.locator(".sidebar-bottom").boundingBox();
