@@ -62,6 +62,9 @@ jobs:
       - name: Check responsive layout regression guards
         run: npm run test:layout
 
+      - name: Verify usage reservation migration invariants
+        run: node --test tests/usage-reservation-migration.test.mjs
+
       - name: Install OpenCode workstation bridge dependency
         run: npm install --prefix tools/goke-remote-bridge --no-audit --no-fund
 

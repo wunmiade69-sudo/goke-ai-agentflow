@@ -84,3 +84,55 @@ export function calculateTrialCreditRemaining(
   const used = Number.isFinite(estimatedCostUsd) ? Math.max(0, estimatedCostUsd) : 0;
   return Number(Math.max(0, trialCreditUsd - used).toFixed(8));
 }
+
+
+export type UsageEventTokenInput = {
+  event_type?: unknown;
+  unit?: unknown;
+  quantity?: unknown;
+  metadata?: unknown;
+};
+
+export type UsageTokenSummary = {
+  requestCount: number;
+  failedRequests: number;
+  totalTokens: number;
+  inputTokens: number;
+  outputTokens: number;
+};
+
+/**
+ * Count provider-reported tokens from completed and failed AI requests.
+ * Failed responses can still consume billable input/output tokens.
+ */
+export function summarizeUsageTokenTotals(events: readonly UsageEventTokenInput[]): UsageTokenSummary {
+  const summary: UsageTokenSummary = {
+    requestCount: 0,
+    failedRequests: 0,
+    totalTokens: 0,
+    inputTokens: 0,
+    outputTokens: 0
+  };
+
+  for (const event of events) {
+    if (event.event_type !== "agent_message" && event.event_type !== "agent_message_failed") continue;
+
+    if (event.event_type === "agent_message") summary.requestCount += 1;
+    else summary.failedRequests += 1;
+
+    if (event.unit === "token") {
+      const quantity = Number(event.quantity);
+      if (Number.isFinite(quantity) && quantity > 0) summary.totalTokens += Math.floor(quantity);
+    }
+
+    const metadata = event.metadata && typeof event.metadata === "object" && !Array.isArray(event.metadata)
+      ? event.metadata as Record<string, unknown>
+      : {};
+    const inputTokens = Number(metadata.input_tokens);
+    const outputTokens = Number(metadata.output_tokens);
+    if (Number.isFinite(inputTokens) && inputTokens > 0) summary.inputTokens += Math.floor(inputTokens);
+    if (Number.isFinite(outputTokens) && outputTokens > 0) summary.outputTokens += Math.floor(outputTokens);
+  }
+
+  return summary;
+}
