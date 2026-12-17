@@ -918,11 +918,12 @@ test("device smoke suite validates authenticated workspace, inbox, channels and 
 });
 
 
-test("short iPhone device smoke test verifies the navigation menu scroll range and final controls", async () => {
+test("short iPhone device smoke test verifies the drawer scroll range and final controls", async () => {
   const smokeSuite = await readFile(new URL("./device-smoke.mjs", import.meta.url), "utf8");
   assert.ok(smokeSuite.includes("ios-webkit-iphone-short"));
   assert.ok(smokeSuite.includes("viewport: { width: 390, height: 568 }"));
-  assert.ok(smokeSuite.includes('page.locator(".side-nav")'));
+  assert.ok(smokeSuite.includes("const scrollableDrawer = drawer"));
+  assert.ok(smokeSuite.includes('document.querySelector("#agentflow-navigation")'));
   assert.ok(smokeSuite.includes("initialScroll.scrollHeight > initialScroll.clientHeight + 80"));
   assert.ok(smokeSuite.includes('overflowY: getComputedStyle(element).overflowY'));
   assert.ok(smokeSuite.includes('touchAction: getComputedStyle(element).touchAction'));
@@ -932,4 +933,5 @@ test("short iPhone device smoke test verifies the navigation menu scroll range a
   assert.ok(smokeSuite.includes("the account and sign-out controls cannot be reached"));
   assert.ok(smokeSuite.includes("the close control is lost while the drawer is scrolled"));
   assert.ok(!smokeSuite.includes("page.mouse.wheel"));
+  assert.match(globalCss, /Mobile drawer scroll fix: keep the whole drawer scrollable on short and tall phones\.[\s\S]*?\.sidebar\{[\s\S]*?overflow-y:auto;[\s\S]*?\.side-nav\{[\s\S]*?overflow:visible;/);
 });
