@@ -779,6 +779,8 @@ test("mobile Safari form fields avoid focus zoom and primary controls meet 44px 
   assert.match(deviceStyles, /\.text-button,\s*\.button,\s*\.button\.small,\s*\.nav-item,\s*\.approval-filter-chip\s*\{\s*min-height:\s*48px/);
   assert.match(deviceStyles, /\.auth-card \.button\.primary\s*\{\s*height:\s*48px;\s*min-height:\s*48px;/);
   assert.match(globalCss, /\.auth-card \.form-stack > \.button\.primary\s*\{\s*height:\s*48px;\s*min-height:\s*48px;\s*-webkit-appearance:\s*none;\s*appearance:\s*none;/);
+  assert.match(globalCss, /\.auth-card \.auth-submit\s*\{[\s\S]*height:\s*48px;[\s\S]*min-height:\s*48px;[\s\S]*max-height:\s*48px;[\s\S]*-webkit-appearance:\s*none;/);
+  assert.match(app, /className="button primary wide auth-submit" style=\{\{ height: 48, minHeight: 48, WebkitAppearance: 'none', appearance: 'none' \}\}/);
 });
 
 test("device smoke suite covers desktop, mobile widths and iPhone WebKit", async () => {
