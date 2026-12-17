@@ -914,3 +914,17 @@ test("device smoke suite validates authenticated workspace, inbox, channels and 
   assert.ok(smokeSuite.includes("device-workspace-"));
   assert.ok(smokeSuite.includes("Unexpected request in isolated device smoke test"));
 });
+
+
+test("short iPhone device smoke test verifies mobile drawer scroll reaches its final controls", async () => {
+  const smokeSuite = await readFile(new URL("./device-smoke.mjs", import.meta.url), "utf8");
+  assert.ok(smokeSuite.includes("ios-webkit-iphone-short"));
+  assert.ok(smokeSuite.includes("viewport: { width: 390, height: 568 }"));
+  assert.ok(smokeSuite.includes("initialScroll.scrollHeight > initialScroll.clientHeight + 80"));
+  assert.ok(smokeSuite.includes("await page.mouse.wheel(0, 900)"));
+  assert.ok(smokeSuite.includes("await page.mouse.wheel(0, 1800)"));
+  assert.ok(smokeSuite.includes("scrollTop + element.clientHeight >= element.scrollHeight - 2"));
+  assert.ok(smokeSuite.includes('innerText(), "Settings"'));
+  assert.ok(smokeSuite.includes("the account and sign-out controls cannot be reached"));
+  assert.ok(smokeSuite.includes("the close control is lost while the drawer is scrolled"));
+});
