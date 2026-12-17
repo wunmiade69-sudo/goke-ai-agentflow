@@ -1954,3 +1954,18 @@ html {
   -webkit-appearance: none;
   appearance: none;
 }
+
+
+/* Platform admin operating-cost ledger */
+.operating-cost-ledger{padding-top:4px}
+.platform-finance-ledger-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:14px}
+.platform-finance-ledger-heading>div{min-width:0}
+.platform-finance-ledger-heading p{margin:5px 0 0;color:var(--muted);font-size:10px;line-height:1.6}
+.operating-cost-form{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding:15px;border:1px solid var(--line);border-radius:12px;background:#fbfcfe}
+.operating-cost-form label{display:grid;gap:6px;min-width:0;color:var(--ink);font-size:10px;font-weight:700}
+.operating-cost-form input,.operating-cost-form select,.operating-cost-form textarea{width:100%;min-width:0;padding:10px;border:1px solid var(--line);border-radius:9px;color:var(--ink);background:#fff;font:inherit;font-size:11px}
+.operating-cost-form textarea{resize:vertical}
+.operating-cost-notes{grid-column:span 2}
+.operating-cost-submit{display:flex;align-items:flex-end;justify-content:flex-end}
+@media(max-width:760px){.operating-cost-form{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){.platform-finance-ledger-heading{flex-direction:column}.platform-finance-ledger-heading>.button{width:100%}.operating-cost-form{grid-template-columns:1fr}.operating-cost-notes{grid-column:auto}.operating-cost-submit>.button{width:100%}}
