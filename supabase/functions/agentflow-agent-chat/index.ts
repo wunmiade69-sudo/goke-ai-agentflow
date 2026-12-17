@@ -1,6 +1,6 @@
 import { withSupabase } from 'npm:@supabase/server';
-import { estimateProviderCost, summarizeProviderUsageCosts, type ProviderUsageCall } from '../_shared/provider-cost.ts';
-import { calculateTrialCreditRemaining, summarizeUsageCosts } from '../_shared/usage-summary.ts';
+import { estimateProviderCost, summarizeProviderUsageCosts, type ProviderUsageCall, type ProviderUsageCostSummary } from '../_shared/provider-cost.ts';
+import { calculateTrialCreditRemaining, summarizeUsageCosts, summarizeUsageTokenTotals } from '../_shared/usage-summary.ts';
 import { shouldUseFreeFallback } from '../_shared/provider-fallback.ts';
 
 const corsHeaders = {
@@ -257,6 +257,62 @@ const toolCatalog: Record<string, ToolDefinition> = {
     }, required: ['title'], additionalProperties: false }
   }
 };
+async function persistProviderUsageMetadata(
+  admin: any,
+  organizationId: string,
+  usageEventId: string,
+  summary: ProviderUsageCostSummary,
+  fallbackProvider: string,
+  fallbackModel: string,
+  providerCallCount: number,
+  developerProjectId?: string
+): Promise<void> {
+  if (!usageEventId || summary.segments.length === 0) return;
+
+  try {
+    const { data: existingEvent, error: readError } = await admin.from('usage_events')
+      .select('metadata')
+      .eq('id', usageEventId)
+      .eq('organization_id', organizationId)
+      .maybeSingle();
+    if (readError || !existingEvent) {
+      console.error('Finalized usage event could not be reopened for provider-call metrics.');
+      return;
+    }
+
+    const eventMetadata = existingEvent.metadata && typeof existingEvent.metadata === 'object'
+      ? existingEvent.metadata as Record<string, unknown>
+      : {};
+    const providers = new Set(summary.segments.map((segment) => segment.provider));
+    const models = new Set(summary.segments.map((segment) => segment.model));
+    const { error: updateError } = await admin.from('usage_events').update({
+      metadata: {
+        ...eventMetadata,
+        provider: providers.size > 1 ? 'mixed' : (summary.segments[0]?.provider ?? fallbackProvider),
+        model: models.size > 1 ? 'multiple_models' : (summary.segments[0]?.model ?? fallbackModel),
+        provider_usage: summary.segments.map((segment) => ({
+          provider: segment.provider,
+          model: segment.model,
+          input_tokens: segment.inputTokens,
+          output_tokens: segment.outputTokens,
+          provider_calls: segment.providerCalls,
+          continuation_calls: segment.continuationCalls,
+          estimated_cost_usd: segment.estimatedCostUsd,
+          cost_source: segment.costSource
+        })),
+        provider_call_count: providerCallCount,
+        continuation_call_count: Math.max(0, providerCallCount - 1),
+        used_free_fallback: summary.segments.some((segment) => segment.provider === 'openrouter'),
+        ...(developerProjectId ? { developer_project_id: developerProjectId } : {})
+      }
+    }).eq('id', usageEventId).eq('organization_id', organizationId);
+
+    if (updateError) console.error('Provider continuation metrics could not be saved.');
+  } catch {
+    console.error('Provider continuation metrics update raised an exception.');
+  }
+}
+
 function parseToolArguments(value: unknown): Record<string, unknown> {
   if (value && typeof value === 'object' && !Array.isArray(value)) return value as Record<string, unknown>;
   if (typeof value === 'string') {
@@ -607,7 +663,7 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
 
     const [usageResult, planResult, policyResult, alertsResult, platformAdminResult, paidPaymentResult] = await Promise.all([
       ctx.supabaseAdmin.from('usage_events')
-        .select('quantity,event_type,metadata,estimated_cost_minor,currency,created_at')
+        .select('quantity,unit,event_type,metadata,estimated_cost_minor,currency,created_at')
         .eq('organization_id', organizationId)
         .gte('created_at', monthStart.toISOString())
         .lt('created_at', nextMonth.toISOString())
@@ -645,11 +701,12 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
     const usageCostSummary = summarizeUsageCosts(events);
     const estimatedCostUsd = usageCostSummary.estimatedCostUsd;
     const knownCostEvents = usageCostSummary.knownCostEvents;
-    let requestCount = 0;
-    let totalTokens = 0;
-    let inputTokens = 0;
-    let outputTokens = 0;
-    let failedRequests = 0;
+    const tokenTotals = summarizeUsageTokenTotals(events);
+    let requestCount = tokenTotals.requestCount;
+    let totalTokens = tokenTotals.totalTokens;
+    let inputTokens = tokenTotals.inputTokens;
+    let outputTokens = tokenTotals.outputTokens;
+    let failedRequests = tokenTotals.failedRequests;
     let totalProviderCalls = 0;
     let totalContinuationCalls = 0;
     const byProvider: Record<string, { requests: number; failedRequests: number; tokens: number; estimatedCostUsd: number; knownCostEvents: number; providerCalls: number; continuationCalls: number }> = {};
@@ -660,15 +717,40 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
       const eventInput = Math.max(0, Number(metadata.input_tokens) || 0);
       const eventOutput = Math.max(0, Number(metadata.output_tokens) || 0);
       if (event.event_type === 'agent_message_failed') {
-        failedRequests += 1;
-        if (!byProvider[providerName]) byProvider[providerName] = { requests: 0, failedRequests: 0, tokens: 0, estimatedCostUsd: 0, knownCostEvents: 0, providerCalls: 0, continuationCalls: 0 };
-        byProvider[providerName].failedRequests += 1;
+        const failedProviderUsage = Array.isArray(metadata.provider_usage)
+          ? metadata.provider_usage.filter((segment): segment is Record<string, unknown> =>
+            !!segment && typeof segment === 'object' && !Array.isArray(segment))
+          : [];
+        if (failedProviderUsage.length) {
+          totalProviderCalls += Math.max(0, Math.floor(Number(metadata.provider_call_count) || failedProviderUsage.reduce(
+            (sum, segment) => sum + Math.max(0, Math.floor(Number(segment.provider_calls) || 0)), 0
+          )));
+          totalContinuationCalls += Math.max(0, Math.floor(Number(metadata.continuation_call_count) || failedProviderUsage.reduce(
+            (sum, segment) => sum + Math.max(0, Math.floor(Number(segment.continuation_calls) || 0)), 0
+          )));
+          const failedProviders = new Set<string>();
+          for (const segment of failedProviderUsage) {
+            const segmentProvider = typeof segment.provider === 'string' && segment.provider.trim()
+              ? segment.provider
+              : 'other';
+            const segmentInput = Math.max(0, Number(segment.input_tokens) || 0);
+            const segmentOutput = Math.max(0, Number(segment.output_tokens) || 0);
+            const segmentCalls = Math.max(0, Math.floor(Number(segment.provider_calls) || 0));
+            const segmentContinuations = Math.max(0, Math.floor(Number(segment.continuation_calls) || 0));
+            if (!byProvider[segmentProvider]) byProvider[segmentProvider] = { requests: 0, failedRequests: 0, tokens: 0, estimatedCostUsd: 0, knownCostEvents: 0, providerCalls: 0, continuationCalls: 0 };
+            if (segmentCalls > 0) failedProviders.add(segmentProvider);
+            byProvider[segmentProvider].tokens += segmentInput + segmentOutput;
+            byProvider[segmentProvider].providerCalls += segmentCalls;
+            byProvider[segmentProvider].continuationCalls += segmentContinuations;
+          }
+          for (const segmentProvider of failedProviders) byProvider[segmentProvider].failedRequests += 1;
+        } else {
+          if (!byProvider[providerName]) byProvider[providerName] = { requests: 0, failedRequests: 0, tokens: 0, estimatedCostUsd: 0, knownCostEvents: 0, providerCalls: 0, continuationCalls: 0 };
+          byProvider[providerName].failedRequests += 1;
+          byProvider[providerName].tokens += eventInput + eventOutput;
+        }
       }
       if (event.event_type === 'agent_message') {
-        requestCount += 1;
-        totalTokens += quantity;
-        inputTokens += eventInput;
-        outputTokens += eventOutput;
 
         const providerUsage = Array.isArray(metadata.provider_usage)
           ? metadata.provider_usage.filter((segment): segment is Record<string, unknown> =>
@@ -1431,11 +1513,15 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
       : failureCost.costSource;
     if (providerError instanceof ProviderHttpError) {
       const failure = providerFailure(providerError.httpStatus);
-      await ctx.supabaseAdmin.rpc('finalize_ai_usage', {
+      const { data: failedFinalizeResult, error: failedFinalizeError } = await ctx.supabaseAdmin.rpc('finalize_ai_usage', {
         p_reservation_id: reservationId, p_success: false, p_input_tokens: result.inputTokens, p_output_tokens: result.outputTokens,
         p_estimated_cost_usd: failureCostUsd, p_cost_source: failureCostSource, p_error_code: failure.code,
         p_provider_http_status: providerError.httpStatus
       });
+      if (failedFinalizeError) console.error('Failed AI usage reservation could not be finalized:', failedFinalizeError.code ?? 'unknown');
+      else if (typeof failedFinalizeResult?.eventId === 'string') {
+        await persistProviderUsageMetadata(admin, organizationId, failedFinalizeResult.eventId, failureCost, provider, effectiveModelName, providerCallCount, developerProjectId);
+      }
       return json({
         ok: false,
         error: failure.message,
@@ -1448,10 +1534,14 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
     const isTimeout = providerError instanceof Error && (providerError.name === 'TimeoutError' || providerError.name === 'AbortError');
     const isNetwork = providerError instanceof TypeError;
     const failureCode = isTimeout ? 'provider_timeout' : isNetwork ? 'provider_network_error' : 'provider_request_failed';
-    await ctx.supabaseAdmin.rpc('finalize_ai_usage', {
+    const { data: failedFinalizeResult, error: failedFinalizeError } = await ctx.supabaseAdmin.rpc('finalize_ai_usage', {
       p_reservation_id: reservationId, p_success: false, p_input_tokens: result.inputTokens, p_output_tokens: result.outputTokens,
       p_estimated_cost_usd: failureCostUsd, p_cost_source: failureCostSource, p_error_code: failureCode
     });
+    if (failedFinalizeError) console.error('Failed AI usage reservation could not be finalized:', failedFinalizeError.code ?? 'unknown');
+    else if (typeof failedFinalizeResult?.eventId === 'string') {
+      await persistProviderUsageMetadata(admin, organizationId, failedFinalizeResult.eventId, failureCost, provider, effectiveModelName, providerCallCount, developerProjectId);
+    }
     return json({
       ok: false,
       error: isTimeout
@@ -1470,10 +1560,14 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
     const emptyResponseCostSource = emptyResponseCost.estimatedCostUsd === null
       ? 'preflight_projection_fallback'
       : emptyResponseCost.costSource;
-    await ctx.supabaseAdmin.rpc('finalize_ai_usage', {
+    const { data: emptyFinalizeResult, error: emptyFinalizeError } = await ctx.supabaseAdmin.rpc('finalize_ai_usage', {
       p_reservation_id: reservationId, p_success: false, p_input_tokens: result.inputTokens, p_output_tokens: result.outputTokens,
       p_estimated_cost_usd: emptyResponseCostUsd, p_cost_source: emptyResponseCostSource, p_error_code: 'empty_provider_response'
     });
+    if (emptyFinalizeError) console.error('Empty response usage reservation could not be finalized:', emptyFinalizeError.code ?? 'unknown');
+    else if (typeof emptyFinalizeResult?.eventId === 'string') {
+      await persistProviderUsageMetadata(admin, organizationId, emptyFinalizeResult.eventId, emptyResponseCost, provider, effectiveModelName, providerCallCount, developerProjectId);
+    }
     return json({ ok: false, error: 'The provider returned an empty response. Please retry.', code: 'empty_provider_response', provider, conversationId });
   }
 
@@ -1606,40 +1700,7 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
   }
   const usageEventId = typeof usageFinalizeResult?.eventId === 'string' ? usageFinalizeResult.eventId : '';
   if (usageEventId) {
-    const { data: finalizedUsageEvent, error: eventReadError } = await admin.from('usage_events')
-      .select('metadata').eq('id', usageEventId).eq('organization_id', organizationId).maybeSingle();
-    if (!eventReadError && finalizedUsageEvent) {
-      const eventMetadata = finalizedUsageEvent.metadata && typeof finalizedUsageEvent.metadata === 'object'
-        ? finalizedUsageEvent.metadata as Record<string, unknown> : {};
-      const { error: metricWriteError } = await admin.from('usage_events').update({
-        metadata: {
-          ...eventMetadata,
-          provider: new Set(providerCostSummary.segments.map((segment) => segment.provider)).size > 1
-            ? 'mixed'
-            : (providerCostSummary.segments[0]?.provider ?? activeProvider),
-          model: new Set(providerCostSummary.segments.map((segment) => segment.model)).size > 1
-            ? 'multiple_models'
-            : (providerCostSummary.segments[0]?.model ?? activeModel),
-          provider_usage: providerCostSummary.segments.map((segment) => ({
-            provider: segment.provider,
-            model: segment.model,
-            input_tokens: segment.inputTokens,
-            output_tokens: segment.outputTokens,
-            provider_calls: segment.providerCalls,
-            continuation_calls: segment.continuationCalls,
-            estimated_cost_usd: segment.estimatedCostUsd,
-            cost_source: segment.costSource
-          })),
-          provider_call_count: providerCallCount,
-          continuation_call_count: Math.max(0, providerCallCount - 1),
-          used_free_fallback: providerCostSummary.segments.some((segment) => segment.provider === 'openrouter'),
-          ...(developerProjectId ? { developer_project_id: developerProjectId } : {})
-        }
-      }).eq('id', usageEventId).eq('organization_id', organizationId);
-      if (metricWriteError) console.error('Provider continuation metrics could not be saved.');
-    } else {
-      console.error('Finalized usage event could not be reopened for provider-call metrics.');
-    }
+    await persistProviderUsageMetadata(admin, organizationId, usageEventId, providerCostSummary, activeProvider, activeModel, providerCallCount, developerProjectId);
   }
   if (developerProjectId && typeof finalEstimatedCostUsd === 'number' && finalEstimatedCostUsd > 0) {
     const { error: projectSpendError } = await admin.rpc('agentflow_add_developer_goke_spend', {
