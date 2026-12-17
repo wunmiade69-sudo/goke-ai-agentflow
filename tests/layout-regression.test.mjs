@@ -934,8 +934,13 @@ test("short iPhone device smoke test verifies the drawer scroll range and final 
   assert.ok(smokeSuite.includes("the close control is lost while the drawer is scrolled"));
   assert.ok(smokeSuite.includes("device-drawer-short-iphone-bottom.png"));
   assert.ok(smokeSuite.includes("const drawerScrollState = await drawer.evaluate"));
-  assert.ok(smokeSuite.includes("finalItemBounds.top >= drawerBounds.top - 1"));
-  assert.ok(smokeSuite.includes("accountFooterBounds.bottom <= drawerBounds.bottom + 1"));
+  assert.ok(smokeSuite.includes("function isBoundsWithin(elementBounds, containerBounds)"));
+  assert.ok(smokeSuite.includes("elementBounds.y + elementBounds.height <= containerBounds.y + containerBounds.height + 1"));
+  assert.ok(smokeSuite.includes("assert.ok(isBoundsWithin(finalItemBounds, drawerBounds)"));
+  assert.ok(smokeSuite.includes("assert.ok(isBoundsWithin(accountFooterBounds, drawerBounds)"));
+  assert.ok(smokeSuite.includes("assert.ok(isBoundsWithin(closeControlBounds, drawerBounds)"));
+  assert.ok(!smokeSuite.includes("finalItemBounds.top >= drawerBounds.top"));
+  assert.ok(!smokeSuite.includes("accountFooterBounds.bottom <= drawerBounds.bottom"));
   assert.ok(!smokeSuite.includes("page.mouse.wheel"));
   assert.match(globalCss, /Mobile drawer scroll fix: keep the whole drawer scrollable on short and tall phones\.[\s\S]*?\.sidebar\{[\s\S]*?overflow-y:auto;[\s\S]*?\.side-nav\{[\s\S]*?overflow:visible;/);
 });
