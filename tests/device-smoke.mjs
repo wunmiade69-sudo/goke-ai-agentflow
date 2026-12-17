@@ -206,7 +206,11 @@ async function runAuthenticatedWorkspaceSmoke(browser, profile) {
     const response = await page.goto(baseUrl, { waitUntil: "domcontentloaded" });
     assert.ok(response && response.status() < 400, profile.name + ": authenticated workspace did not return a successful response");
     await page.locator(".app-shell").waitFor({ state: "visible", timeout: 20000 });
-    await page.getByRole("button", { name: "Overview", exact: true }).waitFor({ state: "visible" });
+    if (isCompact) {
+      await menuToggle.waitFor({ state: "visible" });
+    } else {
+      await page.getByRole("button", { name: "Overview", exact: true }).waitFor({ state: "visible" });
+    }
     assert.equal(await page.locator(".business-copy strong").innerText(), qaOrganization.name);
 
     const assertWorkspaceFits = async surface => {
