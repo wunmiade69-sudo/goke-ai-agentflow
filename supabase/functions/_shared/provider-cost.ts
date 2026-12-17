@@ -82,3 +82,107 @@ export function estimateProviderCost(
 
   return { usd: Number(usd.toFixed(10)), source: rate.source };
 }
+
+
+export type ProviderUsageCall = {
+  provider: string;
+  model: string;
+  inputTokens: number;
+  outputTokens: number;
+  continuation: boolean;
+};
+
+export type ProviderUsageSegment = {
+  provider: string;
+  model: string;
+  inputTokens: number;
+  outputTokens: number;
+  providerCalls: number;
+  continuationCalls: number;
+  estimatedCostUsd: number | null;
+  costSource: string | null;
+};
+
+export type ProviderUsageCostSummary = {
+  segments: ProviderUsageSegment[];
+  estimatedCostUsd: number | null;
+  costSource: string | null;
+};
+
+function safeTokenCount(value: number): number {
+  return Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0;
+}
+
+/**
+ * Price every provider/model segment independently. A continuation that moves
+ * from a paid provider to a free fallback must not reprice earlier paid tokens
+ * at the fallback provider's rate.
+ */
+export function summarizeProviderUsageCosts(calls: readonly ProviderUsageCall[]): ProviderUsageCostSummary {
+  const grouped = new Map<string, {
+    provider: string;
+    model: string;
+    inputTokens: number;
+    outputTokens: number;
+    providerCalls: number;
+    continuationCalls: number;
+  }>();
+
+  for (const call of calls) {
+    const provider = String(call.provider ?? "").trim().toLowerCase();
+    const model = String(call.model ?? "").trim();
+    if (!provider || !model) continue;
+
+    const key = JSON.stringify([provider, model.toLowerCase()]);
+    const group = grouped.get(key) ?? {
+      provider,
+      model,
+      inputTokens: 0,
+      outputTokens: 0,
+      providerCalls: 0,
+      continuationCalls: 0
+    };
+    group.inputTokens += safeTokenCount(call.inputTokens);
+    group.outputTokens += safeTokenCount(call.outputTokens);
+    group.providerCalls += 1;
+    if (call.continuation) group.continuationCalls += 1;
+    grouped.set(key, group);
+  }
+
+  let totalCostUsd = 0;
+  let hasUnknownPrice = false;
+  const sources = new Set<string>();
+  const segments: ProviderUsageSegment[] = [];
+
+  for (const group of grouped.values()) {
+    const estimate = estimateProviderCost(
+      group.provider,
+      group.model,
+      group.inputTokens,
+      group.outputTokens
+    );
+    if (estimate.usd === null) hasUnknownPrice = true;
+    else totalCostUsd += estimate.usd;
+    if (estimate.source) sources.add(estimate.source);
+
+    segments.push({
+      ...group,
+      estimatedCostUsd: estimate.usd,
+      costSource: estimate.source
+    });
+  }
+
+  const costSource = hasUnknownPrice
+    ? null
+    : sources.size === 0
+      ? null
+      : sources.size === 1
+        ? Array.from(sources)[0]
+        : "multiple_model_rate_cards";
+
+  return {
+    segments,
+    estimatedCostUsd: hasUnknownPrice ? null : Number(totalCostUsd.toFixed(10)),
+    costSource
+  };
+}
