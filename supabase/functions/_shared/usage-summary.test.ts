@@ -1,6 +1,7 @@
 import {
   calculateTrialCreditRemaining,
-  summarizeUsageCosts
+  summarizeUsageCosts,
+  summarizeUsageTokenTotals
 } from "./usage-summary.ts";
 
 function assertEquals(actual: unknown, expected: unknown, message: string): void {
@@ -76,4 +77,49 @@ Deno.test("keeps legacy single-provider events compatible", () => {
   assertEquals(summary.byProvider, {
     google: { estimatedCostUsd: 0.0004, knownCostEvents: 1 }
   }, "Legacy provider attribution");
+});
+
+
+Deno.test("counts provider-reported tokens from failed requests in allowance totals", () => {
+  const summary = summarizeUsageTokenTotals([
+    {
+      event_type: "agent_message",
+      unit: "token",
+      quantity: 1_500,
+      metadata: { input_tokens: 1_000, output_tokens: 500 }
+    },
+    {
+      event_type: "agent_message_failed",
+      unit: "token",
+      quantity: 420,
+      metadata: { input_tokens: 300, output_tokens: 120 }
+    },
+    {
+      event_type: "agent_message_failed",
+      unit: "request",
+      quantity: 1,
+      metadata: { input_tokens: 0, output_tokens: 0 }
+    },
+    {
+      event_type: "community_event",
+      unit: "token",
+      quantity: 99_999,
+      metadata: { input_tokens: 99_999, output_tokens: 0 }
+    }
+  ]);
+
+  assertEquals(summary, {
+    requestCount: 1,
+    failedRequests: 2,
+    totalTokens: 1_920,
+    inputTokens: 1_300,
+    outputTokens: 620
+  }, "Successful and failed provider-reported usage");
+});
+
+Deno.test("keeps legacy failed events without token-unit metadata as request-only", () => {
+  const summary = summarizeUsageTokenTotals([
+    { event_type: "agent_message_failed", quantity: 1, unit: "request", metadata: {} }
+  ]);
+  assertEquals(summary.totalTokens, 0, "No invented tokens for legacy failed events");
 });
