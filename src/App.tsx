@@ -128,6 +128,36 @@ const pageTitle: Record<Page, string> = {
 const initials = (text: string) => text.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? '').join('') || 'AF';
 const pretty = (text: string) => text.replace(/_/g, ' ').replace(/\b\w/g, (character: string) => character.toUpperCase());
 
+function channelErrorAdvice(message: string, channelType: AgentflowChannel): string {
+  const error = message.toLowerCase();
+  if (/session has expired|sign in again|unauthori[sz]ed|http 401/.test(error)) {
+    return 'Sign in again, then reopen Channels and retry. Your provider credentials have not been resubmitted.';
+  }
+  if (/plan|allowance|upgrade|limit reached/.test(error)) {
+    return 'Review the channel allowance on your current subscription. Upgrade or remove an unused channel before retrying.';
+  }
+  if (/active ai agent|active agent|choose an active/.test(error)) {
+    return 'Open AI agents, activate an agent, then return here and select it for this channel.';
+  }
+  if (channelType === 'website') {
+    return 'Check each entry is an origin only (scheme and hostname, no path), uses HTTPS, and matches the website where the widget will be installed.';
+  }
+  if (channelType === 'telegram') {
+    return 'Confirm the token is current in @BotFather, the bot has not been revoked, and the bot can receive updates. You can leave the token blank when reconnecting to keep the saved token.';
+  }
+  if (channelType === 'whatsapp') {
+    return 'In Meta for Developers, verify the access token and app secret, confirm the numeric Phone Number ID and WhatsApp Business Account ID, and check the app has WhatsApp permissions.';
+  }
+  if (channelType === 'x') {
+    return 'Check that X_CLIENT_ID and X_REDIRECT_URI are configured in Supabase secrets and that the registered callback URL matches the app configuration.';
+  }
+  if (/network|fetch|timeout|temporar|unavailable|502|503|504/.test(error)) {
+    return 'Check your internet connection and the provider status, then retry the connection check. Do not paste credentials into support messages.';
+  }
+  return 'Review the provider setup details and the connection status shown below. Correct the relevant provider settings, then try again.';
+}
+
+
 type ChannelSetupDraft = {
   channelId: string;
   channelType: AgentflowChannel;
@@ -497,6 +527,8 @@ export default function App() {
   const channelSavingRef = useRef(false);
   channelSavingRef.current = channelSaving;
   const [channelNotice, setChannelNotice] = useState('');
+  const [channelNoticeKind, setChannelNoticeKind] = useState<'error' | 'success' | 'info'>('info');
+  const [channelNoticeAdvice, setChannelNoticeAdvice] = useState('');
   const [channelFieldErrors, setChannelFieldErrors] = useState<ChannelSetupErrors>({});
   const [channelSetupResult, setChannelSetupResult] = useState<{ channelType: AgentflowChannel; setup: Record<string, unknown> } | null>(null);
   const [channelHealth, setChannelHealth] = useState<Record<string, { status: string; message: string; checkedAt: string; details?: Record<string, unknown> }>>({});
@@ -1439,8 +1471,14 @@ export default function App() {
     });
   }
 
+  function setChannelFeedback(kind: 'error' | 'success' | 'info', message: string, advice = '') {
+    setChannelNoticeKind(kind);
+    setChannelNotice(message);
+    setChannelNoticeAdvice(advice);
+  }
+
   function openChannelPicker() {
-    setChannelNotice('');
+    setChannelFeedback('info', '');
     setChannelPickerOpen(true);
     setChannelSetupOpen(true);
   }
@@ -1462,7 +1500,7 @@ export default function App() {
       phoneNumberId: '',
       wabaId: ''
     });
-    setChannelNotice('');
+    setChannelFeedback('info', '');
     setChannelFieldErrors({});
     setChannelSetupResult(null);
     setChannelSetupOpen(true);
@@ -1473,7 +1511,7 @@ export default function App() {
     setChannelSetupOpen(false);
     setChannelDraft({ channelId: '', channelType: 'website', displayName: '', agentId: '', allowedOrigins: '', botToken: '', operatorTelegramUserIds: '', accessToken: '', appSecret: '', phoneNumberId: '', wabaId: '' });
     setChannelSetupResult(null);
-    setChannelNotice('');
+    setChannelFeedback('info', '');
     setChannelFieldErrors({});
   }
 
@@ -1481,7 +1519,7 @@ export default function App() {
     event.preventDefault();
     if (!org || (role !== 'owner' && role !== 'admin')) return;
     if (channelDraft.channelType === 'x') {
-      setChannelNotice('Use Continue with X OAuth to connect this provider.');
+      setChannelFeedback('info', 'Use Continue with X OAuth to connect this provider.', 'Select Continue with X OAuth below to begin the secure authorisation flow.');
       return;
     }
     const validationErrors = validateChannelSetupDraft(
@@ -1491,7 +1529,7 @@ export default function App() {
     setChannelFieldErrors(validationErrors);
     const firstInvalidField = Object.keys(validationErrors)[0] as keyof ChannelSetupDraft | undefined;
     if (firstInvalidField) {
-      setChannelNotice('Review the highlighted fields before connecting this channel.');
+      setChannelFeedback('error', 'Review the highlighted fields before connecting this channel.', 'Correct the fields marked in red. The provider gateway has not been called yet.');
       window.requestAnimationFrame(() => {
         document.getElementById('channel-field-' + firstInvalidField)?.focus();
       });
@@ -1499,7 +1537,7 @@ export default function App() {
     }
 
     setChannelSaving(true);
-    setChannelNotice('');
+    setChannelFeedback('info', 'Sending your provider details securely…', 'Keep this window open while the provider verifies the submitted details.');
     try {
       const result = await gatewayClient().configureChannel({
         organizationId: org.id,
@@ -1521,15 +1559,18 @@ export default function App() {
           : {})
       });
       setChannelSetupResult({ channelType: channelDraft.channelType, setup: result.setup ?? {} });
-      setChannelNotice(channelDraft.channelType === 'telegram'
-        ? 'Telegram bot token verified and webhook registered. Use Check connection to confirm provider health.'
-        : channelDraft.channelType === 'website'
-          ? 'Website chat widget is ready. Copy the embed code and add it to your website.'
-          : 'WhatsApp credentials accepted. Complete Meta webhook verification using the callback URL and verify token below.');
+      if (channelDraft.channelType === 'telegram') {
+        setChannelFeedback('success', 'Telegram accepted the bot token and registered the webhook.', 'Next: open the bot in Telegram, send /start, then use Check connection to verify that it can receive updates.');
+      } else if (channelDraft.channelType === 'website') {
+        setChannelFeedback('success', 'Your website chat widget is ready to install.', 'Next: copy the embed code below, add it to each allowed website origin, and send a test message from your site.');
+      } else {
+        setChannelFeedback('info', 'WhatsApp credentials were accepted. The channel is not fully live yet.', 'Next: copy the callback URL and verify token below into Meta for Developers, subscribe to the messages webhook field, then use Check connection.');
+      }
 
       await loadBusinessAccount();
     } catch (err) {
-      setChannelNotice(err instanceof Error ? err.message : 'The channel could not be configured.');
+      const message = err instanceof Error ? err.message : 'The channel could not be configured.';
+      setChannelFeedback('error', message, channelErrorAdvice(message, channelDraft.channelType));
     } finally {
       setChannelSaving(false);
     }
@@ -1540,11 +1581,11 @@ export default function App() {
     const agent = agents.find((item) => item.id === (channel?.agent_id ?? channelDraft.agentId) && item.status === 'active')
       ?? agents.find((item) => item.status === 'active');
     if (!agent) {
-      setChannelNotice('Select an active agent before connecting X.');
+      setChannelFeedback('error', 'Select an active agent before connecting X.', 'Activate an AI agent first, then select it in the channel setup dialog.');
       return;
     }
     setChannelSaving(true);
-    setChannelNotice('');
+    setChannelFeedback('info', 'Preparing secure X authorisation…', 'You will be redirected to X to approve access. Goke will not receive your X password.');
     try {
       const existingChannel = channel ?? channels.find((item) => item.id === channelDraft.channelId);
       const result = await gatewayClient().startXAuthorization({
@@ -1555,7 +1596,8 @@ export default function App() {
       });
       window.location.assign(result.authorizationUrl);
     } catch (err) {
-      setChannelNotice(err instanceof Error ? err.message : 'X authorization could not be started.');
+      const message = err instanceof Error ? err.message : 'X authorization could not be started.';
+      setChannelFeedback('error', message, channelErrorAdvice(message, 'x'));
       setChannelSaving(false);
     }
   }
@@ -1564,13 +1606,14 @@ export default function App() {
     if (!org || (role !== 'owner' && role !== 'admin')) return;
     if (!window.confirm('Disconnect ' + channel.display_name + '? Incoming messages will stop being processed.')) return;
     setChannelSaving(true);
-    setChannelNotice('');
+    setChannelFeedback('info', 'Disconnecting ' + channel.display_name + '…');
     try {
       const result = await gatewayClient().disconnectChannel(channel.id);
-      setChannelNotice(result.warning ?? 'Channel disconnected. Existing conversations remain in your inbox.');
+      setChannelFeedback(result.warning ? 'info' : 'success', result.warning ?? 'Channel disconnected. Existing conversations remain in your inbox.', result.warning ? 'Review the warning above and check the provider state before attempting to reconnect.' : 'Incoming messages will stop for this channel. Your existing conversations remain available in the Inbox.');
       await loadBusinessAccount();
     } catch (err) {
-      setChannelNotice(err instanceof Error ? err.message : 'The channel could not be disconnected.');
+      const message = err instanceof Error ? err.message : 'The channel could not be disconnected.';
+      setChannelFeedback('error', message, channelErrorAdvice(message, channel.channel_type as AgentflowChannel));
     } finally {
       setChannelSaving(false);
     }
@@ -1579,7 +1622,7 @@ export default function App() {
   async function checkChannelStatus(channel: Channel, repairWebhook = false) {
     if (!org || (role !== 'owner' && role !== 'admin')) return;
     setChannelSaving(true);
-    setChannelNotice(repairWebhook ? 'Repairing the provider webhook…' : 'Checking provider credentials, webhook and response…');
+    setChannelFeedback('info', repairWebhook ? 'Repairing the provider webhook…' : 'Checking provider credentials, webhook and response…', repairWebhook ? 'Keep this page open while Goke asks the provider to register the webhook again.' : 'This check does not consume AI chat credits.');
     setChannelHealth((current) => ({ ...current, [channel.id]: {
       status: repairWebhook ? 'reconnecting' : 'checking',
       message: repairWebhook ? 'Re-registering the provider webhook. This may take a moment.' : 'Checking credentials and webhook health. Keep this page open until the check finishes.',
@@ -1592,14 +1635,14 @@ export default function App() {
         status: result.status, message: result.message, checkedAt: new Date().toISOString(),
         details: result.details ?? {}
       }}));
-      setChannelNotice(result.message);
+      setChannelFeedback(result.status === 'ok' ? 'success' : 'error', result.message, result.status === 'ok' ? 'The provider responded successfully. You can now test the channel from the real provider app or website.' : channelErrorAdvice(result.message, channel.channel_type as AgentflowChannel));
       await loadBusinessAccount();
     } catch (err) {
       const message = err instanceof Error ? err.message : 'The provider connection could not be checked.';
       setChannelHealth((current) => ({ ...current, [channel.id]: {
         status: 'needs_attention', message, checkedAt: new Date().toISOString()
       }}));
-      setChannelNotice(message);
+      setChannelFeedback('error', message, channelErrorAdvice(message, channel.channel_type as AgentflowChannel));
     } finally {
       setChannelSaving(false);
     }
@@ -1610,10 +1653,11 @@ export default function App() {
     setChannelSaving(true);
     try {
       const result = await gatewayClient().syncXMentions(channel.id);
-      setChannelNotice('X sync: ' + result.processed + ' processed, ' + result.skipped + ' skipped, ' + result.failed + ' failed.');
+      setChannelFeedback(result.failed > 0 ? 'info' : 'success', 'X sync: ' + result.processed + ' processed, ' + result.skipped + ' skipped, ' + result.failed + ' failed.', result.failed > 0 ? 'Some mentions could not be processed. Check the X connection status and retry the sync.' : 'X mentions have been checked. New activity will appear in the Inbox when available.');
       await loadBusinessAccount();
     } catch (err) {
-      setChannelNotice(err instanceof Error ? err.message : 'X mentions could not be synced.');
+      const message = err instanceof Error ? err.message : 'X mentions could not be synced.';
+      setChannelFeedback('error', message, channelErrorAdvice(message, 'x'));
     } finally {
       setChannelSaving(false);
     }
@@ -2213,12 +2257,12 @@ export default function App() {
     <span className="channel-health-dot" aria-hidden="true" />
     <div><strong>{channelHealthSummary.notChecked}</strong><small>Not checked yet</small></div>
   </article>
-</section>}{channelNotice && !channelSetupOpen && <Notice kind="info">{channelNotice}</Notice>}{channels.length ? <section className="panel"><PanelTitle eyebrow="LIVE PROVIDER STATE" title="Your connected channels" action={<span className="count-pill">{channels.length}</span>} />{channels.map((item) => <div className="channel-row channel-row-responsive" key={item.id}><div className="channel-icon small-icon">{item.channel_type === 'website' ? <Globe size={17} /> : item.channel_type === 'telegram' ? <Send size={17} /> : item.channel_type === 'x' ? <MessageSquare size={17} /> : <MessageCircle size={17} />}</div><div className="grow"><strong>{item.display_name}</strong><small>{pretty(item.channel_type)} · {agentName(item.agent_id)} · {item.connected_at ? 'connected '+dateLabel(item.connected_at) : 'created '+dateLabel(item.created_at)}</small></div><StatusTag value={channelHealth[item.id]?.status ?? (item.settings?.connection_state === 'disconnected' ? 'disconnected' : item.status)} /><small className="channel-health-note">{channelHealth[item.id]?.message ?? (item.settings?.connection_state === 'disconnected' ? 'Credentials cleared. Reconnect this provider to start receiving messages again.' : item.status === 'connected' ? 'Configured. Check connection to verify that the provider webhook is healthy.' : 'Setup is incomplete or awaiting provider verification.')}</small>{(role === 'owner' || role === 'admin') && <div className="approval-actions channel-row-actions"><button className="button ghost small" disabled={channelSaving} onClick={() => void checkChannelStatus(item,false)}>Check connection</button>{item.channel_type==='telegram' && <button className="button ghost small" disabled={channelSaving} onClick={() => void checkChannelStatus(item,true)}>Repair webhook</button>}{item.channel_type==='x' && item.status==='connected' && <button className="button ghost small" onClick={() => void syncXChannel(item)}>Sync mentions</button>}<button className="button ghost small" onClick={() => { openChannelSetup(item); }}>Configure / reconnect</button>{item.status==='connected' && <button className="button danger-outline small" disabled={channelSaving} onClick={() => void disconnectChannel(item)}>Disconnect</button>}<button className="button ghost small" onClick={() => { const agent=agents.find(a=>a.id===item.agent_id); if(agent) agentTest(agent,item.id); }}>Preview agent</button></div>}</div>)}</section> : <section className="panel"><Empty icon={Globe} title="No channels connected yet" text="Connect Website, Telegram, WhatsApp or X to receive customer conversations here. Verified connection state and management actions will appear in this list." /></section>}{channelSetupOpen && (channelPickerOpen ? <div className="channel-setup-backdrop"><section ref={channelPickerDialogRef} tabIndex={-1} className="channel-picker-dialog" role="dialog" aria-modal="true" aria-labelledby="channel-picker-title" aria-describedby="channel-picker-description"><div className="channel-picker-head"><div><span className="eyebrow">NEW CONNECTION</span><h2 id="channel-picker-title">Choose a channel</h2><p id="channel-picker-description">Select where customers can reach your AI agent. You will enter the provider details in the next step.</p></div><button type="button" className="button ghost small" aria-label="Close channel picker" onClick={closeChannelSetup}>Close</button></div><div className="channel-picker-grid">{[{ id: 'website' as AgentflowChannel, name: 'Website chat', description: 'Embed chat on an HTTPS website.', Icon: Globe },{ id: 'telegram' as AgentflowChannel, name: 'Telegram', description: 'Connect a Telegram bot using BotFather.', Icon: Send },{ id: 'whatsapp' as AgentflowChannel, name: 'WhatsApp', description: 'Use WhatsApp Business Cloud API credentials.', Icon: MessageCircle },{ id: 'x' as AgentflowChannel, name: 'X', description: 'Authorize an X account using OAuth.', Icon: MessageSquare }].map((item) => <button className="channel-picker-card" type="button" key={item.id} onClick={() => { openChannelSetup(undefined,item.id); if(item.id==='x') void connectXChannel(); }}><span className="channel-icon"><item.Icon size={21} /></span><strong>{item.name}</strong><span>{item.description}</span><span className="channel-picker-action">{item.id==='x' ? 'Continue with X' : 'Connect'}</span></button>)}</div><section className="channel-coming-soon" aria-label="Optional integrations coming later"><div className="channel-coming-soon-copy"><span className="eyebrow">OPTIONAL · ADD LATER</span><strong>More ways to reach customers</strong><p>These integrations are not required to launch. Your core channels remain Website, WhatsApp, Telegram and X.</p></div><div className="channel-coming-soon-list"><span>Facebook Messenger <small>Coming soon</small></span><span>Instagram <small>Coming soon</small></span><span>LinkedIn <small>Coming soon</small></span></div></section></section></div> : <div className="channel-setup-backdrop"><section ref={channelSetupDialogRef} tabIndex={-1} className="channel-setup-dialog" role="dialog" aria-modal="true" aria-labelledby="channel-setup-title"><div className="channel-setup-dialog-head"><div><span className="eyebrow">{channelDraft.channelId ? 'CHANNEL SETTINGS' : 'PROVIDER SETUP'}</span><h2 id="channel-setup-title">{(channelDraft.channelId ? 'Update ' : 'Connect ') + pretty(channelDraft.channelType)}</h2><p>Enter the provider details below. Your credentials are sent to the protected gateway and are not displayed again.</p></div><button type="button" className="button ghost small" onClick={closeChannelSetup}>Close</button></div>{channelNotice && <Notice kind="info">{channelNotice}</Notice>}<form className="form-stack" noValidate onSubmit={saveChannel}><label>Display name<input id="channel-field-displayName" aria-required="true" maxLength={100} aria-invalid={Boolean(channelFieldErrors.displayName)} aria-describedby={channelFieldErrors.displayName ? "channel-error-displayName" : undefined} value={channelDraft.displayName} onChange={e=>{setChannelDraft({...channelDraft,displayName:e.target.value});setChannelFieldErrors(current=>({...current,displayName:undefined}));}} />{channelFieldErrors.displayName && <span id="channel-error-displayName" className="field-error" role="alert">{channelFieldErrors.displayName}</span>}</label><label>Assigned active agent<select id="channel-field-agentId" aria-required="true" aria-invalid={Boolean(channelFieldErrors.agentId)} aria-describedby={channelFieldErrors.agentId ? "channel-error-agentId" : undefined} value={channelDraft.agentId} onChange={e=>{setChannelDraft({...channelDraft,agentId:e.target.value});setChannelFieldErrors(current=>({...current,agentId:undefined}));}}>{agents.filter(a=>a.status==='active').map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select>{channelFieldErrors.agentId && <span id="channel-error-agentId" className="field-error" role="alert">{channelFieldErrors.agentId}</span>}</label>{channelDraft.channelType==='website' && <><label>Allowed website origins<input id="channel-field-allowedOrigins" aria-required="true" aria-invalid={Boolean(channelFieldErrors.allowedOrigins)} aria-describedby={channelFieldErrors.allowedOrigins ? "channel-error-allowedOrigins" : "channel-help-allowedOrigins"} value={channelDraft.allowedOrigins} onChange={e=>{setChannelDraft({...channelDraft,allowedOrigins:e.target.value});setChannelFieldErrors(current=>({...current,allowedOrigins:undefined}));}} placeholder="https://example.com, https://www.example.com" /><span id="channel-help-allowedOrigins" className="field-help">Separate origins with commas. Use HTTPS; HTTP is permitted for localhost testing.</span>{channelFieldErrors.allowedOrigins && <span id="channel-error-allowedOrigins" className="field-error" role="alert">{channelFieldErrors.allowedOrigins}</span>}</label><p className="muted">After connection, copy the embed snippet from the channel setup response or configure it again to retrieve it.</p></>}{channelDraft.channelType==='telegram' && <><label>Telegram bot token<input id="channel-field-botToken" aria-required={!channelDraft.channelId} type="password" autoComplete="new-password" aria-invalid={Boolean(channelFieldErrors.botToken)} aria-describedby={channelFieldErrors.botToken ? "channel-error-botToken" : undefined} value={channelDraft.botToken} onChange={e=>{setChannelDraft({...channelDraft,botToken:e.target.value});setChannelFieldErrors(current=>({...current,botToken:undefined}));}} placeholder={channelDraft.channelId ? "Leave blank to keep the existing token" : "Paste the token from BotFather"} />{channelFieldErrors.botToken && <span id="channel-error-botToken" className="field-error" role="alert">{channelFieldErrors.botToken}</span>}</label><p className="muted">Create a bot with @BotFather, copy its token, and paste it here. Add the bot as an administrator to each group or channel it should manage. To observe ordinary group messages, the bot must be a group administrator or have privacy mode disabled in BotFather and be re-added to the group. Telegram membership-change events require administrator access; grant only the moderation and posting rights you intend Goke to use. The token is sent to the protected gateway and stored encrypted server-side.</p><label>Authorized Telegram operator IDs <span className="optional-label">Optional · up to 20 unique numeric IDs</span><input id="channel-field-operatorTelegramUserIds" aria-invalid={Boolean(channelFieldErrors.operatorTelegramUserIds)} aria-describedby={channelFieldErrors.operatorTelegramUserIds ? "channel-error-operatorTelegramUserIds" : undefined} value={channelDraft.operatorTelegramUserIds} onChange={e=>{setChannelDraft({...channelDraft,operatorTelegramUserIds:e.target.value});setChannelFieldErrors(current=>({...current,operatorTelegramUserIds:undefined}));}} placeholder="123456789, 987654321" />{channelFieldErrors.operatorTelegramUserIds && <span id="channel-error-operatorTelegramUserIds" className="field-error" role="alert">{channelFieldErrors.operatorTelegramUserIds}</span>}</label><p className="muted">Only these Telegram accounts can invoke internal business tools. Everyone else remains a customer and sees only customer-safe replies. Use numeric Telegram user IDs, not @usernames.</p><div className="notice info"><strong>Use the real Telegram bot to test staff actions</strong><p>After connecting, open the bot in Telegram and send <code>/whoami</code> to see your numeric user ID. Add that number here and save the channel. Add the bot as an administrator in the target Telegram group/channel, then send <code>/community</code> privately to view the chats it has discovered. Use <code>/create_task</code> and <code>/publish_post</code> to prepare drafts, then <code>/approve_action</code> to publish. Members can use <code>/tasks</code>, <code>/leaderboard</code> and <code>/complete</code> in the group. Staff task reviews use <code>/review_submissions</code>, <code>/verify_submission</code> and <code>/reject_submission</code>.</p><p>Community posts and tasks are never published from the first instruction alone: Goke creates a draft, then an authorised operator must approve it with a second command. Spam is detected and sent to moderation review; message deletion requires the spam-deletion permission and an explicit approval. Activity metrics include members observed by the bot, not a complete export of every silent Telegram member.</p></div></>}{channelDraft.channelType==='whatsapp' && <><label>WhatsApp access token<input id="channel-field-accessToken" aria-required="true" type="password" autoComplete="new-password" aria-invalid={Boolean(channelFieldErrors.accessToken)} aria-describedby={channelFieldErrors.accessToken ? "channel-error-accessToken" : undefined} value={channelDraft.accessToken} onChange={e=>{setChannelDraft({...channelDraft,accessToken:e.target.value});setChannelFieldErrors(current=>({...current,accessToken:undefined}));}} />{channelFieldErrors.accessToken && <span id="channel-error-accessToken" className="field-error" role="alert">{channelFieldErrors.accessToken}</span>}</label><label>Meta app secret<input id="channel-field-appSecret" aria-required="true" type="password" autoComplete="new-password" aria-invalid={Boolean(channelFieldErrors.appSecret)} aria-describedby={channelFieldErrors.appSecret ? "channel-error-appSecret" : undefined} value={channelDraft.appSecret} onChange={e=>{setChannelDraft({...channelDraft,appSecret:e.target.value});setChannelFieldErrors(current=>({...current,appSecret:undefined}));}} />{channelFieldErrors.appSecret && <span id="channel-error-appSecret" className="field-error" role="alert">{channelFieldErrors.appSecret}</span>}</label><label>Phone Number ID<input id="channel-field-phoneNumberId" aria-required="true" inputMode="numeric" aria-invalid={Boolean(channelFieldErrors.phoneNumberId)} aria-describedby={channelFieldErrors.phoneNumberId ? "channel-error-phoneNumberId" : undefined} value={channelDraft.phoneNumberId} onChange={e=>{setChannelDraft({...channelDraft,phoneNumberId:e.target.value});setChannelFieldErrors(current=>({...current,phoneNumberId:undefined}));}} />{channelFieldErrors.phoneNumberId && <span id="channel-error-phoneNumberId" className="field-error" role="alert">{channelFieldErrors.phoneNumberId}</span>}</label><label>WhatsApp Business Account ID<input id="channel-field-wabaId" aria-required="true" inputMode="numeric" aria-invalid={Boolean(channelFieldErrors.wabaId)} aria-describedby={channelFieldErrors.wabaId ? "channel-error-wabaId" : undefined} value={channelDraft.wabaId} onChange={e=>{setChannelDraft({...channelDraft,wabaId:e.target.value});setChannelFieldErrors(current=>({...current,wabaId:undefined}));}} />{channelFieldErrors.wabaId && <span id="channel-error-wabaId" className="field-error" role="alert">{channelFieldErrors.wabaId}</span>}</label><p className="muted">After credentials are accepted, complete Meta webhook verification before messages can flow.</p></>}{channelDraft.channelType==='x' && <p className="muted">X uses OAuth. The app administrator must configure X_CLIENT_ID and X_REDIRECT_URI in Supabase secrets before authorization can begin.</p>}<div className="form-actions">{channelDraft.channelType !== 'x' ? <button className="button primary" disabled={channelSaving}>{channelSaving ? 'Connecting…' : channelDraft.channelId ? 'Save and reconnect' : 'Connect channel'}</button> : <button type="button" className="button primary" disabled={channelSaving} onClick={()=>void connectXChannel()}>Continue with X OAuth</button>}</div></form>{channelSetupResult && <section className="channel-setup-output">
+</section>}{channelNotice && !channelSetupOpen && <Notice kind={channelNoticeKind}>{channelNotice}{channelNoticeAdvice && <small className="channel-feedback-advice">{channelNoticeAdvice}</small>}</Notice>}{channels.length ? <section className="panel"><PanelTitle eyebrow="LIVE PROVIDER STATE" title="Your connected channels" action={<span className="count-pill">{channels.length}</span>} />{channels.map((item) => <div className="channel-row channel-row-responsive" key={item.id}><div className="channel-icon small-icon">{item.channel_type === 'website' ? <Globe size={17} /> : item.channel_type === 'telegram' ? <Send size={17} /> : item.channel_type === 'x' ? <MessageSquare size={17} /> : <MessageCircle size={17} />}</div><div className="grow"><strong>{item.display_name}</strong><small>{pretty(item.channel_type)} · {agentName(item.agent_id)} · {item.connected_at ? 'connected '+dateLabel(item.connected_at) : 'created '+dateLabel(item.created_at)}</small></div><StatusTag value={channelHealth[item.id]?.status ?? (item.settings?.connection_state === 'disconnected' ? 'disconnected' : item.status)} /><small className="channel-health-note">{channelHealth[item.id]?.message ?? (item.settings?.connection_state === 'disconnected' ? 'Credentials cleared. Reconnect this provider to start receiving messages again.' : item.status === 'connected' ? 'Configured. Check connection to verify that the provider webhook is healthy.' : 'Setup is incomplete or awaiting provider verification.')}</small>{(role === 'owner' || role === 'admin') && <div className="approval-actions channel-row-actions"><button className="button ghost small" disabled={channelSaving} onClick={() => void checkChannelStatus(item,false)}>Check connection</button>{item.channel_type==='telegram' && <button className="button ghost small" disabled={channelSaving} onClick={() => void checkChannelStatus(item,true)}>Repair webhook</button>}{item.channel_type==='x' && item.status==='connected' && <button className="button ghost small" onClick={() => void syncXChannel(item)}>Sync mentions</button>}<button className="button ghost small" onClick={() => { openChannelSetup(item); }}>Configure / reconnect</button>{item.status==='connected' && <button className="button danger-outline small" disabled={channelSaving} onClick={() => void disconnectChannel(item)}>Disconnect</button>}<button className="button ghost small" onClick={() => { const agent=agents.find(a=>a.id===item.agent_id); if(agent) agentTest(agent,item.id); }}>Preview agent</button></div>}</div>)}</section> : <section className="panel"><Empty icon={Globe} title="No channels connected yet" text="Connect Website, Telegram, WhatsApp or X to receive customer conversations here. Verified connection state and management actions will appear in this list." /></section>}{channelSetupOpen && (channelPickerOpen ? <div className="channel-setup-backdrop"><section ref={channelPickerDialogRef} tabIndex={-1} className="channel-picker-dialog" role="dialog" aria-modal="true" aria-labelledby="channel-picker-title" aria-describedby="channel-picker-description"><div className="channel-picker-head"><div><span className="eyebrow">NEW CONNECTION</span><h2 id="channel-picker-title">Choose a channel</h2><p id="channel-picker-description">Select where customers can reach your AI agent. You will enter the provider details in the next step.</p></div><button type="button" className="button ghost small" aria-label="Close channel picker" onClick={closeChannelSetup}>Close</button></div><div className="channel-picker-grid">{[{ id: 'website' as AgentflowChannel, name: 'Website chat', description: 'Embed chat on an HTTPS website.', Icon: Globe },{ id: 'telegram' as AgentflowChannel, name: 'Telegram', description: 'Connect a Telegram bot using BotFather.', Icon: Send },{ id: 'whatsapp' as AgentflowChannel, name: 'WhatsApp', description: 'Use WhatsApp Business Cloud API credentials.', Icon: MessageCircle },{ id: 'x' as AgentflowChannel, name: 'X', description: 'Authorize an X account using OAuth.', Icon: MessageSquare }].map((item) => <button className="channel-picker-card" type="button" key={item.id} onClick={() => { openChannelSetup(undefined,item.id); if(item.id==='x') void connectXChannel(); }}><span className="channel-icon"><item.Icon size={21} /></span><strong>{item.name}</strong><span>{item.description}</span><span className="channel-picker-action">{item.id==='x' ? 'Continue with X' : 'Connect'}</span></button>)}</div><section className="channel-coming-soon" aria-label="Optional integrations coming later"><div className="channel-coming-soon-copy"><span className="eyebrow">OPTIONAL · ADD LATER</span><strong>More ways to reach customers</strong><p>These integrations are not required to launch. Your core channels remain Website, WhatsApp, Telegram and X.</p></div><div className="channel-coming-soon-list"><span>Facebook Messenger <small>Coming soon</small></span><span>Instagram <small>Coming soon</small></span><span>LinkedIn <small>Coming soon</small></span></div></section></section></div> : <div className="channel-setup-backdrop"><section ref={channelSetupDialogRef} tabIndex={-1} className="channel-setup-dialog" role="dialog" aria-modal="true" aria-labelledby="channel-setup-title"><div className="channel-setup-dialog-head"><div><span className="eyebrow">{channelDraft.channelId ? 'CHANNEL SETTINGS' : 'PROVIDER SETUP'}</span><h2 id="channel-setup-title">{(channelDraft.channelId ? 'Update ' : 'Connect ') + pretty(channelDraft.channelType)}</h2><p>Enter the provider details below. Your credentials are sent to the protected gateway and are not displayed again.</p></div><button type="button" className="button ghost small" onClick={closeChannelSetup}>Close</button></div>{channelNotice && <Notice kind={channelNoticeKind}>{channelNotice}{channelNoticeAdvice && <small className="channel-feedback-advice">{channelNoticeAdvice}</small>}</Notice>}<form className="form-stack" noValidate onSubmit={saveChannel}><label>Display name<input id="channel-field-displayName" aria-required="true" maxLength={100} aria-invalid={Boolean(channelFieldErrors.displayName)} aria-describedby={channelFieldErrors.displayName ? "channel-error-displayName" : undefined} value={channelDraft.displayName} onChange={e=>{setChannelDraft({...channelDraft,displayName:e.target.value});setChannelFieldErrors(current=>({...current,displayName:undefined}));}} />{channelFieldErrors.displayName && <span id="channel-error-displayName" className="field-error" role="alert">{channelFieldErrors.displayName}</span>}</label><label>Assigned active agent<select id="channel-field-agentId" aria-required="true" aria-invalid={Boolean(channelFieldErrors.agentId)} aria-describedby={channelFieldErrors.agentId ? "channel-error-agentId" : undefined} value={channelDraft.agentId} onChange={e=>{setChannelDraft({...channelDraft,agentId:e.target.value});setChannelFieldErrors(current=>({...current,agentId:undefined}));}}>{agents.filter(a=>a.status==='active').map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select>{channelFieldErrors.agentId && <span id="channel-error-agentId" className="field-error" role="alert">{channelFieldErrors.agentId}</span>}</label>{channelDraft.channelType==='website' && <><label>Allowed website origins<input id="channel-field-allowedOrigins" aria-required="true" aria-invalid={Boolean(channelFieldErrors.allowedOrigins)} aria-describedby={channelFieldErrors.allowedOrigins ? "channel-error-allowedOrigins" : "channel-help-allowedOrigins"} value={channelDraft.allowedOrigins} onChange={e=>{setChannelDraft({...channelDraft,allowedOrigins:e.target.value});setChannelFieldErrors(current=>({...current,allowedOrigins:undefined}));}} placeholder="https://example.com, https://www.example.com" /><span id="channel-help-allowedOrigins" className="field-help">Separate origins with commas. Use HTTPS; HTTP is permitted for localhost testing.</span>{channelFieldErrors.allowedOrigins && <span id="channel-error-allowedOrigins" className="field-error" role="alert">{channelFieldErrors.allowedOrigins}</span>}</label><p className="muted">After connection, copy the embed snippet from the channel setup response or configure it again to retrieve it.</p></>}{channelDraft.channelType==='telegram' && <><label>Telegram bot token<input id="channel-field-botToken" aria-required={!channelDraft.channelId} type="password" autoComplete="new-password" aria-invalid={Boolean(channelFieldErrors.botToken)} aria-describedby={channelFieldErrors.botToken ? "channel-error-botToken" : undefined} value={channelDraft.botToken} onChange={e=>{setChannelDraft({...channelDraft,botToken:e.target.value});setChannelFieldErrors(current=>({...current,botToken:undefined}));}} placeholder={channelDraft.channelId ? "Leave blank to keep the existing token" : "Paste the token from BotFather"} />{channelFieldErrors.botToken && <span id="channel-error-botToken" className="field-error" role="alert">{channelFieldErrors.botToken}</span>}</label><p className="muted">Create a bot with @BotFather, copy its token, and paste it here. Add the bot as an administrator to each group or channel it should manage. To observe ordinary group messages, the bot must be a group administrator or have privacy mode disabled in BotFather and be re-added to the group. Telegram membership-change events require administrator access; grant only the moderation and posting rights you intend Goke to use. The token is sent to the protected gateway and stored encrypted server-side.</p><label>Authorized Telegram operator IDs <span className="optional-label">Optional · up to 20 unique numeric IDs</span><input id="channel-field-operatorTelegramUserIds" aria-invalid={Boolean(channelFieldErrors.operatorTelegramUserIds)} aria-describedby={channelFieldErrors.operatorTelegramUserIds ? "channel-error-operatorTelegramUserIds" : undefined} value={channelDraft.operatorTelegramUserIds} onChange={e=>{setChannelDraft({...channelDraft,operatorTelegramUserIds:e.target.value});setChannelFieldErrors(current=>({...current,operatorTelegramUserIds:undefined}));}} placeholder="123456789, 987654321" />{channelFieldErrors.operatorTelegramUserIds && <span id="channel-error-operatorTelegramUserIds" className="field-error" role="alert">{channelFieldErrors.operatorTelegramUserIds}</span>}</label><p className="muted">Only these Telegram accounts can invoke internal business tools. Everyone else remains a customer and sees only customer-safe replies. Use numeric Telegram user IDs, not @usernames.</p><div className="notice info"><strong>Use the real Telegram bot to test staff actions</strong><p>After connecting, open the bot in Telegram and send <code>/whoami</code> to see your numeric user ID. Add that number here and save the channel. Add the bot as an administrator in the target Telegram group/channel, then send <code>/community</code> privately to view the chats it has discovered. Use <code>/create_task</code> and <code>/publish_post</code> to prepare drafts, then <code>/approve_action</code> to publish. Members can use <code>/tasks</code>, <code>/leaderboard</code> and <code>/complete</code> in the group. Staff task reviews use <code>/review_submissions</code>, <code>/verify_submission</code> and <code>/reject_submission</code>.</p><p>Community posts and tasks are never published from the first instruction alone: Goke creates a draft, then an authorised operator must approve it with a second command. Spam is detected and sent to moderation review; message deletion requires the spam-deletion permission and an explicit approval. Activity metrics include members observed by the bot, not a complete export of every silent Telegram member.</p></div></>}{channelDraft.channelType==='whatsapp' && <><label>WhatsApp access token<input id="channel-field-accessToken" aria-required="true" type="password" autoComplete="new-password" aria-invalid={Boolean(channelFieldErrors.accessToken)} aria-describedby={channelFieldErrors.accessToken ? "channel-error-accessToken" : undefined} value={channelDraft.accessToken} onChange={e=>{setChannelDraft({...channelDraft,accessToken:e.target.value});setChannelFieldErrors(current=>({...current,accessToken:undefined}));}} />{channelFieldErrors.accessToken && <span id="channel-error-accessToken" className="field-error" role="alert">{channelFieldErrors.accessToken}</span>}</label><label>Meta app secret<input id="channel-field-appSecret" aria-required="true" type="password" autoComplete="new-password" aria-invalid={Boolean(channelFieldErrors.appSecret)} aria-describedby={channelFieldErrors.appSecret ? "channel-error-appSecret" : undefined} value={channelDraft.appSecret} onChange={e=>{setChannelDraft({...channelDraft,appSecret:e.target.value});setChannelFieldErrors(current=>({...current,appSecret:undefined}));}} />{channelFieldErrors.appSecret && <span id="channel-error-appSecret" className="field-error" role="alert">{channelFieldErrors.appSecret}</span>}</label><label>Phone Number ID<input id="channel-field-phoneNumberId" aria-required="true" inputMode="numeric" aria-invalid={Boolean(channelFieldErrors.phoneNumberId)} aria-describedby={channelFieldErrors.phoneNumberId ? "channel-error-phoneNumberId" : undefined} value={channelDraft.phoneNumberId} onChange={e=>{setChannelDraft({...channelDraft,phoneNumberId:e.target.value});setChannelFieldErrors(current=>({...current,phoneNumberId:undefined}));}} />{channelFieldErrors.phoneNumberId && <span id="channel-error-phoneNumberId" className="field-error" role="alert">{channelFieldErrors.phoneNumberId}</span>}</label><label>WhatsApp Business Account ID<input id="channel-field-wabaId" aria-required="true" inputMode="numeric" aria-invalid={Boolean(channelFieldErrors.wabaId)} aria-describedby={channelFieldErrors.wabaId ? "channel-error-wabaId" : undefined} value={channelDraft.wabaId} onChange={e=>{setChannelDraft({...channelDraft,wabaId:e.target.value});setChannelFieldErrors(current=>({...current,wabaId:undefined}));}} />{channelFieldErrors.wabaId && <span id="channel-error-wabaId" className="field-error" role="alert">{channelFieldErrors.wabaId}</span>}</label><p className="muted">After credentials are accepted, complete Meta webhook verification before messages can flow.</p></>}{channelDraft.channelType==='x' && <p className="muted">X uses OAuth. The app administrator must configure X_CLIENT_ID and X_REDIRECT_URI in Supabase secrets before authorization can begin.</p>}<div className="form-actions">{channelDraft.channelType !== 'x' ? <button className="button primary" disabled={channelSaving}>{channelSaving ? 'Connecting…' : channelDraft.channelId ? 'Save and reconnect' : 'Connect channel'}</button> : <button type="button" className="button primary" disabled={channelSaving} onClick={()=>void connectXChannel()}>Continue with X OAuth</button>}</div></form>{channelSetupResult && <section className="channel-setup-output">
         <div className="panel-heading"><div><div className="eyebrow">NEXT STEP</div><h3>{channelSetupResult.channelType === 'website' ? 'Install your website chat widget' : channelSetupResult.channelType === 'whatsapp' ? 'Finish WhatsApp webhook verification' : channelSetupResult.channelType === 'telegram' ? 'Telegram webhook setup' : 'Channel setup details'}</h3></div><button className="button ghost small" onClick={() => setChannelSetupResult(null)}>Dismiss</button></div>
         {channelSetupResult.channelType === 'website' && typeof channelSetupResult.setup.embedCode === 'string' && <>
           <p className="muted">Add this script before the closing body tag on each allowed website origin.</p>
           <textarea readOnly rows={3} value={channelSetupResult.setup.embedCode} />
-          <button className="button primary small" onClick={() => { void navigator.clipboard.writeText(String(channelSetupResult.setup.embedCode)).then(() => setChannelNotice('Website embed code copied.')); }}>Copy embed code</button>
+          <button className="button primary small" onClick={() => { void navigator.clipboard.writeText(String(channelSetupResult.setup.embedCode)).then(() => setChannelFeedback('success', 'Website embed code copied.', 'Paste it before the closing body tag on the website origin you allowed.')); }}>Copy embed code</button>
         </>}
         {channelSetupResult.channelType === 'telegram' && <>
           <Notice kind="success">Telegram accepted the webhook registration. Send a message to your bot, then use Check connection to confirm its webhook status.</Notice>
@@ -2229,7 +2273,7 @@ export default function App() {
           <Notice kind="info">In Meta for Developers, open your WhatsApp webhook configuration, paste the callback URL, enter the verify token, and subscribe to the messages field. The channel stays pending until Meta verifies it.</Notice>
           {typeof channelSetupResult.setup.webhookUrl === 'string' && <label>Callback URL<textarea readOnly rows={2} value={channelSetupResult.setup.webhookUrl} /></label>}
           {typeof channelSetupResult.setup.verifyToken === 'string' && <label>Verify token<textarea readOnly rows={2} value={channelSetupResult.setup.verifyToken} /></label>}
-          {typeof channelSetupResult.setup.webhookUrl === 'string' && typeof channelSetupResult.setup.verifyToken === 'string' && <button className="button primary small" onClick={() => { void navigator.clipboard.writeText('Callback URL: ' + String(channelSetupResult.setup.webhookUrl) + '\nVerify token: ' + String(channelSetupResult.setup.verifyToken)).then(() => setChannelNotice('Meta webhook callback details copied.')); }}>Copy Meta webhook details</button>}
+          {typeof channelSetupResult.setup.webhookUrl === 'string' && typeof channelSetupResult.setup.verifyToken === 'string' && <button className="button primary small" onClick={() => { void navigator.clipboard.writeText('Callback URL: ' + String(channelSetupResult.setup.webhookUrl) + '\nVerify token: ' + String(channelSetupResult.setup.verifyToken)).then(() => setChannelFeedback('success', 'Meta webhook callback details copied.', 'Paste the callback URL and verify token into the WhatsApp webhook settings in Meta for Developers.')); }}>Copy Meta webhook details</button>}
         </>}
       </section>}</section></div>)}</>
 
