@@ -806,3 +806,14 @@ test("channel picker and setup dialogs trap keyboard focus and restore the opene
   assert.match(app, /ref=\{channelPickerDialogRef\} tabIndex=\{-1\}/);
   assert.match(app, /ref=\{channelSetupDialogRef\} tabIndex=\{-1\}/);
 });
+
+
+test("channel connection checks expose checking and webhook repair progress before awaiting the gateway", () => {
+  assert.match(app, /connecting: 'Connecting'/);
+  assert.match(app, /reconnecting: 'Reconnecting'/);
+  const checkHandler = app.slice(app.indexOf("async function checkChannelStatus"), app.indexOf("async function", app.indexOf("async function checkChannelStatus") + 20));
+  assert.match(checkHandler, /status: repairWebhook \? 'reconnecting' : 'checking'/);
+  assert.match(checkHandler, /Checking provider credentials, webhook and response/);
+  assert.match(checkHandler, /Re-registering the provider webhook/);
+  assert.match(checkHandler, /await gatewayClient\(\)\.checkChannel\(channel\.id, repairWebhook\)/);
+});

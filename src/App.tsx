@@ -127,7 +127,7 @@ const pageTitle: Record<Page, string> = {
 
 const initials = (text: string) => text.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? '').join('') || 'AF';
 const pretty = (text: string) => text.replace(/_/g, ' ').replace(/\b\w/g, (character: string) => character.toUpperCase());
-const statusLabel = (value: string) => ({ active: 'Running', draft: 'Not launched', connected: 'Connected', not_connected: 'Not connected', not_configured: 'Not connected', invalid_key: 'Invalid key', access_denied: 'Access denied', rate_limited: 'Rate limited', unavailable: 'Unavailable', checking: 'Checking', needs_attention: 'Check connection', paused: 'Paused', archived: 'Archived', pending: 'Needs review', approved: 'Approved', executed: 'Completed', rejected: 'Declined', expired: 'Expired', open: 'Open', in_progress: 'In progress', completed: 'Completed', cancelled: 'Cancelled', error: 'Needs your attention', awaiting_approval: 'Awaiting approval', processing: 'Processing', failed: 'Failed', trial: 'Trial', past_due: 'Payment needed', canceled: 'Canceled' } as Record<string, string>)[value] ?? pretty(value);
+const statusLabel = (value: string) => ({ active: 'Running', draft: 'Not launched', connected: 'Connected', not_connected: 'Not connected', not_configured: 'Not connected', invalid_key: 'Invalid key', access_denied: 'Access denied', rate_limited: 'Rate limited', unavailable: 'Unavailable', checking: 'Checking', connecting: 'Connecting', reconnecting: 'Reconnecting', needs_attention: 'Check connection', paused: 'Paused', archived: 'Archived', pending: 'Needs review', approved: 'Approved', executed: 'Completed', rejected: 'Declined', expired: 'Expired', open: 'Open', in_progress: 'In progress', completed: 'Completed', cancelled: 'Cancelled', error: 'Needs your attention', awaiting_approval: 'Awaiting approval', processing: 'Processing', failed: 'Failed', trial: 'Trial', past_due: 'Payment needed', canceled: 'Canceled' } as Record<string, string>)[value] ?? pretty(value);
 const dateLabel = (value?: string | null) => value ? new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(new Date(value)) : '—';
 const taskDueState = (value: string) => {
   const datePart = value.slice(0, 10).split('-').map(Number);
@@ -1493,7 +1493,13 @@ export default function App() {
   async function checkChannelStatus(channel: Channel, repairWebhook = false) {
     if (!org || (role !== 'owner' && role !== 'admin')) return;
     setChannelSaving(true);
-    setChannelNotice('');
+    setChannelNotice(repairWebhook ? 'Repairing the provider webhook…' : 'Checking provider credentials, webhook and response…');
+    setChannelHealth((current) => ({ ...current, [channel.id]: {
+      status: repairWebhook ? 'reconnecting' : 'checking',
+      message: repairWebhook ? 'Re-registering the provider webhook. This may take a moment.' : 'Checking credentials and webhook health. Keep this page open until the check finishes.',
+      checkedAt: new Date().toISOString(),
+      details: current[channel.id]?.details ?? {}
+    }}));
     try {
       const result = await gatewayClient().checkChannel(channel.id, repairWebhook);
       setChannelHealth((current) => ({ ...current, [channel.id]: {
