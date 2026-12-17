@@ -249,11 +249,12 @@ async function runAuthenticatedWorkspaceSmoke(browser, profile) {
       assert.equal(await page.evaluate(() => document.body.style.overflow), "hidden", profile.name + ": background scroll was not locked");
 
       if (profile.name === "ios-webkit-iphone-short") {
-        // The menu itself is the scroll container. Mobile WebKit does not support
-        // Playwright mouse.wheel(), so exercise its scroll range directly and
-        // assert the touch-scrolling styles used by a real finger gesture.
-        const scrollableNavigation = page.locator(".side-nav");
-        const initialScroll = await scrollableNavigation.evaluate(element => ({
+        // The drawer, not the inner navigation list, is the scroll container on
+        // short phones. Mobile WebKit does not support Playwright mouse.wheel(),
+        // so exercise the drawer's real scroll range directly and preserve the
+        // pan-y touch behavior used by a finger gesture.
+        const scrollableDrawer = drawer;
+        const initialScroll = await scrollableDrawer.evaluate(element => ({
           scrollHeight: element.scrollHeight,
           clientHeight: element.clientHeight,
           scrollTop: element.scrollTop,
@@ -261,24 +262,24 @@ async function runAuthenticatedWorkspaceSmoke(browser, profile) {
           touchAction: getComputedStyle(element).touchAction
         }));
         assert.ok(initialScroll.scrollHeight > initialScroll.clientHeight + 80,
-          profile.name + ": fixture did not create a scrollable navigation menu");
+          profile.name + ": fixture did not create a scrollable mobile drawer");
         assert.equal(initialScroll.overflowY, "auto",
-          profile.name + ": navigation menu is not configured as a scrollable region");
+          profile.name + ": mobile drawer is not configured as a scrollable region");
         assert.equal(initialScroll.touchAction, "pan-y",
-          profile.name + ": navigation menu does not preserve vertical touch scrolling");
+          profile.name + ": mobile drawer does not preserve vertical touch scrolling");
 
-        await scrollableNavigation.evaluate(element => {
+        await scrollableDrawer.evaluate(element => {
           element.scrollTop = Math.min(120, element.scrollHeight - element.clientHeight);
         });
         await page.waitForFunction(() => {
-          const element = document.querySelector(".side-nav");
+          const element = document.querySelector("#agentflow-navigation");
           return element instanceof HTMLElement && element.scrollTop > 0;
         }, { timeout: 5000 });
-        await scrollableNavigation.evaluate(element => {
+        await scrollableDrawer.evaluate(element => {
           element.scrollTop = element.scrollHeight;
         });
         await page.waitForFunction(() => {
-          const element = document.querySelector(".side-nav");
+          const element = document.querySelector("#agentflow-navigation");
           return element instanceof HTMLElement && element.scrollTop + element.clientHeight >= element.scrollHeight - 2;
         }, { timeout: 5000 });
 
@@ -295,11 +296,11 @@ async function runAuthenticatedWorkspaceSmoke(browser, profile) {
         assert.ok(closeControlBounds && closeControlBounds.top >= 0 && closeControlBounds.bottom <= profile.context.viewport.height,
           profile.name + ": the close control is lost while the drawer is scrolled");
 
-        await scrollableNavigation.evaluate(element => {
+        await scrollableDrawer.evaluate(element => {
           element.scrollTop = 0;
         });
         await page.waitForFunction(() => {
-          const element = document.querySelector(".side-nav");
+          const element = document.querySelector("#agentflow-navigation");
           return element instanceof HTMLElement && element.scrollTop <= 1;
         }, { timeout: 5000 });
       }
