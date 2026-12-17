@@ -852,3 +852,46 @@ test("channel setup validation feedback clears when a field is corrected and rem
   assert.match(globalCss, /\.channel-setup-dialog \.field-error/);
   assert.match(globalCss, /input\[aria-invalid="true"\]/);
 });
+
+
+test("channel setup shows provider-specific success guidance and WhatsApp pending instructions", () => {
+  assert.match(app, /channelNoticeKind, setChannelNoticeKind/);
+  assert.match(app, /channelNoticeAdvice, setChannelNoticeAdvice/);
+  assert.match(app, /setChannelFeedback\('success', 'Your website chat widget is ready to install\.'/);
+  assert.match(app, /copy the embed code below, add it to each allowed website origin/);
+  assert.match(app, /setChannelFeedback\('success', 'Telegram accepted the bot token and registered the webhook\.'/);
+  assert.match(app, /send \/start, then use Check connection/);
+  assert.match(app, /setChannelFeedback\('info', 'WhatsApp credentials were accepted\. The channel is not fully live yet\.'/);
+  assert.match(app, /subscribe to the messages webhook field/);
+  assert.match(app, /channel-setup-output/);
+});
+
+test("channel setup errors include actionable provider-specific next steps", () => {
+  const adviceStart = app.indexOf("function channelErrorAdvice");
+  const adviceEnd = app.indexOf("type ChannelSetupDraft", adviceStart);
+  const advice = app.slice(adviceStart, adviceEnd);
+  assert.match(advice, /Sign in again/);
+  assert.match(advice, /channel allowance/);
+  assert.match(advice, /@BotFather/);
+  assert.match(advice, /Phone Number ID and WhatsApp Business Account ID/);
+  assert.match(advice, /X_CLIENT_ID and X_REDIRECT_URI/);
+  assert.match(advice, /HTTPS/);
+  assert.match(advice, /Do not paste credentials into support messages/);
+  assert.match(app, /setChannelFeedback\('error', message, channelErrorAdvice\(message, channelDraft\.channelType\)\)/);
+  assert.match(app, /setChannelFeedback\('error', message, channelErrorAdvice\(message, 'x'\)\)/);
+});
+
+test("channel connect, disconnect, health check and X sync show distinct feedback outcomes", () => {
+  assert.match(app, /setChannelFeedback\('info', 'Sending your provider details securely/);
+  assert.match(app, /setChannelFeedback\(result\.warning \? 'info' : 'success'/);
+  assert.match(app, /setChannelFeedback\(result\.status === 'ok' \? 'success' : 'error'/);
+  assert.match(app, /setChannelFeedback\(result\.failed > 0 \? 'info' : 'success'/);
+  assert.match(app, /<Notice kind=\{channelNoticeKind\}>/);
+  assert.match(app, /channelNoticeAdvice && <small className="channel-feedback-advice">/);
+  assert.match(globalCss, /\.channel-feedback-advice/);
+});
+
+test("status and error notices announce outcomes to assistive technology", () => {
+  assert.match(app, /role=\{kind === 'error' \? 'alert' : 'status'\}/);
+  assert.match(app, /aria-live=\{kind === 'error' \? 'assertive' : 'polite'\}/);
+});
