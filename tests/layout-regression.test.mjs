@@ -929,7 +929,7 @@ test("short iPhone device smoke test verifies the drawer scroll range and final 
   assert.ok(smokeSuite.includes('touchAction: getComputedStyle(element).touchAction'));
   assert.ok(smokeSuite.includes("element.scrollTop = element.scrollHeight"));
   assert.ok(smokeSuite.includes("scrollTop + element.clientHeight >= element.scrollHeight - 2"));
-  assert.ok(smokeSuite.includes('innerText(), "Settings"'));
+  assert.ok(smokeSuite.includes('(await finalNavigationItem.innerText()).trim(), "Settings"'));
   assert.ok(smokeSuite.includes("the account and sign-out controls cannot be reached"));
   assert.ok(smokeSuite.includes("the close control is lost while the drawer is scrolled"));
   assert.ok(!smokeSuite.includes("page.mouse.wheel"));
