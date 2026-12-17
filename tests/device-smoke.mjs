@@ -25,6 +25,21 @@ const profiles = [
     context: { viewport: { width: 320, height: 720 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }
   },
   {
+    name: "mobile-chromium-360",
+    engine: chromium,
+    context: { viewport: { width: 360, height: 800 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }
+  },
+  {
+    name: "mobile-chromium-412",
+    engine: chromium,
+    context: { viewport: { width: 412, height: 915 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }
+  },
+  {
+    name: "compact-desktop-chromium-1024",
+    engine: chromium,
+    context: { viewport: { width: 1024, height: 768 }, deviceScaleFactor: 1 }
+  },
+  {
     name: "ios-webkit-iphone",
     engine: webkit,
     context: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true }
@@ -111,6 +126,15 @@ const qaSession = {
     updated_at: "2026-12-17T00:00:00.000Z"
   }
 };
+
+// Playwright boundingBox() returns x/y/width/height, not top/bottom.
+function isBoundsWithin(elementBounds, containerBounds) {
+  if (!elementBounds || !containerBounds) return false;
+  const elementBottom = elementBounds.y + elementBounds.height;
+  const containerBottom = containerBounds.y + containerBounds.height;
+  return elementBounds.y >= containerBounds.y - 1 &&
+    elementBottom <= containerBottom + 1;
+}
 
 async function runAuthenticatedWorkspaceSmoke(browser, profile) {
   const context = await browser.newContext({
@@ -297,19 +321,13 @@ async function runAuthenticatedWorkspaceSmoke(browser, profile) {
           overflowY: getComputedStyle(element).overflowY
         }));
         await page.screenshot({ path: "artifacts/device-drawer-short-iphone-bottom.png" });
-        assert.ok(finalItemBounds && drawerBounds &&
-          finalItemBounds.top >= drawerBounds.top - 1 &&
-          finalItemBounds.bottom <= drawerBounds.bottom + 1,
+        assert.ok(isBoundsWithin(finalItemBounds, drawerBounds),
           profile.name + ": the final navigation item cannot be reached inside the drawer; " +
           JSON.stringify({ finalItemBounds, drawerBounds, drawerScrollState, accountFooterBounds, closeControlBounds }));
-        assert.ok(accountFooterBounds && drawerBounds &&
-          accountFooterBounds.top >= drawerBounds.top - 1 &&
-          accountFooterBounds.bottom <= drawerBounds.bottom + 1,
+        assert.ok(isBoundsWithin(accountFooterBounds, drawerBounds),
           profile.name + ": the account and sign-out controls cannot be reached at the bottom of the drawer; " +
           JSON.stringify({ accountFooterBounds, drawerBounds, drawerScrollState }));
-        assert.ok(closeControlBounds && drawerBounds &&
-          closeControlBounds.top >= drawerBounds.top - 1 &&
-          closeControlBounds.bottom <= drawerBounds.bottom + 1,
+        assert.ok(isBoundsWithin(closeControlBounds, drawerBounds),
           profile.name + ": the close control is lost while the drawer is scrolled; " +
           JSON.stringify({ closeControlBounds, drawerBounds, drawerScrollState }));
 
