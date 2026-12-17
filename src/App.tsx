@@ -39,7 +39,19 @@ type PlatformProfitReport = {
   providerCosts: { provider: string; model: string; successfulCalls: number; inputTokens: number; outputTokens: number; totalTokens: number; unknownPriceCalls: number; estimatedCostUsd: number }[];
   activeSubscriptionsByPlan: { planCode: string; currency: string; activeSubscriptions: number }[];
   trialCreditsIssued: number; trialCreditValueUsd: number;
-  unitEconomicsByPlan: { planCode: string; monthlyPriceUsd: number; aiCostCapUsd: number; regularContributionBeforePaymentFeesUsd: number; welcomeFirstPaymentUsd: number; firstPaymentContributionBeforeFeesUsd: number; regularContributionIfMerchantAbsorbsLocalCardFeeUsd: number; regularContributionIfMerchantAbsorbsInternationalCardFeeUsd: number; firstPaymentContributionIfMerchantAbsorbsLocalCardFeeUsd: number; firstPaymentContributionIfMerchantAbsorbsInternationalCardFeeUsd: number }[];
+  recordedOperatingCostUsd?: number; recordedOperatingCosts?: { category: string; costUsd: number }[];
+  estimatedCombinedCostUsd?: number; estimatedCombinedCostPercentOfUsdReceipts?: number | null;
+  estimatedContributionAfterTrackedCostsUsd?: number;
+  unitEconomicsByPlan: { planCode: string; monthlyPriceUsd: number; aiCostCapUsd: number; combinedCostCeilingUsd?: number; regularContributionBeforePaymentFeesUsd: number; welcomeFirstPaymentUsd: number; firstPaymentContributionBeforeFeesUsd: number; regularContributionIfMerchantAbsorbsLocalCardFeeUsd: number; regularContributionIfMerchantAbsorbsInternationalCardFeeUsd: number; firstPaymentContributionIfMerchantAbsorbsLocalCardFeeUsd: number; firstPaymentContributionIfMerchantAbsorbsInternationalCardFeeUsd: number }[];
+};
+type PlatformOrganization = { id: string; name: string };
+type OperatingCostEntry = {
+  id: string; organization_id: string; period_start: string; category: string; cost_type: string;
+  amount_usd: number | string; source_reference: string | null; notes: string | null; created_at: string;
+};
+type OperatingCostDraft = {
+  organizationId: string; periodStart: string; category: string; costType: 'actual' | 'estimate' | 'allocation';
+  amountUsd: string; sourceReference: string; notes: string;
 };
 type UsageSummary = {
   monthStart: string; monthEnd?: string; billingPeriodStart?: string; billingPeriodEnd?: string; planCode?: string;
@@ -466,6 +478,15 @@ export default function App() {
   const [platformProfitReport, setPlatformProfitReport] = useState<PlatformProfitReport | null>(null);
   const [platformProfitLoading, setPlatformProfitLoading] = useState(false);
   const [platformProfitError, setPlatformProfitError] = useState('');
+  const [platformOrganizations, setPlatformOrganizations] = useState<PlatformOrganization[]>([]);
+  const [operatingCostEntries, setOperatingCostEntries] = useState<OperatingCostEntry[]>([]);
+  const [operatingCostLoading, setOperatingCostLoading] = useState(false);
+  const [operatingCostSaving, setOperatingCostSaving] = useState(false);
+  const [operatingCostNotice, setOperatingCostNotice] = useState('');
+  const [operatingCostDraft, setOperatingCostDraft] = useState<OperatingCostDraft>({
+    organizationId: '', periodStart: new Date().toISOString().slice(0, 7) + '-01',
+    category: 'payment_processing', costType: 'actual', amountUsd: '', sourceReference: '', notes: ''
+  });
   const [monthlyUsageLoading, setMonthlyUsageLoading] = useState(false);
   const [usagePolicyDraft, setUsagePolicyDraft] = useState<UsageAllowanceDraft>({ maxMonthlyAiRequests: '', maxMonthlyAiTokens: '', maxMonthlyEstimatedSpendUsd: '', warningThresholds: '50,80,90,100', enforcementMode: 'off' });
   const [usagePolicyAlertsEnabled, setUsagePolicyAlertsEnabled] = useState(true);
@@ -971,6 +992,61 @@ export default function App() {
       setPlatformProfitReport(data.report as PlatformProfitReport);
     }
     setPlatformProfitLoading(false);
+    if (!invokeError && data?.report) void loadPlatformOperatingCosts();
+  }
+
+  async function loadPlatformOperatingCosts() {
+    setOperatingCostLoading(true);
+    setOperatingCostNotice('');
+    const [organizationsResult, costsResult] = await Promise.all([
+      supabase.from('organizations').select('id,name').order('name', { ascending: true }),
+      supabase.from('organization_operating_cost_events')
+        .select('id,organization_id,period_start,category,cost_type,amount_usd,source_reference,notes,created_at')
+        .order('created_at', { ascending: false }).limit(40)
+    ]);
+    if (organizationsResult.error || costsResult.error) {
+      setOperatingCostNotice(organizationsResult.error?.message || costsResult.error?.message || 'Operating costs could not be loaded.');
+    } else {
+      const organizations = (organizationsResult.data ?? []) as PlatformOrganization[];
+      setPlatformOrganizations(organizations);
+      setOperatingCostEntries((costsResult.data ?? []) as OperatingCostEntry[]);
+      setOperatingCostDraft((current) => ({
+        ...current,
+        organizationId: current.organizationId || organizations[0]?.id || ''
+      }));
+    }
+    setOperatingCostLoading(false);
+  }
+
+  async function savePlatformOperatingCost(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!monthlyUsage?.isPlatformAdmin || operatingCostSaving) return;
+    const amount = Number(operatingCostDraft.amountUsd);
+    if (!operatingCostDraft.organizationId || !operatingCostDraft.periodStart ||
+        !Number.isFinite(amount) || amount <= 0) {
+      setOperatingCostNotice('Choose an organisation, billing-period start date and a positive USD amount.');
+      return;
+    }
+    setOperatingCostSaving(true);
+    setOperatingCostNotice('');
+    const { error: insertError } = await supabase.from('organization_operating_cost_events').insert({
+      organization_id: operatingCostDraft.organizationId,
+      period_start: operatingCostDraft.periodStart,
+      category: operatingCostDraft.category,
+      cost_type: operatingCostDraft.costType,
+      amount_usd: amount,
+      source_reference: operatingCostDraft.sourceReference.trim() || null,
+      notes: operatingCostDraft.notes.trim() || null
+    });
+    if (insertError) {
+      setOperatingCostNotice(insertError.message || 'The operating cost could not be saved.');
+    } else {
+      setOperatingCostDraft((current) => ({ ...current, amountUsd: '', sourceReference: '', notes: '' }));
+      setOperatingCostNotice('Operating cost recorded. The updated total is reflected in the finance report.');
+      await loadPlatformOperatingCosts();
+      await loadPlatformProfitReport();
+    }
+    setOperatingCostSaving(false);
   }
 
   async function saveUsagePolicy(event: FormEvent<HTMLFormElement>) {
@@ -2527,6 +2603,8 @@ export default function App() {
                 <div className="platform-finance-stat"><span>Estimated AI provider cost</span><strong>${Number(platformProfitReport.estimatedAiProviderCostUsd ?? 0).toFixed(4)}</strong><small>{Number(platformProfitReport.aiCalls ?? 0).toLocaleString()} recorded AI calls</small></div>
                 <div className="platform-finance-stat"><span>Contribution before other costs</span><strong>${Number(platformProfitReport.usdContributionBeforeProcessorFeesHostingAndTaxes ?? 0).toFixed(2)}</strong><small>USD receipts less estimated AI cost only</small></div>
                 <div className="platform-finance-stat"><span>Trial credits issued</span><strong>${Number(platformProfitReport.trialCreditValueUsd ?? 0).toFixed(2)}</strong><small>{Number(platformProfitReport.trialCreditsIssued ?? 0).toLocaleString()} trial grants · tracked separately</small></div>
+                <div className="platform-finance-stat"><span>Recorded operating costs</span><strong>${Number(platformProfitReport.recordedOperatingCostUsd ?? 0).toFixed(2)}</strong><small>Non-AI costs entered or allocated to organisations</small></div>
+                <div className="platform-finance-stat"><span>Combined tracked costs</span><strong>${Number(platformProfitReport.estimatedCombinedCostUsd ?? platformProfitReport.estimatedAiProviderCostUsd ?? 0).toFixed(2)}</strong><small>{platformProfitReport.estimatedCombinedCostPercentOfUsdReceipts == null ? 'No USD receipts in this period' : Number(platformProfitReport.estimatedCombinedCostPercentOfUsdReceipts).toFixed(2) + '% of USD receipts'}</small></div>
               </div>
               {platformProfitReport.grossReceiptsByCurrency?.length ? <div className="platform-finance-block">
                 <h4>Confirmed receipts by currency</h4>
@@ -2536,8 +2614,8 @@ export default function App() {
               </div> : null}
               {platformProfitReport.unitEconomicsByPlan?.length ? <div className="platform-finance-block">
                 <h4>Plan-level unit economics (USD)</h4>
-                <div className="platform-finance-table-wrap"><table className="platform-finance-table"><thead><tr><th>Plan</th><th>Monthly price</th><th>AI cap</th><th>Contribution before fees</th><th>Local-card scenario</th><th>International-card scenario</th></tr></thead><tbody>
-                  {platformProfitReport.unitEconomicsByPlan.map((item) => <tr key={item.planCode}><td>{pretty(item.planCode)}</td><td>${Number(item.monthlyPriceUsd).toFixed(2)}</td><td>${Number(item.aiCostCapUsd).toFixed(2)}</td><td>${Number(item.regularContributionBeforePaymentFeesUsd).toFixed(2)}</td><td>${Number(item.regularContributionIfMerchantAbsorbsLocalCardFeeUsd).toFixed(2)}</td><td>${Number(item.regularContributionIfMerchantAbsorbsInternationalCardFeeUsd).toFixed(2)}</td></tr>)}
+                <div className="platform-finance-table-wrap"><table className="platform-finance-table"><thead><tr><th>Plan</th><th>Monthly price</th><th>AI cap (20%)</th><th>Combined ceiling (30%)</th><th>Contribution before fees</th><th>Local-card scenario</th><th>International-card scenario</th></tr></thead><tbody>
+                  {platformProfitReport.unitEconomicsByPlan.map((item) => <tr key={item.planCode}><td>{pretty(item.planCode)}</td><td>${Number(item.monthlyPriceUsd).toFixed(2)}</td><td>${Number(item.aiCostCapUsd).toFixed(2)}</td><td>${Number(item.combinedCostCeilingUsd ?? 0).toFixed(2)}</td><td>${Number(item.regularContributionBeforePaymentFeesUsd).toFixed(2)}</td><td>${Number(item.regularContributionIfMerchantAbsorbsLocalCardFeeUsd).toFixed(2)}</td><td>${Number(item.regularContributionIfMerchantAbsorbsInternationalCardFeeUsd).toFixed(2)}</td></tr>)}
                 </tbody></table></div>
               </div> : null}
               {platformProfitReport.providerCosts?.length ? <div className="platform-finance-block">
@@ -2552,8 +2630,51 @@ export default function App() {
                   {platformProfitReport.activeSubscriptionsByPlan.map((item, index) => <tr key={item.planCode + ':' + item.currency + ':' + index}><td>{pretty(item.planCode)}</td><td>{item.currency}</td><td>{Number(item.activeSubscriptions).toLocaleString()}</td></tr>)}
                 </tbody></table></div>
               </div> : null}
+              <div className="platform-finance-block operating-cost-ledger">
+                <div className="platform-finance-ledger-heading">
+                  <div><h4>Operating-cost ledger</h4><p>Record payment fees, hosting, database, domain and other non-AI costs against the correct organisation and billing-period start.</p></div>
+                  <button type="button" className="button ghost small" onClick={() => void loadPlatformOperatingCosts()} disabled={operatingCostLoading}><RefreshCw size={13} className={operatingCostLoading ? 'spin' : ''} /> Refresh ledger</button>
+                </div>
+                <form className="operating-cost-form" onSubmit={(event) => void savePlatformOperatingCost(event)}>
+                  <label>Organisation
+                    <select required value={operatingCostDraft.organizationId} onChange={(event) => setOperatingCostDraft({ ...operatingCostDraft, organizationId: event.target.value })}>
+                      <option value="">Select organisation</option>
+                      {platformOrganizations.map((organization) => <option key={organization.id} value={organization.id}>{organization.name}</option>)}
+                    </select>
+                  </label>
+                  <label>Billing-period start
+                    <input type="date" required value={operatingCostDraft.periodStart} onChange={(event) => setOperatingCostDraft({ ...operatingCostDraft, periodStart: event.target.value })} />
+                  </label>
+                  <label>Cost category
+                    <select value={operatingCostDraft.category} onChange={(event) => setOperatingCostDraft({ ...operatingCostDraft, category: event.target.value })}>
+                      <option value="payment_processing">Payment processing</option><option value="hosting">Hosting</option><option value="database">Database</option><option value="domain">Domain</option><option value="tax">Tax</option><option value="payroll">Payroll</option><option value="other">Other</option>
+                    </select>
+                  </label>
+                  <label>Cost record type
+                    <select value={operatingCostDraft.costType} onChange={(event) => setOperatingCostDraft({ ...operatingCostDraft, costType: event.target.value as OperatingCostDraft['costType'] })}>
+                      <option value="actual">Actual invoice / fee</option><option value="estimate">Estimate</option><option value="allocation">Allocated shared cost</option>
+                    </select>
+                  </label>
+                  <label>Amount (USD)
+                    <input type="number" min="0.00000001" step="0.00000001" required value={operatingCostDraft.amountUsd} onChange={(event) => setOperatingCostDraft({ ...operatingCostDraft, amountUsd: event.target.value })} placeholder="0.00" />
+                  </label>
+                  <label>Invoice / source reference (optional)
+                    <input value={operatingCostDraft.sourceReference} onChange={(event) => setOperatingCostDraft({ ...operatingCostDraft, sourceReference: event.target.value })} maxLength={160} placeholder="Invoice number or provider reference" />
+                  </label>
+                  <label className="operating-cost-notes">Notes (optional)
+                    <textarea value={operatingCostDraft.notes} onChange={(event) => setOperatingCostDraft({ ...operatingCostDraft, notes: event.target.value })} maxLength={1000} rows={2} placeholder="Allocation method, billing details or context" />
+                  </label>
+                  <div className="operating-cost-submit"><button type="submit" className="button primary" disabled={operatingCostSaving || operatingCostLoading || !platformOrganizations.length}>{operatingCostSaving ? 'Saving…' : 'Record operating cost'}</button></div>
+                </form>
+                {operatingCostNotice && <Notice kind={operatingCostNotice.toLowerCase().includes('recorded') ? 'success' : 'info'}>{operatingCostNotice}</Notice>}
+                {operatingCostLoading ? <div className="quiet-state">Loading operating-cost records…</div>
+                  : operatingCostEntries.length ? <div className="platform-finance-table-wrap"><table className="platform-finance-table"><thead><tr><th>Organisation</th><th>Period start</th><th>Category</th><th>Type</th><th>Amount (USD)</th><th>Reference</th></tr></thead><tbody>
+                    {operatingCostEntries.map((entry) => <tr key={entry.id}><td>{platformOrganizations.find((organization) => organization.id === entry.organization_id)?.name ?? entry.organization_id.slice(0, 8)}</td><td>{dateLabel(entry.period_start)}</td><td>{pretty(entry.category)}</td><td>{pretty(entry.cost_type)}</td><td>${Number(entry.amount_usd).toFixed(4)}</td><td>{entry.source_reference || '—'}</td></tr>)}
+                  </tbody></table></div>
+                  : <div className="quiet-state">No operating costs have been recorded yet. Add a verified invoice, fee or allocated cost above.</div>}
+              </div>
               {Number(platformProfitReport.aiCallsWithoutKnownPrice ?? 0) > 0 && <Notice kind="info">{Number(platformProfitReport.aiCallsWithoutKnownPrice).toLocaleString()} AI calls have no known provider price and are not included in the estimated AI cost total.</Notice>}
-              <Notice kind="info">This is not net profit. {platformProfitReport.contributionNote} Trial-credit value is reported separately and is not deducted from this contribution figure. Processor fees in the plan table are illustrative scenarios, not settled fee records. The combined 30% cost ceiling is not yet enforced.</Notice>
+              <Notice kind="info">This is not net profit. {platformProfitReport.contributionNote} Trial-credit value is reported separately. The 30% ceiling is enforced against AI costs plus non-AI costs entered or allocated in the ledger; unrecorded costs are not included.</Notice>
             </> : <Notice kind="info">No platform finance data is available for this period.</Notice>}
         </section>}
 
