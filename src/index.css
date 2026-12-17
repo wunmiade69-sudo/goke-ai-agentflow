@@ -1932,3 +1932,11 @@ html {
 .channel-setup-dialog .notice>span{
   min-width:0;
 }
+
+/* Keep the sign-in and sign-up submit target consistent in iOS WebKit. */
+.auth-card .form-stack > .button.primary {
+  height: 48px;
+  min-height: 48px;
+  -webkit-appearance: none;
+  appearance: none;
+}

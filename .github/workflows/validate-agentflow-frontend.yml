@@ -101,5 +101,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: agentflow-device-smoke-screenshots
-          path: artifacts/device-smoke-*.png
+          path: artifacts/device-*.png
           if-no-files-found: ignore
