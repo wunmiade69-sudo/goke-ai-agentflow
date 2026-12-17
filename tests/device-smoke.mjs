@@ -206,6 +206,8 @@ async function runAuthenticatedWorkspaceSmoke(browser, profile) {
     const response = await page.goto(baseUrl, { waitUntil: "domcontentloaded" });
     assert.ok(response && response.status() < 400, profile.name + ": authenticated workspace did not return a successful response");
     await page.locator(".app-shell").waitFor({ state: "visible", timeout: 20000 });
+    const isCompact = profile.context.viewport.width <= 800;
+    const menuToggle = page.getByRole("button", { name: "Open navigation menu" });
     if (isCompact) {
       await menuToggle.waitFor({ state: "visible" });
     } else {
@@ -230,8 +232,6 @@ async function runAuthenticatedWorkspaceSmoke(browser, profile) {
 
     await assertWorkspaceFits("Overview");
 
-    const isCompact = profile.context.viewport.width <= 800;
-    const menuToggle = page.getByRole("button", { name: "Open navigation menu" });
     if (isCompact) {
       await menuToggle.click();
       const drawer = page.locator("#agentflow-navigation");
