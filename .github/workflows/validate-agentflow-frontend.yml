@@ -65,6 +65,9 @@ jobs:
       - name: Verify usage reservation migration invariants
         run: node --test tests/usage-reservation-migration.test.mjs
 
+      - name: Verify combined cost ceiling migration invariants
+        run: node --test tests/combined-cost-ceiling-migration.test.mjs
+
       - name: Install OpenCode workstation bridge dependency
         run: npm install --prefix tools/goke-remote-bridge --no-audit --no-fund
 
