@@ -84,7 +84,7 @@ test("plan allowance admin panel does not claim all plans are unlimited", () => 
 test("platform finance summary labels contribution as non-net-profit and keeps wide tables scrollable", () => {
   assert.match(app, /platform_profit_summary/);
   assert.match(app, /This is not net profit/);
-  assert.match(app, /combined 30% cost ceiling is not yet enforced/);
+  assert.match(app, /The 30% ceiling is enforced against AI costs plus non-AI costs entered or allocated in the ledger/);
   assert.match(globalCss, /\.platform-finance-table-wrap\{[^}]*overflow-x:auto/);
   assert.match(globalCss, /@media\(max-width:520px\)\{\.platform-finance-stats\{grid-template-columns:1fr/);
 });
