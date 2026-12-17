@@ -1,4 +1,4 @@
-import { estimateProviderCost } from "./provider-cost.ts";
+import { estimateProviderCost, summarizeProviderUsageCosts } from "./provider-cost.ts";
 
 function assertEquals(actual: unknown, expected: unknown, message: string): void {
   if (JSON.stringify(actual) !== JSON.stringify(expected)) {
@@ -64,4 +64,66 @@ Deno.test("fails closed for unknown providers and unpriced models", () => {
     { usd: null, source: null },
     "Unknown provider"
   );
+});
+
+
+Deno.test("prices paid-provider output separately from a free fallback continuation", () => {
+  const summary = summarizeProviderUsageCosts([
+    {
+      provider: "google",
+      model: "gemini-3.5-flash-lite",
+      inputTokens: 1_000,
+      outputTokens: 500,
+      continuation: false
+    },
+    {
+      provider: "openrouter",
+      model: "openrouter/free",
+      inputTokens: 500,
+      outputTokens: 250,
+      continuation: true
+    }
+  ]);
+
+  assertEquals(summary.estimatedCostUsd, 0.00155, "Paid Google segment is not repriced as free");
+  assertEquals(summary.segments, [
+    {
+      provider: "google",
+      model: "gemini-3.5-flash-lite",
+      inputTokens: 1_000,
+      outputTokens: 500,
+      providerCalls: 1,
+      continuationCalls: 0,
+      estimatedCostUsd: 0.00155,
+      costSource: "https://ai.google.dev/gemini-api/docs/pricing"
+    },
+    {
+      provider: "openrouter",
+      model: "openrouter/free",
+      inputTokens: 500,
+      outputTokens: 250,
+      providerCalls: 1,
+      continuationCalls: 1,
+      estimatedCostUsd: 0,
+      costSource: "https://openrouter.ai/collections/free-models/"
+    }
+  ], "Provider-specific usage segments");
+});
+
+Deno.test("groups repeated calls by provider and model before pricing", () => {
+  const summary = summarizeProviderUsageCosts([
+    { provider: "google", model: "gemini-3.5-flash-lite", inputTokens: 100, outputTokens: 50, continuation: false },
+    { provider: "google", model: "gemini-3.5-flash-lite", inputTokens: 200, outputTokens: 100, continuation: true }
+  ]);
+
+  assertEquals(summary.segments, [{
+    provider: "google",
+    model: "gemini-3.5-flash-lite",
+    inputTokens: 300,
+    outputTokens: 150,
+    providerCalls: 2,
+    continuationCalls: 1,
+    estimatedCostUsd: 0.000465,
+    costSource: "https://ai.google.dev/gemini-api/docs/pricing"
+  }], "Grouped provider and model usage");
 });
