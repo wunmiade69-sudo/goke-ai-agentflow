@@ -487,5 +487,5 @@ begin
     'estimatedSpendUsd',v_total_spend
   );
 end;
-$function$
+$function$;
 
