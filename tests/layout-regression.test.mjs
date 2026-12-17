@@ -938,7 +938,7 @@ test("short iPhone device smoke test verifies the drawer scroll range and final 
   assert.ok(smokeSuite.includes("device-drawer-short-iphone-bottom.png"));
   assert.ok(smokeSuite.includes("const drawerScrollState = await drawer.evaluate"));
   assert.ok(smokeSuite.includes("function isBoundsWithin(elementBounds, containerBounds)"));
-  assert.ok(smokeSuite.includes("elementBounds.y + elementBounds.height <= containerBounds.y + containerBounds.height + 1"));
+  assert.ok(smokeSuite.includes("elementBottom <= containerBottom + 1"));
   assert.ok(smokeSuite.includes("assert.ok(isBoundsWithin(finalItemBounds, drawerBounds)"));
   assert.ok(smokeSuite.includes("assert.ok(isBoundsWithin(accountFooterBounds, drawerBounds)"));
   assert.ok(smokeSuite.includes("assert.ok(isBoundsWithin(closeControlBounds, drawerBounds)"));
