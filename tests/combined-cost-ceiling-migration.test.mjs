@@ -35,5 +35,6 @@ test("includes combined costs in final usage alerts and platform profit reportin
   assert.match(migration, /recordedOperatingCostUsd/);
   assert.match(migration, /estimatedCombinedCostUsd/);
   assert.match(migration, /estimatedContributionAfterTrackedCostsUsd/);
-  assert.match(migration, /costCoverage/i);
+  assert.match(migration, /contributionNote/i);
+  assert.match(migration, /remain incomplete until recorded in the ledger/i);
 });
