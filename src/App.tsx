@@ -163,7 +163,7 @@ function validateChannelSetupDraft(draft: ChannelSetupDraft, hasActiveAgent: boo
         try {
           const parsed = new URL(origin);
           const localHttp = parsed.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(parsed.hostname);
-          const normalized = origin.replace(/\\/$/, '');
+          const normalized = origin.replace(/\/$/, '');
           return !(parsed.protocol === 'https:' || localHttp) || parsed.origin !== normalized;
         } catch {
           return true;
