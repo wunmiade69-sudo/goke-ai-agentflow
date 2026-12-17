@@ -300,7 +300,7 @@ begin
     'enforcementMode',v_mode
   );
 end;
-$function$
+$function$;
 
 
 CREATE OR REPLACE FUNCTION private.finalize_ai_usage(p_reservation_id uuid, p_success boolean, p_input_tokens bigint DEFAULT 0, p_output_tokens bigint DEFAULT 0, p_estimated_cost_usd numeric DEFAULT NULL::numeric, p_cost_source text DEFAULT NULL::text, p_error_code text DEFAULT NULL::text, p_provider_http_status integer DEFAULT NULL::integer)
