@@ -139,6 +139,9 @@ function channelErrorAdvice(message: string, channelType: AgentflowChannel): str
   if (/active ai agent|active agent|choose an active/.test(error)) {
     return 'Open AI agents, activate an agent, then return here and select it for this channel.';
   }
+  if (/network|fetch|timeout|temporar|unavailable|502|503|504/.test(error)) {
+    return 'Check your internet connection and the provider status, then retry the connection check. Do not paste credentials into support messages.';
+  }
   if (channelType === 'website') {
     return 'Check each entry is an origin only (scheme and hostname, no path), uses HTTPS, and matches the website where the widget will be installed.';
   }
@@ -150,9 +153,6 @@ function channelErrorAdvice(message: string, channelType: AgentflowChannel): str
   }
   if (channelType === 'x') {
     return 'Check that X_CLIENT_ID and X_REDIRECT_URI are configured in Supabase secrets and that the registered callback URL matches the app configuration.';
-  }
-  if (/network|fetch|timeout|temporar|unavailable|502|503|504/.test(error)) {
-    return 'Check your internet connection and the provider status, then retry the connection check. Do not paste credentials into support messages.';
   }
   return 'Review the provider setup details and the connection status shown below. Correct the relevant provider settings, then try again.';
 }
