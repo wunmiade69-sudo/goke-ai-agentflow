@@ -779,6 +779,8 @@ test("mobile Safari form fields avoid focus zoom and primary controls meet 44px 
   assert.match(deviceStyles, /\.text-button,\s*\.button,\s*\.button\.small,\s*\.nav-item,\s*\.approval-filter-chip\s*\{\s*min-height:\s*48px/);
   assert.match(deviceStyles, /\.auth-card \.button\.primary\s*\{\s*height:\s*48px;\s*min-height:\s*48px;/);
   assert.match(globalCss, /\.auth-card \.form-stack > \.button\.primary\s*\{\s*height:\s*48px;\s*min-height:\s*48px;\s*-webkit-appearance:\s*none;\s*appearance:\s*none;/);
+  assert.match(globalCss, /\.auth-card \.auth-submit\s*\{[\s\S]*height:\s*48px;[\s\S]*min-height:\s*48px;[\s\S]*max-height:\s*48px;[\s\S]*-webkit-appearance:\s*none;/);
+  assert.match(app, /className="button primary wide auth-submit" style=\{\{ height: 48, minHeight: 48, WebkitAppearance: 'none', appearance: 'none' \}\}/);
 });
 
 test("device smoke suite covers desktop, mobile widths and iPhone WebKit", async () => {
@@ -916,18 +918,24 @@ test("device smoke suite validates authenticated workspace, inbox, channels and 
 });
 
 
-test("short iPhone device smoke test verifies the navigation menu scroll range and final controls", async () => {
+test("short iPhone device smoke test verifies the drawer scroll range and final controls", async () => {
   const smokeSuite = await readFile(new URL("./device-smoke.mjs", import.meta.url), "utf8");
   assert.ok(smokeSuite.includes("ios-webkit-iphone-short"));
   assert.ok(smokeSuite.includes("viewport: { width: 390, height: 568 }"));
-  assert.ok(smokeSuite.includes('page.locator(".side-nav")'));
+  assert.ok(smokeSuite.includes("const scrollableDrawer = drawer"));
+  assert.ok(smokeSuite.includes('document.querySelector("#agentflow-navigation")'));
   assert.ok(smokeSuite.includes("initialScroll.scrollHeight > initialScroll.clientHeight + 80"));
   assert.ok(smokeSuite.includes('overflowY: getComputedStyle(element).overflowY'));
   assert.ok(smokeSuite.includes('touchAction: getComputedStyle(element).touchAction'));
   assert.ok(smokeSuite.includes("element.scrollTop = element.scrollHeight"));
   assert.ok(smokeSuite.includes("scrollTop + element.clientHeight >= element.scrollHeight - 2"));
-  assert.ok(smokeSuite.includes('innerText(), "Settings"'));
+  assert.ok(smokeSuite.includes('(await finalNavigationItem.innerText()).trim(), "Settings"'));
   assert.ok(smokeSuite.includes("the account and sign-out controls cannot be reached"));
   assert.ok(smokeSuite.includes("the close control is lost while the drawer is scrolled"));
+  assert.ok(smokeSuite.includes("device-drawer-short-iphone-bottom.png"));
+  assert.ok(smokeSuite.includes("const drawerScrollState = await drawer.evaluate"));
+  assert.ok(smokeSuite.includes("finalItemBounds.top >= drawerBounds.top - 1"));
+  assert.ok(smokeSuite.includes("accountFooterBounds.bottom <= drawerBounds.bottom + 1"));
   assert.ok(!smokeSuite.includes("page.mouse.wheel"));
+  assert.match(globalCss, /Mobile drawer scroll fix: keep the whole drawer scrollable on short and tall phones\.[\s\S]*?\.sidebar\{[\s\S]*?overflow-y:auto;[\s\S]*?\.side-nav\{[\s\S]*?overflow:visible;/);
 });

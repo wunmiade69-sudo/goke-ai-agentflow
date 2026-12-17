@@ -249,11 +249,12 @@ async function runAuthenticatedWorkspaceSmoke(browser, profile) {
       assert.equal(await page.evaluate(() => document.body.style.overflow), "hidden", profile.name + ": background scroll was not locked");
 
       if (profile.name === "ios-webkit-iphone-short") {
-        // The menu itself is the scroll container. Mobile WebKit does not support
-        // Playwright mouse.wheel(), so exercise its scroll range directly and
-        // assert the touch-scrolling styles used by a real finger gesture.
-        const scrollableNavigation = page.locator(".side-nav");
-        const initialScroll = await scrollableNavigation.evaluate(element => ({
+        // The drawer, not the inner navigation list, is the scroll container on
+        // short phones. Mobile WebKit does not support Playwright mouse.wheel(),
+        // so exercise the drawer's real scroll range directly and preserve the
+        // pan-y touch behavior used by a finger gesture.
+        const scrollableDrawer = drawer;
+        const initialScroll = await scrollableDrawer.evaluate(element => ({
           scrollHeight: element.scrollHeight,
           clientHeight: element.clientHeight,
           scrollTop: element.scrollTop,
@@ -261,45 +262,62 @@ async function runAuthenticatedWorkspaceSmoke(browser, profile) {
           touchAction: getComputedStyle(element).touchAction
         }));
         assert.ok(initialScroll.scrollHeight > initialScroll.clientHeight + 80,
-          profile.name + ": fixture did not create a scrollable navigation menu");
+          profile.name + ": fixture did not create a scrollable mobile drawer");
         assert.equal(initialScroll.overflowY, "auto",
-          profile.name + ": navigation menu is not configured as a scrollable region");
+          profile.name + ": mobile drawer is not configured as a scrollable region");
         assert.equal(initialScroll.touchAction, "pan-y",
-          profile.name + ": navigation menu does not preserve vertical touch scrolling");
+          profile.name + ": mobile drawer does not preserve vertical touch scrolling");
 
-        await scrollableNavigation.evaluate(element => {
+        await scrollableDrawer.evaluate(element => {
           element.scrollTop = Math.min(120, element.scrollHeight - element.clientHeight);
         });
         await page.waitForFunction(() => {
-          const element = document.querySelector(".side-nav");
+          const element = document.querySelector("#agentflow-navigation");
           return element instanceof HTMLElement && element.scrollTop > 0;
         }, { timeout: 5000 });
-        await scrollableNavigation.evaluate(element => {
+        await scrollableDrawer.evaluate(element => {
           element.scrollTop = element.scrollHeight;
         });
         await page.waitForFunction(() => {
-          const element = document.querySelector(".side-nav");
+          const element = document.querySelector("#agentflow-navigation");
           return element instanceof HTMLElement && element.scrollTop + element.clientHeight >= element.scrollHeight - 2;
         }, { timeout: 5000 });
 
         const finalNavigationItem = page.locator(".side-nav .nav-item").last();
-        assert.equal(await finalNavigationItem.innerText(), "Settings",
+        assert.equal((await finalNavigationItem.innerText()).trim(), "Settings",
           profile.name + ": the final navigation destination is not present");
         const finalItemBounds = await finalNavigationItem.boundingBox();
+        const drawerBounds = await drawer.boundingBox();
         const accountFooterBounds = await page.locator(".sidebar-bottom").boundingBox();
         const closeControlBounds = await page.locator(".mobile-drawer-close").boundingBox();
-        assert.ok(finalItemBounds && finalItemBounds.top >= 0 && finalItemBounds.bottom <= profile.context.viewport.height,
-          profile.name + ": the final navigation item cannot be reached inside the drawer");
-        assert.ok(accountFooterBounds && accountFooterBounds.top >= 0 && accountFooterBounds.bottom <= profile.context.viewport.height,
-          profile.name + ": the account and sign-out controls cannot be reached at the bottom of the drawer");
-        assert.ok(closeControlBounds && closeControlBounds.top >= 0 && closeControlBounds.bottom <= profile.context.viewport.height,
-          profile.name + ": the close control is lost while the drawer is scrolled");
+        const drawerScrollState = await drawer.evaluate(element => ({
+          scrollTop: element.scrollTop,
+          scrollHeight: element.scrollHeight,
+          clientHeight: element.clientHeight,
+          overflowY: getComputedStyle(element).overflowY
+        }));
+        await page.screenshot({ path: "artifacts/device-drawer-short-iphone-bottom.png" });
+        assert.ok(finalItemBounds && drawerBounds &&
+          finalItemBounds.top >= drawerBounds.top - 1 &&
+          finalItemBounds.bottom <= drawerBounds.bottom + 1,
+          profile.name + ": the final navigation item cannot be reached inside the drawer; " +
+          JSON.stringify({ finalItemBounds, drawerBounds, drawerScrollState, accountFooterBounds, closeControlBounds }));
+        assert.ok(accountFooterBounds && drawerBounds &&
+          accountFooterBounds.top >= drawerBounds.top - 1 &&
+          accountFooterBounds.bottom <= drawerBounds.bottom + 1,
+          profile.name + ": the account and sign-out controls cannot be reached at the bottom of the drawer; " +
+          JSON.stringify({ accountFooterBounds, drawerBounds, drawerScrollState }));
+        assert.ok(closeControlBounds && drawerBounds &&
+          closeControlBounds.top >= drawerBounds.top - 1 &&
+          closeControlBounds.bottom <= drawerBounds.bottom + 1,
+          profile.name + ": the close control is lost while the drawer is scrolled; " +
+          JSON.stringify({ closeControlBounds, drawerBounds, drawerScrollState }));
 
-        await scrollableNavigation.evaluate(element => {
+        await scrollableDrawer.evaluate(element => {
           element.scrollTop = 0;
         });
         await page.waitForFunction(() => {
-          const element = document.querySelector(".side-nav");
+          const element = document.querySelector("#agentflow-navigation");
           return element instanceof HTMLElement && element.scrollTop <= 1;
         }, { timeout: 5000 });
       }
@@ -376,25 +394,45 @@ for (const profile of profiles) {
     assert.ok(response && response.status() < 400, `${profile.name}: app did not return a successful response`);
     await page.getByRole("heading", { name: "Welcome back." }).waitFor({ state: "visible", timeout: 20000 });
 
-    const layout = await page.evaluate(() => ({
-      viewportWidth: window.innerWidth,
-      documentWidth: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth),
-      cardWidth: document.querySelector(".auth-card")?.getBoundingClientRect().width ?? 0,
-      primaryButtonHeight: document.querySelector(".auth-card .button.primary")?.getBoundingClientRect().height ?? 0,
-      emailFontSize: getComputedStyle(document.querySelector('input[type="email"]')).fontSize,
-      switchButtonHeight: document.querySelector(".auth-switch .text-button")?.getBoundingClientRect().height ?? 0
-    }));
+    const layout = await page.evaluate(() => {
+      const overflowingElements = Array.from(document.body.querySelectorAll("*")).map(element => {
+        const rect = element.getBoundingClientRect();
+        const style = getComputedStyle(element);
+        return {
+          tag: element.tagName.toLowerCase(),
+          className: typeof element.className === "string" ? element.className : "",
+          left: Math.round(rect.left * 100) / 100,
+          right: Math.round(rect.right * 100) / 100,
+          width: Math.round(rect.width * 100) / 100,
+          scrollWidth: element.scrollWidth,
+          clientWidth: element.clientWidth,
+          position: style.position,
+          transform: style.transform,
+          overflowX: style.overflowX
+        };
+      }).filter(element => element.width > 0 && (element.left < -1 || element.right > window.innerWidth + 1)).slice(0, 20);
+      return {
+        viewportWidth: window.innerWidth,
+        documentWidth: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth),
+        cardWidth: document.querySelector(".auth-card")?.getBoundingClientRect().width ?? 0,
+        primaryButtonHeight: document.querySelector(".auth-card .auth-submit")?.getBoundingClientRect().height ?? 0,
+        emailFontSize: getComputedStyle(document.querySelector('input[type="email"]')).fontSize,
+        switchButtonHeight: document.querySelector(".auth-switch .text-button")?.getBoundingClientRect().height ?? 0,
+        overflowingElements
+      };
+    });
+    await page.screenshot({ path: "artifacts/device-auth-" + profile.name + ".png", fullPage: true });
 
     assert.ok(
       layout.documentWidth <= layout.viewportWidth + 1,
-      `${profile.name}: horizontal overflow (${layout.documentWidth}px content in ${layout.viewportWidth}px viewport)`
+      `${profile.name}: horizontal overflow (${layout.documentWidth}px content in ${layout.viewportWidth}px viewport); elements: ${JSON.stringify(layout.overflowingElements)}`
     );
     assert.ok(layout.cardWidth > 0 && layout.cardWidth <= layout.viewportWidth, `${profile.name}: auth card exceeds viewport`);
 
     const isPhone = profile.name.includes("mobile-") || profile.name.startsWith("ios-");
     if (isPhone) {
       assert.ok(Number.parseFloat(layout.emailFontSize) >= 16, `${profile.name}: input font-size is below iOS zoom threshold (${layout.emailFontSize})`);
-      assert.ok(layout.primaryButtonHeight >= 44, `${profile.name}: primary button is smaller than 44px`);
+      assert.ok(layout.primaryButtonHeight >= 44, `${profile.name}: auth submit button is ${layout.primaryButtonHeight}px; expected at least 44px`);
       assert.ok(layout.switchButtonHeight >= 44, `${profile.name}: auth switch target is smaller than 44px`);
     }
 
