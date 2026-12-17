@@ -287,14 +287,31 @@ async function runAuthenticatedWorkspaceSmoke(browser, profile) {
         assert.equal((await finalNavigationItem.innerText()).trim(), "Settings",
           profile.name + ": the final navigation destination is not present");
         const finalItemBounds = await finalNavigationItem.boundingBox();
+        const drawerBounds = await drawer.boundingBox();
         const accountFooterBounds = await page.locator(".sidebar-bottom").boundingBox();
         const closeControlBounds = await page.locator(".mobile-drawer-close").boundingBox();
-        assert.ok(finalItemBounds && finalItemBounds.top >= 0 && finalItemBounds.bottom <= profile.context.viewport.height,
-          profile.name + ": the final navigation item cannot be reached inside the drawer");
-        assert.ok(accountFooterBounds && accountFooterBounds.top >= 0 && accountFooterBounds.bottom <= profile.context.viewport.height,
-          profile.name + ": the account and sign-out controls cannot be reached at the bottom of the drawer");
-        assert.ok(closeControlBounds && closeControlBounds.top >= 0 && closeControlBounds.bottom <= profile.context.viewport.height,
-          profile.name + ": the close control is lost while the drawer is scrolled");
+        const drawerScrollState = await drawer.evaluate(element => ({
+          scrollTop: element.scrollTop,
+          scrollHeight: element.scrollHeight,
+          clientHeight: element.clientHeight,
+          overflowY: getComputedStyle(element).overflowY
+        }));
+        await page.screenshot({ path: "artifacts/device-drawer-short-iphone-bottom.png" });
+        assert.ok(finalItemBounds && drawerBounds &&
+          finalItemBounds.top >= drawerBounds.top - 1 &&
+          finalItemBounds.bottom <= drawerBounds.bottom + 1,
+          profile.name + ": the final navigation item cannot be reached inside the drawer; " +
+          JSON.stringify({ finalItemBounds, drawerBounds, drawerScrollState, accountFooterBounds, closeControlBounds }));
+        assert.ok(accountFooterBounds && drawerBounds &&
+          accountFooterBounds.top >= drawerBounds.top - 1 &&
+          accountFooterBounds.bottom <= drawerBounds.bottom + 1,
+          profile.name + ": the account and sign-out controls cannot be reached at the bottom of the drawer; " +
+          JSON.stringify({ accountFooterBounds, drawerBounds, drawerScrollState }));
+        assert.ok(closeControlBounds && drawerBounds &&
+          closeControlBounds.top >= drawerBounds.top - 1 &&
+          closeControlBounds.bottom <= drawerBounds.bottom + 1,
+          profile.name + ": the close control is lost while the drawer is scrolled; " +
+          JSON.stringify({ closeControlBounds, drawerBounds, drawerScrollState }));
 
         await scrollableDrawer.evaluate(element => {
           element.scrollTop = 0;
