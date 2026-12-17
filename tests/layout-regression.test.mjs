@@ -896,3 +896,19 @@ test("status and error notices announce outcomes to assistive technology", () =>
   assert.match(app, /role=\{kind === 'error' \? 'alert' : 'status'\}/);
   assert.match(app, /aria-live=\{kind === 'error' \? 'assertive' : 'polite'\}/);
 });
+
+
+test("device smoke suite validates authenticated workspace, inbox, channels and mobile dialogs", async () => {
+  const smokeSuite = await readFile(new URL("./device-smoke.mjs", import.meta.url), "utf8");
+  assert.match(smokeSuite, /const qaOrganization/);
+  assert.match(smokeSuite, /sb-device-test-auth-token/);
+  assert.match(smokeSuite, /await runAuthenticatedWorkspaceSmoke\\(browser, profile\\)/);
+  assert.match(smokeSuite, /One inbox for every channel\\./);
+  assert.match(smokeSuite, /Connect real customer channels\\./);
+  assert.match(smokeSuite, /channel-picker-dialog/);
+  assert.match(smokeSuite, /aria-modal/);
+  assert.match(smokeSuite, /document\\.body\\.style\\.overflow/);
+  assert.match(smokeSuite, /document\\.activeElement/);
+  assert.match(smokeSuite, /device-workspace-/);
+  assert.match(smokeSuite, /Unexpected request in isolated device smoke test/);
+});
