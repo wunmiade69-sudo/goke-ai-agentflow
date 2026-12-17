@@ -380,7 +380,7 @@ for (const profile of profiles) {
       viewportWidth: window.innerWidth,
       documentWidth: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth),
       cardWidth: document.querySelector(".auth-card")?.getBoundingClientRect().width ?? 0,
-      primaryButtonHeight: document.querySelector(".auth-card .button.primary")?.getBoundingClientRect().height ?? 0,
+      primaryButtonHeight: document.querySelector(".auth-card .auth-submit")?.getBoundingClientRect().height ?? 0,
       emailFontSize: getComputedStyle(document.querySelector('input[type="email"]')).fontSize,
       switchButtonHeight: document.querySelector(".auth-switch .text-button")?.getBoundingClientRect().height ?? 0
     }));
@@ -394,7 +394,7 @@ for (const profile of profiles) {
     const isPhone = profile.name.includes("mobile-") || profile.name.startsWith("ios-");
     if (isPhone) {
       assert.ok(Number.parseFloat(layout.emailFontSize) >= 16, `${profile.name}: input font-size is below iOS zoom threshold (${layout.emailFontSize})`);
-      assert.ok(layout.primaryButtonHeight >= 44, `${profile.name}: primary button is smaller than 44px`);
+      assert.ok(layout.primaryButtonHeight >= 44, `${profile.name}: auth submit button is ${layout.primaryButtonHeight}px; expected at least 44px`);
       assert.ok(layout.switchButtonHeight >= 44, `${profile.name}: auth switch target is smaller than 44px`);
     }
 
