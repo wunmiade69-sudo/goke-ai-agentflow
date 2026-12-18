@@ -52,6 +52,19 @@ type XMention = {
   createdAt: string;
   hasReply: boolean;
 };
+type XOperatorReport = {
+  action: "summary" | "queue";
+  account?: string;
+  periodDays?: number;
+  inboundMentions?: number;
+  outboundRepliesAndPosts?: number;
+  pendingApprovals?: number;
+  lastSyncedAt?: string | null;
+  moreMentionsToSync?: boolean;
+  pendingCount?: number;
+  pendingActions?: Array<{ id: string; type: string; createdAt: string }>;
+  note?: string;
+};
 
 type Props = { organizationId: string; currentUserId: string; role: string };
 
@@ -106,6 +119,7 @@ export default function XEngagementPanel({ organizationId, currentUserId, role }
   const [savingPolicy, setSavingPolicy] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [operatorReport, setOperatorReport] = useState<XOperatorReport | null>(null);
 
   const selectedChannel = useMemo(
     () => channels.find((item) => item.id === channelId) ?? null,
@@ -150,12 +164,14 @@ export default function XEngagementPanel({ organizationId, currentUserId, role }
 
   async function loadInbox(selectedId: string) {
     if (!selectedId) {
+      setOperatorReport(null);
       setCommunity(null);
       setPolicy(null);
       setMentions([]);
       return;
     }
     setInboxLoading(true);
+    setOperatorReport(null);
     setError("");
     const foundCommunity = communities.find((item) => item.channel_id === selectedId) ?? null;
     setCommunity(foundCommunity);
@@ -273,6 +289,23 @@ export default function XEngagementPanel({ organizationId, currentUserId, role }
       await loadInbox(channelId);
     } catch (err) {
       setError(err instanceof Error ? err.message : "X mention sync failed.");
+    } finally {
+      setBusyAction("");
+    }
+  }
+
+  async function loadOperatorReport(action: "summary" | "queue") {
+    if (!selectedChannel || selectedChannel.status !== "connected") return;
+    setBusyAction("ops:" + action);
+    setError("");
+    setNotice("");
+    try {
+      const result = await gatewayClient().getXOperatorInsights(channelId, action);
+      if (!result.ok) throw new Error("X operator report could not be loaded.");
+      setOperatorReport(result);
+      setNotice(action === "summary" ? "X seven-day activity summary loaded from the protected operations endpoint." : "The read-only X approval queue is up to date.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "X operator report could not be loaded.");
     } finally {
       setBusyAction("");
     }
@@ -460,10 +493,44 @@ export default function XEngagementPanel({ organizationId, currentUserId, role }
               {busyAction === "sync" ? <LoaderCircle className="xeng-spin" size={14}/> : <RefreshCw size={14}/>}
               Sync mentions
             </button>
+            <button className="button ghost small" onClick={() => void loadOperatorReport("summary")} disabled={!selectedChannel || selectedChannel.status !== "connected" || community?.status !== "active" || busyAction.startsWith("ops:")}>
+              {busyAction === "ops:summary" ? <LoaderCircle className="xeng-spin" size={14}/> : null} 7-day summary
+            </button>
+            <button className="button ghost small" onClick={() => void loadOperatorReport("queue")} disabled={!selectedChannel || selectedChannel.status !== "connected" || community?.status !== "active" || busyAction.startsWith("ops:")}>
+              {busyAction === "ops:queue" ? <LoaderCircle className="xeng-spin" size={14}/> : null} Approval queue
+            </button>
           </div>
 
           {selectedChannel?.status !== "connected" && <div className="xeng-alert warning"><AlertCircle size={16}/><span>This X channel is not connected. Reconnect it in Channels before synchronizing or publishing.</span></div>}
           {(community?.status === "paused" || community?.status === "disconnected") && <div className="xeng-alert warning"><AlertCircle size={16}/><span>This X community is paused or disconnected. Resume it in Community Operations before syncing or sending content.</span></div>}
+
+          {operatorReport && (
+            <section className="xeng-ops-report" aria-live="polite">
+              <div className="xeng-ops-report-heading">
+                <div><strong>{operatorReport.action === "summary" ? "X activity · last 7 days" : "X approval queue"}</strong><span>{operatorReport.account || accountName || "Connected X account"} · {operatorReport.note}</span></div>
+                <button className="button ghost tiny" type="button" onClick={() => setOperatorReport(null)}>Dismiss</button>
+              </div>
+              {operatorReport.action === "summary" ? (
+                <div className="xeng-ops-stats">
+                  <div><span>Recorded inbound mentions</span><strong>{operatorReport.inboundMentions ?? 0}</strong></div>
+                  <div><span>Recorded replies and posts</span><strong>{operatorReport.outboundRepliesAndPosts ?? 0}</strong></div>
+                  <div><span>Pending approvals</span><strong>{operatorReport.pendingApprovals ?? 0}</strong></div>
+                  <div><span>Last synced</span><strong>{operatorReport.lastSyncedAt ? formatDate(operatorReport.lastSyncedAt) : "Not recorded"}</strong></div>
+                </div>
+              ) : (
+                <>
+                  <div className="xeng-queue-count"><strong>{operatorReport.pendingCount ?? 0}</strong><span>pending action(s)</span></div>
+                  {(operatorReport.pendingActions ?? []).length ? (
+                    <div className="xeng-queue-list">
+                      {operatorReport.pendingActions!.map((item) => <div key={item.id}><span><strong>{item.type.replace(/_/g, " ")}</strong><small>{formatDate(item.createdAt)}</small></span><code>{item.id}</code></div>)}
+                    </div>
+                  ) : <p className="xeng-queue-empty">No actions are waiting for approval.</p>}
+                  <small className="xeng-queue-note">Read-only queue. Use the existing review controls to approve or send an action.</small>
+                </>
+              )}
+              {operatorReport.moreMentionsToSync && <p className="xeng-queue-note">Additional mention pages remain. Use Sync mentions to continue safely.</p>}
+            </section>
+          )}
 
           {community && (
             <div className="xeng-permissions">
