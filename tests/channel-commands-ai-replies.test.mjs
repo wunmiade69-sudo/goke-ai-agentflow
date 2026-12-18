@@ -108,4 +108,8 @@ test("Customer replies always include tenant-scoped business profile and approve
   assert.match(agentChat, /\.eq\('organization_id', organizationId\)/);
   assert.match(agentChat, /\.or\('agent_id\.is\.null,agent_id\.eq\.' \+ agentId\)/);
   assert.match(agentChat, /knowledge \? 'RETRIEVED BUSINESS KNOWLEDGE/);
+  const app = await read("src/App.tsx");
+  assert.match(app, /product and service catalogue/);
+  assert.match(app, /prices, stock or availability/);
+  assert.match(app, /Business profile; product\/service names/);
 });
