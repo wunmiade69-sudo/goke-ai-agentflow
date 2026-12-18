@@ -88,3 +88,9 @@
   .developer-workspace-tabs{display:grid;grid-template-columns:1fr 1fr}
   .developer-workspace-tabs button{justify-content:flex-start;padding:9px 10px}
 }
+
+.developer-access-scope{display:flex;align-items:flex-start;gap:10px;margin-top:12px;padding:12px 14px;border:1px solid var(--line);border-radius:11px;background:#f8fafc;color:var(--muted);font-size:10px;line-height:1.6;cursor:pointer}
+.developer-access-scope input{width:16px;height:16px;flex:0 0 auto;margin-top:2px;accent-color:#1bbbd4}
+.developer-access-scope span{display:grid;gap:4px;min-width:0}
+.developer-access-scope strong{color:var(--ink);font-size:11px}
+.developer-access-scope small{font-size:10px;line-height:1.55}

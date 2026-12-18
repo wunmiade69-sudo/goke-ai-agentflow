@@ -16,6 +16,7 @@ type JsonRpc = { jsonrpc?: string; id?: string | number | null; method?: string;
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: cors });
 const rpcError = (id: unknown, code: number, message: string) => json({ jsonrpc: "2.0", id: id ?? null, error: { code, message } });
 const asText = (value: unknown, max = 4000) => String(value ?? "").trim().slice(0, max);
+const CONNECTOR_SCOPE_ALLOWLIST = new Set(["project:read", "tasks:write", "events:write"]);
 
 const skillLibrary: Record<string, { name: string; description: string; instructions: string }> = {
   "project-planning": {
@@ -194,6 +195,14 @@ async function createConnectorToken(req: Request, body: any) {
   const projectId = asText(body.projectId, 64);
   const provider = ["opencode", "codex", "claude_code", "other"].includes(body.provider) ? body.provider : "other";
   const label = asText(body.label || "Coding agent", 80);
+  const requestedScopes = Array.isArray(body.scopes) ? body.scopes : ["project:read"];
+  if (requestedScopes.length > CONNECTOR_SCOPE_ALLOWLIST.size || requestedScopes.some((scope: unknown) => typeof scope !== "string" || !CONNECTOR_SCOPE_ALLOWLIST.has(scope))) {
+    return json({ error: "The requested connector permissions are invalid." }, 400);
+  }
+  const scopes = [...new Set(requestedScopes as string[])];
+  if (!scopes.includes("project:read") || scopes.includes("tasks:write") !== scopes.includes("events:write")) {
+    return json({ error: "A connector must include project:read, and task writes must include both tasks:write and events:write." }, 400);
+  }
   const { data: membership } = await admin.from("organization_members").select("role,status")
     .eq("organization_id", organizationId).eq("user_id", user.id).eq("status", "active").maybeSingle();
   if (!membership || !["owner", "admin"].includes(membership.role)) return json({ error: "Only a business owner or admin can create a project connector." }, 403);
@@ -205,10 +214,10 @@ async function createConnectorToken(req: Request, body: any) {
   const { error } = await admin.from("developer_agent_tokens").insert({
     organization_id: organizationId, project_id: projectId, created_by: user.id, label, provider,
     token_prefix: rawToken.slice(0, 18), token_hash: tokenHash,
-    scopes: ["project:read", "tasks:write", "events:write"]
+    scopes
   });
   if (error) return json({ error: "The connector could not be created. Try again." }, 500);
-  await writeEvent(project, null, "connector_created", label + " connected to this project.", "user", user.email ?? "Project admin", { provider });
+  await writeEvent(project, null, "connector_created", label + " connected to this project.", "user", user.email ?? "Project admin", { provider, scopes });
   return json({ ok: true, token: rawToken, tokenPrefix: rawToken.slice(0, 18), provider, projectName: project.name });
 }
 async function manageConnectorTokens(req: Request, body: any) {
@@ -224,7 +233,7 @@ async function manageConnectorTokens(req: Request, body: any) {
   if (!project) return json({ error: "Project not found in this business account." }, 404);
   if (body.action === "list_tokens") {
     const { data, error } = await admin.from("developer_agent_tokens")
-      .select("id,label,provider,token_prefix,created_at,last_used_at,revoked_at")
+      .select("id,label,provider,token_prefix,scopes,created_at,last_used_at,revoked_at")
       .eq("project_id", projectId).eq("organization_id", organizationId).order("created_at", { ascending: false });
     if (error) return json({ error: "Project connectors could not be loaded." }, 500);
     return json({ ok: true, tokens: data ?? [] });
@@ -532,7 +541,7 @@ async function main(req: Request) {
     if (!project) return json({ error: "Project not found in this business account." }, 404);
     if (body.action === "list_tokens") {
       const { data, error } = await admin.from("developer_agent_tokens")
-        .select("id,label,provider,token_prefix,created_at,last_used_at,revoked_at")
+        .select("id,label,provider,token_prefix,scopes,created_at,last_used_at,revoked_at")
         .eq("organization_id", organizationId).eq("project_id", projectId).order("created_at", { ascending: false });
       if (error) return json({ error: "Project connectors could not be loaded." }, 500);
       return json({ ok: true, tokens: data ?? [] });
@@ -568,7 +577,14 @@ async function main(req: Request) {
     } });
   }
   if (rpc.method === "ping") return json({ jsonrpc: "2.0", id: rpc.id ?? null, result: {} });
-  if (rpc.method === "tools/list") return json({ jsonrpc: "2.0", id: rpc.id ?? null, result: { tools: toolDefinitions } });
+  if (rpc.method === "tools/list") {
+    const scopes = Array.isArray(ctx.token.scopes) ? ctx.token.scopes : [];
+    const readOnlyTools = new Set(["list_skills", "load_skill", "research_web", "get_project_context", "list_project_tasks"]);
+    const canRead = scopes.includes("project:read");
+    const canWrite = scopes.includes("tasks:write") && scopes.includes("events:write");
+    const visibleTools = toolDefinitions.filter((tool) => readOnlyTools.has(tool.name) ? canRead : canWrite);
+    return json({ jsonrpc: "2.0", id: rpc.id ?? null, result: { tools: visibleTools } });
+  }
   if (rpc.method === "tools/call") {
     const name = asText(rpc.params?.name, 100);
     const args = rpc.params?.arguments ?? {};
