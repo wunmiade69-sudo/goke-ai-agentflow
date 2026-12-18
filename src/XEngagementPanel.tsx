@@ -428,7 +428,7 @@ export default function XEngagementPanel({ organizationId, currentUserId, role }
   if (role !== "owner" && role !== "admin") return null;
 
   return (
-    <section className="panel xeng-panel">
+    <section id="x-engagement-panel" className="panel xeng-panel">
       <div className="xeng-heading">
         <div>
           <div className="eyebrow">X COMMUNITY OPERATIONS</div>
