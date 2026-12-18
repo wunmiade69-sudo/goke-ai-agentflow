@@ -7,7 +7,7 @@ test("Business Knowledge explains expired plans and directs owners to billing", 
   assert.match(app, /trial_expires_at\?\: string \| null/);
   assert.match(app, /current_period_end,trial_expires_at/);
   assert.match(app, /plan has expired\|subscription\.\*expired\|trial\.\*expired/i);
-  assert.match(app, /Your .* plan has expired/);
+  assert.match(app, /setKnowledgeFormError\(\x27Your \x27 \+ pretty\(subscription\?\.plan_code/);
   assert.match(app, /Renew or upgrade your plan in Plan & billing/);
   assert.match(app, /Open Plan &amp; billing/);
   assert.match(app, /setPage\('usage'\)/);
