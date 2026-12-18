@@ -3291,7 +3291,7 @@ async function xOperatorInsights(req: Request): Promise<Response> {
     return json({ error: "Please wait before requesting another X operations report." }, 429);
   }
   const since = new Date(Date.now() - 7 * 86400000).toISOString();
-  const [inbound, outbound, pending] = await Promise.all([
+  const [inbound, outbound, pending, pendingCount] = await Promise.all([
     admin.from("messages").select("id", { count: "exact", head: true })
       .eq("organization_id", context.channel.organization_id)
       .eq("provider", "x").eq("direction", "inbound").gte("created_at", since),
@@ -3301,9 +3301,12 @@ async function xOperatorInsights(req: Request): Promise<Response> {
     admin.from("community_action_jobs").select("id,action_type,created_at")
       .eq("organization_id", context.channel.organization_id)
       .eq("community_id", context.community.id).eq("status", "pending_approval")
-      .order("created_at", { ascending: true }).limit(20)
+      .order("created_at", { ascending: true }).limit(20),
+    admin.from("community_action_jobs").select("id", { count: "exact", head: true })
+      .eq("organization_id", context.channel.organization_id)
+      .eq("community_id", context.community.id).eq("status", "pending_approval")
   ]);
-  if (inbound.error || outbound.error || pending.error) {
+  if (inbound.error || outbound.error || pending.error || pendingCount.error) {
     return json({ error: "X operations data could not be loaded. Refresh and try again." }, 503);
   }
   const settings = context.channel.settings && typeof context.channel.settings === "object"
@@ -3313,7 +3316,7 @@ async function xOperatorInsights(req: Request): Promise<Response> {
       ok: true,
       action: "queue",
       account: "@" + safeString((await getCredentials(context.channel.id))?.x_username, 100).replace(/^@/, ""),
-      pendingCount: pending.data?.length ?? 0,
+      pendingCount: pendingCount.count ?? 0,
       pendingActions: (pending.data ?? []).map((job: any) => ({
         id: job.id,
         type: safeString(job.action_type, 60),
@@ -3329,7 +3332,7 @@ async function xOperatorInsights(req: Request): Promise<Response> {
     periodDays: 7,
     inboundMentions: inbound.count ?? 0,
     outboundRepliesAndPosts: outbound.count ?? 0,
-    pendingApprovals: pending.data?.length ?? 0,
+    pendingApprovals: pendingCount.count ?? 0,
     lastSyncedAt: safeString(settings.x_last_sync_at, 40) || null,
     moreMentionsToSync: Boolean(settings.x_sync_next_token || settings.x_sync_pending_latest_id),
     note: "Counts reflect messages recorded by AgentFlow, not total X account analytics."
