@@ -18,7 +18,7 @@ test("Community Operations renders Telegram commands and shortcuts to live X and
     "/verify_submission", "/reject_submission", "/moderation", "/approve_moderation"
   ]) assert.ok(menu.includes(command), "missing visual command " + command);
   assert.match(menu, /navigator\.clipboard\.writeText/);
-  assert.match(menu, /authorised operator account/);
+  assert.match(menu, /authorised Telegram operator account/);
   assert.match(menu, /Open X controls/);
   assert.match(menu, /Open WhatsApp controls/);
   assert.match(menu, /x-engagement-panel/);
@@ -33,8 +33,10 @@ test("X exposes real owner-operated insights, AI drafts and explicitly approved 
     read("reference-modules/ai-identity-and-channels/src/lib/agentflow-channel-client.ts"),
     read("supabase/functions/agentflow-channel-gateway/index.ts")
   ]);
-  assert.match(panel, /summary/);
-  assert.match(panel, /queue/);
+  assert.match(panel, /7-day summary/);
+  assert.match(panel, /Approval queue/);
+  assert.match(panel, /getXOperatorInsights/);
+  assert.match(client, /"x-ops"/);
   assert.match(panel, /generateXReplyDraft/);
   assert.match(panel, /Send approved reply/);
   assert.match(panel, /Publish post/);
