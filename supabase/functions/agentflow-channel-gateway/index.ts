@@ -1360,6 +1360,131 @@ async function sendTelegramCommunityMessage(token: string, chatId: string | numb
     ...(replyMarkup ? { reply_markup: replyMarkup } : {})
   });
 }
+function telegramVerificationChallenge() {
+  const kinds = ["math", "reasoning", "visual"] as const;
+  const kind = kinds[Math.floor(Math.random() * kinds.length)];
+  const options: string[] = [];
+  let prompt = "";
+  let answer = 0;
+  if (kind === "math") {
+    const a = 7 + Math.floor(Math.random() * 18), b = 3 + Math.floor(Math.random() * 19);
+    const correct = a + b;
+    options.push(String(correct), String(correct + 2), String(Math.max(1, correct - 3)), String(correct + 5));
+    answer = 0;
+    prompt = "Human check: solve " + a + " + " + b + ". Tap the correct answer.";
+  } else if (kind === "reasoning") {
+    const questions = [
+      { q: "Which one is a fruit?", a: ["Carrot", "Apple", "Potato", "Onion"], n: 1 },
+      { q: "Which one can fly?", a: ["Stone", "Chair", "Bird", "Book"], n: 2 },
+      { q: "Which number is even?", a: ["7", "9", "11", "12"], n: 3 }
+    ];
+    const selected = questions[Math.floor(Math.random() * questions.length)];
+    prompt = "Human check: " + selected.q + " Tap one answer.";
+    options.push(...selected.a); answer = selected.n;
+  } else {
+    const correct = Math.floor(Math.random() * 4);
+    const shapes = ["circle", "square", "triangle", "diamond"];
+    const tiles = Array.from({ length: 4 }, (_, i) => i === correct ? "triangle" : shapes[(i + Math.floor(Math.random() * 3)) % shapes.length]);
+    if (tiles.filter(x => x === "triangle").length !== 1) {
+      for (let i = 0; i < 4; i++) if (i !== correct) tiles[i] = ["circle", "square", "diamond"][i % 3];
+    }
+    prompt = "Human check: look at the picture. Which tile contains the only triangle?";
+    options.push("A", "B", "C", "D"); answer = correct;
+    return { kind, prompt, options, answer, svg: telegramVerificationSvg(tiles) };
+  }
+  const correctValue = options[answer];
+  for (let i = options.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [options[i], options[j]] = [options[j], options[i]]; }
+  answer = options.indexOf(correctValue);
+  return { kind, prompt, options, answer, svg: null as string | null };
+}
+function telegramVerificationSvg(tiles: string[]): string {
+  const shapes = tiles.map((shape, i) => {
+    const x = 18 + (i % 2) * 152, y = 18 + Math.floor(i / 2) * 112;
+    const cx = x + 66, cy = y + 43;
+    const mark = shape === "triangle"
+      ? '<polygon points="' + cx + ',' + (cy - 25) + ' ' + (cx - 27) + ',' + (cy + 23) + ' ' + (cx + 27) + ',' + (cy + 23) + '" fill="#2563eb"/>'
+      : shape === "circle" ? '<circle cx="' + cx + '" cy="' + cy + '" r="23" fill="#0f766e"/>'
+      : shape === "diamond" ? '<polygon points="' + cx + ',' + (cy - 27) + ' ' + (cx + 27) + ',' + cy + ' ' + cx + ',' + (cy + 27) + ' ' + (cx - 27) + ',' + cy + '" fill="#c2410c"/>'
+      : '<rect x="' + (cx - 23) + '" y="' + (cy - 23) + '" width="46" height="46" rx="4" fill="#7c3aed"/>';
+    return '<rect x="' + x + '" y="' + y + '" width="132" height="92" rx="12" fill="#f1f5f9" stroke="#cbd5e1"/><text x="' + cx + '" y="' + (y + 17) + '" font-size="12" text-anchor="middle" fill="#334155">' + String.fromCharCode(65 + i) + '</text>' + mark;
+  }).join("");
+  return '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240" viewBox="0 0 320 240"><rect width="320" height="240" rx="18" fill="#ffffff"/>' + shapes + '</svg>';
+}
+async function sendTelegramVerificationPhoto(token: string, chatId: string | number, caption: string, svg: string, replyMarkup: Record<string, unknown>): Promise<any> {
+  const response = await fetch("https://api.telegram.org/bot" + token + "/sendPhoto", {
+    method: "POST",
+    body: (() => { const form = new FormData(); form.append("chat_id", String(chatId)); form.append("caption", caption); form.append("reply_markup", JSON.stringify(replyMarkup)); form.append("photo", new Blob([svg], { type: "image/svg+xml" }), "human-check.svg"); return form; })(),
+    signal: AbortSignal.timeout(12000)
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || data.ok !== true) throw new Error(safeString(data.description, 300) || "Telegram verification image could not be sent.");
+  return data.result;
+}
+async function startTelegramHumanVerification(channel: Channel, community: TelegramCommunity, token: string, chatId: string | number, user: any, joinRequest: boolean, privateChatId?: string | number): Promise<void> {
+  const policy = await getTelegramCommunityPolicy(community.id);
+  if (policy?.verification_enabled !== true) return;
+  const userId = String(user?.id ?? "");
+  if (!userId || user?.is_bot === true) return;
+  const now = new Date();
+  await admin.from("community_telegram_verifications").update({ status: "expired" })
+    .eq("community_id", community.id).eq("telegram_user_id", userId).eq("status", "pending");
+  const challenge = telegramVerificationChallenge();
+  const ttl = Math.min(1800, Math.max(60, Number(policy.verification_timeout_seconds ?? 300)));
+  const maxAttempts = Math.min(5, Math.max(1, Number(policy.verification_max_attempts ?? 3)));
+  const { data: row, error } = await admin.from("community_telegram_verifications").insert({
+    organization_id: channel.organization_id, community_id: community.id, channel_id: channel.id,
+    telegram_chat_id: String(chatId), telegram_user_id: userId, challenge_type: challenge.kind,
+    answer_index: challenge.answer, max_attempts: maxAttempts, expires_at: new Date(now.getTime() + ttl * 1000).toISOString(),
+    status: "pending", join_request: joinRequest
+  }).select("id").single();
+  if (error || !row) { console.error("Telegram verification challenge could not be stored:", error?.message); return; }
+  const buttons = challenge.options.map((label, index) => ({ text: label, callback_data: "verify:" + row.id + ":" + index }));
+  const markup = { inline_keyboard: [buttons.slice(0, 2), buttons.slice(2)] };
+  const destination = joinRequest ? (privateChatId ?? userId) : chatId;
+  const name = safeString(user.first_name ?? user.username ?? "new member", 80);
+  const caption = "Welcome " + name + "! " + challenge.prompt + "\nYou have " + Math.round(ttl / 60) + " minute(s) and " + maxAttempts + " attempt(s).";
+  try {
+    let sent: any;
+    if (challenge.svg) sent = await sendTelegramVerificationPhoto(token, destination, caption, challenge.svg, markup);
+    else sent = await telegramApi(token, "sendMessage", { chat_id: destination, text: caption, reply_markup: markup, disable_web_page_preview: true });
+    await admin.from("community_telegram_verifications").update({ telegram_message_id: Number(sent.message_id) }).eq("id", row.id);
+  } catch (error) {
+    await admin.from("community_telegram_verifications").update({ status: "failed" }).eq("id", row.id);
+    console.error("Telegram verification delivery failed:", error instanceof Error ? error.message : "unknown");
+  }
+}
+async function handleTelegramVerificationCallback(channel: Channel, token: string, callback: any, callbackData: string): Promise<boolean> {
+  const match = callbackData.match(/^verify:([0-9a-f-]{36}):(\\d)$/i);
+  if (!match) return false;
+  const [, challengeId, selected] = match;
+  const userId = String(callback.from?.id ?? "");
+  const { data: challenge } = await admin.from("community_telegram_verifications").select("*")
+    .eq("id", challengeId).eq("channel_id", channel.id).eq("telegram_user_id", userId).eq("status", "pending").maybeSingle();
+  if (!challenge) { await answerTelegramCallback(token, String(callback.id), "This challenge is no longer active."); return true; }
+  if (new Date(challenge.expires_at).getTime() <= Date.now()) {
+    await admin.from("community_telegram_verifications").update({ status: "expired" }).eq("id", challenge.id);
+    await answerTelegramCallback(token, String(callback.id), "Challenge expired. Ask an admin to let you try again.");
+    return true;
+  }
+  if (Number(selected) !== Number(challenge.answer_index)) {
+    const attempts = Number(challenge.attempts ?? 0) + 1;
+    const failed = attempts >= Number(challenge.max_attempts);
+    await admin.from("community_telegram_verifications").update({ attempts, status: failed ? "failed" : "pending" }).eq("id", challenge.id);
+    await answerTelegramCallback(token, String(callback.id), failed ? "Verification failed. Contact a community admin." : "Not quite. Try again.");
+    if (failed) await telegramApi(token, "sendMessage", { chat_id: challenge.join_request ? (callback.from.id) : challenge.telegram_chat_id, text: "Verification attempts exhausted. Your access remains restricted until an admin reviews it." }).catch(() => undefined);
+    return true;
+  }
+  const { data: claimed } = await admin.from("community_telegram_verifications").update({ status: "verified", verified_at: new Date().toISOString() })
+    .eq("id", challenge.id).eq("status", "pending").select("id").maybeSingle();
+  if (!claimed) { await answerTelegramCallback(token, String(callback.id), "This challenge was already handled."); return true; }
+  if (challenge.join_request) {
+    await telegramApi(token, "approveChatJoinRequest", { chat_id: challenge.telegram_chat_id, user_id: userId });
+  } else {
+    await telegramApi(token, "restrictChatMember", { chat_id: challenge.telegram_chat_id, user_id: userId, permissions: { can_send_messages: true } });
+  }
+  await answerTelegramCallback(token, String(callback.id), "Verified! Welcome to the community.");
+  return true;
+}
 async function answerTelegramCallback(token: string, callbackId: string, message: string): Promise<void> {
   try {
     await telegramApi(token, "answerCallbackQuery", { callback_query_id: callbackId, text: message.slice(0, 180), show_alert: false });
