@@ -135,6 +135,10 @@ export class AgentflowGatewayClient {
     }>("x-sync", { channelId });
   }
 
+  generateXReplyDraft(input: { channelId: string; tweetId: string; confirmedOptIn: boolean }) {
+    return this.authorizedPost<{ ok: boolean; draft: string; provider: string; model: string }>("x-ai-draft", input);
+  }
+
   replyToXMention(input: {
     channelId: string;
     tweetId: string;
