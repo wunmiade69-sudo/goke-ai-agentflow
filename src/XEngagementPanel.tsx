@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
-  AlertCircle, CheckCircle2, ExternalLink, Flag, LoaderCircle, MessageSquare,
+  AlertCircle, CheckCircle2, ExternalLink, Flag, LoaderCircle, MessageSquare, Sparkles,
   RefreshCw, Send, ShieldCheck, X
 } from "lucide-react";
 import { supabase } from "./lib/supabase";
@@ -327,10 +327,34 @@ export default function XEngagementPanel({ organizationId, currentUserId, role }
     } else {
       setPolicy(next);
       setNotice(field === "reply_comments"
-        ? (value ? "Manual X replies are enabled. Each response still requires an owner/admin action and an opt-in confirmation." : "Manual X replies are disabled.")
+        ? (value ? "AI-assisted X reply drafts and owner-approved replies are enabled. Each response still requires explicit opt-in and an owner/admin send action." : "X replies and AI drafting are disabled.")
         : (value ? "Manual X publishing is enabled. Each post still requires explicit confirmation." : "Manual X publishing is disabled."));
     }
     setSavingPolicy("");
+  }
+
+  async function generateAiReplyDraft(mention: XMention) {
+    if (!optInConfirmed[mention.tweetId]) {
+      setError("Confirm that this person wants a response before generating an AI draft.");
+      return;
+    }
+    setBusyAction("ai-draft:" + mention.tweetId);
+    setError("");
+    setNotice("");
+    try {
+      const result = await gatewayClient().generateXReplyDraft({
+        channelId,
+        tweetId: mention.tweetId,
+        confirmedOptIn: true
+      });
+      if (!result.ok || !result.draft?.trim()) throw new Error("The AI did not return a usable reply draft.");
+      setReplyDrafts((old) => ({ ...old, [mention.tweetId]: result.draft }));
+      setNotice("Business-aware AI reply drafted from the agent's trusted knowledge. Review and edit it before sending.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "The AI reply draft could not be generated.");
+    } finally {
+      setBusyAction("");
+    }
   }
 
   async function sendManualReply(event: FormEvent, mention: XMention) {
@@ -409,7 +433,7 @@ export default function XEngagementPanel({ organizationId, currentUserId, role }
         <div>
           <div className="eyebrow">X COMMUNITY OPERATIONS</div>
           <h2>Mentions, replies and publishing</h2>
-          <p>X activity is reviewed by a human administrator. Goke does not automatically generate or send AI replies.</p>
+          <p>Goke can draft replies using your approved business knowledge. An owner/admin reviews, edits and explicitly sends each response.</p>
         </div>
         <div className="xeng-heading-icon"><MessageSquare size={21}/></div>
       </div>
@@ -456,7 +480,7 @@ export default function XEngagementPanel({ organizationId, currentUserId, role }
                 <input type="checkbox" checked={policy?.enabled === true} disabled={savingPolicy === "enabled"} onChange={(event) => void updatePermission("enabled", event.target.checked)}/>
               </label>
               <label className="xeng-toggle">
-                <span><strong>Allow manual replies</strong><small>Each reply requires a typed message and explicit opt-in confirmation.</small></span>
+                <span><strong>Allow AI-assisted replies</strong><small>AI drafts use trusted business knowledge; an owner/admin must approve and send each reply.</small></span>
                 <input type="checkbox" checked={canReply} disabled={savingPolicy === "reply_comments"} onChange={(event) => void updatePermission("reply_comments", event.target.checked)}/>
               </label>
               <label className="xeng-toggle">
@@ -470,7 +494,7 @@ export default function XEngagementPanel({ organizationId, currentUserId, role }
 
           <div className="xeng-section-title">
             <div><strong>Recent mentions</strong><span>{mentions.length} inbox items loaded · up to 100 mentions fetched per sync page</span></div>
-            <span className="xeng-human-badge"><ShieldCheck size={13}/> Human review only</span>
+            <span className="xeng-human-badge"><ShieldCheck size={13}/> AI-assisted · owner approved</span>
           </div>
 
           {inboxLoading ? <div className="xeng-empty"><LoaderCircle className="xeng-spin" size={18}/>Loading mentions…</div> : !mentions.length ? (
@@ -488,11 +512,17 @@ export default function XEngagementPanel({ organizationId, currentUserId, role }
                     <div className="xeng-already-replied"><CheckCircle2 size={15}/> Reply activity is already recorded in this conversation. Check the X thread before sending another response.</div>
                   ) : (
                     <form className="xeng-reply-form" onSubmit={(event) => void sendManualReply(event, mention)}>
-                      <label>Write a reply yourself
+                      <div className="xeng-ai-draft-row">
+                        <button className="button ghost small" type="button" onClick={() => void generateAiReplyDraft(mention)} disabled={!canReply || selectedChannel?.status !== "connected" || !optInConfirmed[mention.tweetId] || busyAction === "ai-draft:" + mention.tweetId}>
+                          {busyAction === "ai-draft:" + mention.tweetId ? <LoaderCircle className="xeng-spin" size={14}/> : <Sparkles size={14}/>} Generate with business knowledge
+                        </button>
+                        <span>Uses the assigned agent, recent conversation and approved business knowledge.</span>
+                      </div>
+                      <label>Review and edit reply
                         <textarea
                           value={replyDrafts[mention.tweetId] ?? ""}
                           onChange={(event) => setReplyDrafts((old) => ({ ...old, [mention.tweetId]: event.target.value }))}
-                          placeholder="Write a short, relevant response. No AI reply is generated."
+                          placeholder="Generate a business-aware draft or write your own reply."
                           maxLength={260}
                           rows={3}
                           disabled={!canReply || selectedChannel?.status !== "connected"}
@@ -505,7 +535,7 @@ export default function XEngagementPanel({ organizationId, currentUserId, role }
                           I confirm this person explicitly requested or clearly indicated they want a response.
                         </label>
                         <button className="button primary small" type="submit" disabled={!canReply || !optInConfirmed[mention.tweetId] || !(replyDrafts[mention.tweetId] ?? "").trim() || busyAction === "reply:" + mention.tweetId}>
-                          {busyAction === "reply:" + mention.tweetId ? <LoaderCircle className="xeng-spin" size={14}/> : <Send size={14}/>} Send manual reply
+                          {busyAction === "reply:" + mention.tweetId ? <LoaderCircle className="xeng-spin" size={14}/> : <Send size={14}/>} Send approved reply
                         </button>
                       </div>
                       {!canReply && <small className="xeng-permission-hint">Enable “Allow manual replies” above before sending.</small>}
@@ -527,7 +557,7 @@ export default function XEngagementPanel({ organizationId, currentUserId, role }
           )}
 
           <form className="xeng-publish" onSubmit={publishPost}>
-            <div className="xeng-publish-heading"><div><strong>Publish a new X post</strong><span>Manually written content only. No AI drafting or background posting.</span></div><Send size={17}/></div>
+            <div className="xeng-publish-heading"><div><strong>Publish a new X post</strong><span>Owner/admin-written content only. Publishing always requires explicit confirmation.</span></div><Send size={17}/></div>
             <label>Post text
               <textarea value={postText} onChange={(event) => setPostText(event.target.value)} maxLength={260} rows={3} placeholder="Write the post to publish from the connected X account." disabled={!canPublish || selectedChannel?.status !== "connected"}/>
             </label>
