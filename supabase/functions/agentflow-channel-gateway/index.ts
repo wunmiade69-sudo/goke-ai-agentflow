@@ -3277,6 +3277,65 @@ async function xFlagMention(req: Request): Promise<Response> {
   return json({ ok: true, caseId: createdCase.id });
 }
 
+async function xOperatorInsights(req: Request): Promise<Response> {
+  const body = await req.json().catch(() => ({}));
+  const channelId = safeString(body.channelId, 64);
+  const action = safeString(body.action, 32).toLowerCase();
+  if (!["summary", "queue"].includes(action)) {
+    return json({ error: "Choose summary or queue." }, 400);
+  }
+  const loaded = await loadXOwnerContext(req, channelId);
+  if (!loaded.context) return loaded.response!;
+  const context = loaded.context;
+  if (!await rateLimit(context.channel.id, req, 10)) {
+    return json({ error: "Please wait before requesting another X operations report." }, 429);
+  }
+  const since = new Date(Date.now() - 7 * 86400000).toISOString();
+  const [inbound, outbound, pending] = await Promise.all([
+    admin.from("messages").select("id", { count: "exact", head: true })
+      .eq("organization_id", context.channel.organization_id)
+      .eq("provider", "x").eq("direction", "inbound").gte("created_at", since),
+    admin.from("messages").select("id", { count: "exact", head: true })
+      .eq("organization_id", context.channel.organization_id)
+      .eq("provider", "x").eq("direction", "outbound").gte("created_at", since),
+    admin.from("community_action_jobs").select("id,action_type,created_at")
+      .eq("organization_id", context.channel.organization_id)
+      .eq("community_id", context.community.id).eq("status", "pending_approval")
+      .order("created_at", { ascending: true }).limit(20)
+  ]);
+  if (inbound.error || outbound.error || pending.error) {
+    return json({ error: "X operations data could not be loaded. Refresh and try again." }, 503);
+  }
+  const settings = context.channel.settings && typeof context.channel.settings === "object"
+    ? context.channel.settings as Record<string, unknown> : {};
+  if (action === "queue") {
+    return json({
+      ok: true,
+      action: "queue",
+      account: "@" + safeString((await getCredentials(context.channel.id))?.x_username, 100).replace(/^@/, ""),
+      pendingCount: pending.data?.length ?? 0,
+      pendingActions: (pending.data ?? []).map((job: any) => ({
+        id: job.id,
+        type: safeString(job.action_type, 60),
+        createdAt: job.created_at
+      })),
+      note: "This queue is read-only. Approve or execute actions through the existing explicit owner controls."
+    });
+  }
+  return json({
+    ok: true,
+    action: "summary",
+    account: "@" + safeString((await getCredentials(context.channel.id))?.x_username, 100).replace(/^@/, ""),
+    periodDays: 7,
+    inboundMentions: inbound.count ?? 0,
+    outboundRepliesAndPosts: outbound.count ?? 0,
+    pendingApprovals: pending.data?.length ?? 0,
+    lastSyncedAt: safeString(settings.x_last_sync_at, 40) || null,
+    moreMentionsToSync: Boolean(settings.x_sync_next_token || settings.x_sync_pending_latest_id),
+    note: "Counts reflect messages recorded by AgentFlow, not total X account analytics."
+  });
+}
+
 async function xSync(req: Request): Promise<Response> {
   const user = await authenticate(req);
   if (!user) return json({ error: "Sign in to sync X mentions." }, 401);
@@ -3596,6 +3655,7 @@ async function main(req: Request): Promise<Response> {
   if (route === "x-connect" && req.method === "POST") return await xConnect(req);
   if (route === "x-callback" && req.method === "GET") return await xCallback(req, url);
   if (route === "x-sync" && req.method === "POST") return await xSync(req);
+  if (route === "x-ops" && req.method === "POST") return await xOperatorInsights(req);
   if (route === "x-reply" && req.method === "POST") return await xManualReply(req);
   if (route === "x-publish" && req.method === "POST") return await xManualPublish(req);
   if (route === "x-flag" && req.method === "POST") return await xFlagMention(req);
