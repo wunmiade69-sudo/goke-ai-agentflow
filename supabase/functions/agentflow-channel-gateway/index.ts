@@ -852,7 +852,7 @@ async function telegramOperatorTaskContext(
 }
 
 async function generateAgentReply(channel: Channel, message: string, conversationId: string, externalCustomerId = "", telegramChatType = ""): Promise<{ reply: string; provider: string; model: string; inputTokens: number; outputTokens: number; sources?: ChannelGroundingSource[]; searchQueries?: string[]; searchProvider?: string } | { error: string }> {
-  const { data: agent } = await admin.from("agents").select("id,name,model_provider,model_name,system_prompt,welcome_message,status,settings")
+  const { data: agent } = await admin.from("agents").select("id,name,description,model_provider,model_name,system_prompt,welcome_message,status,settings")
     .eq("id", channel.agent_id).eq("organization_id", channel.organization_id).maybeSingle();
   if (!agent || agent.status !== "active") return { error: "This channel's AI agent is currently unavailable." };
   const provider = String(agent.model_provider ?? "");
@@ -909,9 +909,13 @@ async function generateAgentReply(channel: Channel, message: string, conversatio
   if (history.length && history[history.length - 1].role === "user" && String(history[history.length - 1].content ?? "") === message) {
     history = history.slice(0, -1);
   }
-  const knowledge = enabledAgentSkills.has("document-reading")
-    ? (knowledgeRows ?? []).map((item: any) => "## " + safeString(item.title, 120) + "\n" + safeString(item.content, 3000)).join("\n\n").slice(0, 10000)
-    : "";
+  const knowledge = (knowledgeRows ?? [])
+    .map((item: any) => "## " + safeString(item.title, 120) + "\n" + safeString(item.content, 3000))
+    .join("\n\n").slice(0, 10000);
+  const businessProfileContext = [
+    agent.description ? "Business/agent profile: " + safeString(agent.description, 1600) : "",
+    agent.welcome_message ? "Configured welcome example (use only when a greeting is appropriate): " + safeString(agent.welcome_message, 600) : ""
+  ].filter(Boolean).join("\n");
   const { data: organization } = await admin.from("organizations").select("name").eq("id", channel.organization_id).maybeSingle();
   const identityPrompt = buildChannelIdentityPrompt(agent, String(organization?.name ?? ""), channel.channel_type);
   const channelSettings = channel.settings && typeof channel.settings === "object" ? channel.settings as Record<string, unknown> : {};
@@ -958,6 +962,8 @@ async function generateAgentReply(channel: Channel, message: string, conversatio
       : "INTERNAL ACCESS: Public Telegram senders are customers, not staff. Do not search CRM records or create internal actions unless their Telegram numeric user ID is in the channel's authorised operator list."
   ].filter(Boolean).join("\n\n");
   const system = String(agent.system_prompt ?? "You are a helpful business assistant.")
+    + (businessProfileContext ? "\n\nBUSINESS PROFILE:\n" + businessProfileContext : "")
+    + "\n\nBUSINESS INFORMATION, PRODUCTS, SERVICES AND POLICY KNOWLEDGE: Use the trusted business knowledge below as the source of truth for this business's offerings, prices, stock, service details, opening hours, booking rules, delivery, returns and customer instructions. Answer with relevant specifics when supported. If a detail is missing, ambiguous or potentially outdated, say so and ask one focused follow-up or direct the customer to the business; never guess."
     + "\n\n" + identityPrompt
     + "\n\n" + capabilityContext
     + "\n\n" + channelContext
