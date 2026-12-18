@@ -33,6 +33,8 @@ export default function DeveloperCoachPanel({
     let cancelled = false;
     async function loadHistory() {
       setMessages([]);
+      setLoadingHistory(false);
+      setNotice("");
       if (!project.coach_conversation_id) return;
       setLoadingHistory(true);
       const { data, error } = await supabase.from("messages")
