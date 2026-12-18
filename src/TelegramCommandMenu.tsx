@@ -59,8 +59,8 @@ export default function TelegramCommandMenu() {
     <section className="panel tcmd-panel" aria-labelledby="telegram-command-title">
       <div className="tcmd-heading">
         <div>
-          <div className="eyebrow">TELEGRAM OPERATOR MENU</div>
-          <h2 id="telegram-command-title">Community commands</h2>
+          <div className="eyebrow">CHANNEL COMMAND CENTER</div>
+          <h2 id="telegram-command-title">Commands & actions</h2>
           <p>Telegram slash commands plus shortcuts to the connected X and WhatsApp actions. Every shortcut opens the real, permission-checked dashboard controls.</p>
         </div>
         <div className="tcmd-heading-icon"><MessageCircle size={21}/></div>
