@@ -94,3 +94,30 @@
 .developer-access-scope span{display:grid;gap:4px;min-width:0}
 .developer-access-scope strong{color:var(--ink);font-size:11px}
 .developer-access-scope small{font-size:10px;line-height:1.55}
+
+.developer-coach-panel{display:grid;gap:15px}
+.developer-coach-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:14px}
+.developer-coach-heading>div{display:grid;gap:7px;min-width:0}
+.developer-coach-heading .eyebrow{display:flex;align-items:center;gap:6px}
+.developer-coach-heading h3{margin:0;font-size:17px}
+.developer-coach-heading p{margin:0;max-width:720px;color:var(--muted);font-size:11px;line-height:1.7}
+.developer-coach-assignment{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:12px;padding:14px;border:1px solid var(--line);border-radius:12px;background:#fafbfd}
+.developer-coach-assignment label{display:grid;gap:6px;color:var(--muted);font-size:10px}
+.developer-coach-assignment select{width:100%;min-height:40px;padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:#fff;color:var(--ink)}
+.developer-coach-assurance{grid-column:1/-1;display:flex;align-items:flex-start;gap:8px;color:var(--muted);font-size:10px;line-height:1.6}
+.developer-coach-assurance svg{flex:0 0 auto;color:#43816a}
+.developer-coach-context{display:grid;gap:3px;padding:4px 2px}
+.developer-coach-context strong{font-size:11px;color:var(--ink)}
+.developer-coach-context span{font-size:10px;color:var(--muted);overflow-wrap:anywhere}
+.developer-coach-messages{display:grid;align-content:start;gap:12px;min-height:260px;max-height:520px;overflow-y:auto;padding:14px;border:1px solid var(--line);border-radius:12px;background:#f8fafc}
+.developer-coach-message{display:grid;gap:5px;max-width:min(88%,760px);padding:11px 13px;border-radius:12px;background:#fff;border:1px solid var(--line)}
+.developer-coach-message.user{justify-self:end;background:#eef8fc;border-color:#d8eaf0}
+.developer-coach-message>span{font-size:9px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#6d7c8b}
+.developer-coach-message p{margin:0;color:var(--ink);font-size:11px;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere}
+.developer-coach-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-height:220px;text-align:center;color:var(--muted);font-size:10px;line-height:1.6}
+.developer-coach-empty strong{color:var(--ink);font-size:12px}
+.developer-coach-typing{justify-self:start;color:#59778a;font-size:10px}
+.developer-coach-compose{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:10px}
+.developer-coach-compose textarea{width:100%;min-height:74px;resize:vertical;padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink);font:inherit;font-size:11px;line-height:1.6}
+.developer-coach-notice{padding:10px 12px;border-radius:9px;background:#f2f6fa;color:#586a7d;font-size:10px;line-height:1.6}
+@media(max-width:650px){.developer-coach-heading{display:grid}.developer-coach-assignment{grid-template-columns:1fr}.developer-coach-assurance{grid-column:auto}.developer-coach-compose{grid-template-columns:1fr}.developer-coach-compose .button{justify-self:stretch}.developer-coach-message{max-width:100%}}
