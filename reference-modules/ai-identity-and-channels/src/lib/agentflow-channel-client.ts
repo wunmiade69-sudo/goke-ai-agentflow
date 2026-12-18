@@ -152,7 +152,7 @@ export class AgentflowGatewayClient {
     }>("x-ops", { channelId, action });
   }
 
-  generateXReplyDraft(input: { channelId: string; tweetId: string; confirmedOptIn: boolean })
+  generateXReplyDraft(input: { channelId: string; tweetId: string; confirmedOptIn: boolean }) {
     return this.authorizedPost<{ ok: boolean; draft: string; provider: string; model: string }>("x-ai-draft", input);
   }
 
