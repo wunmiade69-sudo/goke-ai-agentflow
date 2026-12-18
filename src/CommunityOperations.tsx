@@ -142,7 +142,7 @@ export default function CommunityOperations({organizationId,role,currentUserId}:
       ['detect_spam','Detect suspicious activity','Flags repeated messages, flooding, scam patterns and suspicious links'],
       ['verification_enabled','Verify new Telegram members','Challenge new group members and channel join requests with math, reasoning or an image puzzle'],
       ['block_suspicious_links','Flag suspicious links','Create a moderation case when a member posts multiple links'],
-      ['auto_restrict_spammers','Auto-restrict high-confidence flooders','Temporarily mute repeated high-confidence flooders for 10 minutes'],
+      ['auto_restrict_spammers','Auto-restrict high-confidence flooders','Temporarily mute repeat flooders for 10 minutes; also enable Allow member restrictions'],
       ['delete_spam','Allow approved spam deletion','Required permission for message deletion'],
       ['auto_delete_spam','Auto-delete high-confidence spam','Deletes only high-confidence spam when spam deletion is also allowed'],
       ['restrict_members','Allow member restrictions','Controls whether member restrictions are permitted'],
