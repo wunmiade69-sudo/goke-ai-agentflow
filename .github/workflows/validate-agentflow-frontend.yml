@@ -71,6 +71,9 @@ jobs:
       - name: Verify platform operating-cost ledger UI and access invariants
         run: node --test tests/platform-operating-cost-ledger-ui.test.mjs
 
+      - name: Verify dashboard commands and business-aware X reply safeguards
+        run: node --test tests/channel-commands-ai-replies.test.mjs
+
       - name: Install OpenCode workstation bridge dependency
         run: npm install --prefix tools/goke-remote-bridge --no-audit --no-fund
 

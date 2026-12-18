@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
-  AlertCircle, CheckCircle2, ExternalLink, Flag, LoaderCircle, MessageSquare,
+  AlertCircle, CheckCircle2, ExternalLink, Flag, LoaderCircle, MessageSquare, Sparkles,
   RefreshCw, Send, ShieldCheck, X
 } from "lucide-react";
 import { supabase } from "./lib/supabase";
@@ -51,6 +51,19 @@ type XMention = {
   content: string;
   createdAt: string;
   hasReply: boolean;
+};
+type XOperatorReport = {
+  action: "summary" | "queue";
+  account?: string;
+  periodDays?: number;
+  inboundMentions?: number;
+  outboundRepliesAndPosts?: number;
+  pendingApprovals?: number;
+  lastSyncedAt?: string | null;
+  moreMentionsToSync?: boolean;
+  pendingCount?: number;
+  pendingActions?: Array<{ id: string; type: string; createdAt: string }>;
+  note?: string;
 };
 
 type Props = { organizationId: string; currentUserId: string; role: string };
@@ -106,6 +119,7 @@ export default function XEngagementPanel({ organizationId, currentUserId, role }
   const [savingPolicy, setSavingPolicy] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [operatorReport, setOperatorReport] = useState<XOperatorReport | null>(null);
 
   const selectedChannel = useMemo(
     () => channels.find((item) => item.id === channelId) ?? null,
@@ -150,12 +164,14 @@ export default function XEngagementPanel({ organizationId, currentUserId, role }
 
   async function loadInbox(selectedId: string) {
     if (!selectedId) {
+      setOperatorReport(null);
       setCommunity(null);
       setPolicy(null);
       setMentions([]);
       return;
     }
     setInboxLoading(true);
+    setOperatorReport(null);
     setError("");
     const foundCommunity = communities.find((item) => item.channel_id === selectedId) ?? null;
     setCommunity(foundCommunity);
@@ -278,6 +294,23 @@ export default function XEngagementPanel({ organizationId, currentUserId, role }
     }
   }
 
+  async function loadOperatorReport(action: "summary" | "queue") {
+    if (!selectedChannel || selectedChannel.status !== "connected") return;
+    setBusyAction("ops:" + action);
+    setError("");
+    setNotice("");
+    try {
+      const result = await gatewayClient().getXOperatorInsights(channelId, action);
+      if (!result.ok) throw new Error("X operator report could not be loaded.");
+      setOperatorReport(result);
+      setNotice(action === "summary" ? "X seven-day activity summary loaded from the protected operations endpoint." : "The read-only X approval queue is up to date.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "X operator report could not be loaded.");
+    } finally {
+      setBusyAction("");
+    }
+  }
+
   async function updateCommunityStatus(status: "active" | "paused") {
     if (!community) return;
     setBusyAction("community-status");
@@ -327,10 +360,34 @@ export default function XEngagementPanel({ organizationId, currentUserId, role }
     } else {
       setPolicy(next);
       setNotice(field === "reply_comments"
-        ? (value ? "Manual X replies are enabled. Each response still requires an owner/admin action and an opt-in confirmation." : "Manual X replies are disabled.")
+        ? (value ? "AI-assisted X reply drafts and owner-approved replies are enabled. Each response still requires explicit opt-in and an owner/admin send action." : "X replies and AI drafting are disabled.")
         : (value ? "Manual X publishing is enabled. Each post still requires explicit confirmation." : "Manual X publishing is disabled."));
     }
     setSavingPolicy("");
+  }
+
+  async function generateAiReplyDraft(mention: XMention) {
+    if (!optInConfirmed[mention.tweetId]) {
+      setError("Confirm that this person wants a response before generating an AI draft.");
+      return;
+    }
+    setBusyAction("ai-draft:" + mention.tweetId);
+    setError("");
+    setNotice("");
+    try {
+      const result = await gatewayClient().generateXReplyDraft({
+        channelId,
+        tweetId: mention.tweetId,
+        confirmedOptIn: true
+      });
+      if (!result.ok || !result.draft?.trim()) throw new Error("The AI did not return a usable reply draft.");
+      setReplyDrafts((old) => ({ ...old, [mention.tweetId]: result.draft }));
+      setNotice("Business-aware AI reply drafted from the agent's trusted knowledge. Review and edit it before sending.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "The AI reply draft could not be generated.");
+    } finally {
+      setBusyAction("");
+    }
   }
 
   async function sendManualReply(event: FormEvent, mention: XMention) {
@@ -404,12 +461,12 @@ export default function XEngagementPanel({ organizationId, currentUserId, role }
   if (role !== "owner" && role !== "admin") return null;
 
   return (
-    <section className="panel xeng-panel">
+    <section id="x-engagement-panel" className="panel xeng-panel">
       <div className="xeng-heading">
         <div>
           <div className="eyebrow">X COMMUNITY OPERATIONS</div>
           <h2>Mentions, replies and publishing</h2>
-          <p>X activity is reviewed by a human administrator. Goke does not automatically generate or send AI replies.</p>
+          <p>Goke can draft replies using your approved business knowledge. An owner/admin reviews, edits and explicitly sends each response.</p>
         </div>
         <div className="xeng-heading-icon"><MessageSquare size={21}/></div>
       </div>
@@ -436,10 +493,44 @@ export default function XEngagementPanel({ organizationId, currentUserId, role }
               {busyAction === "sync" ? <LoaderCircle className="xeng-spin" size={14}/> : <RefreshCw size={14}/>}
               Sync mentions
             </button>
+            <button className="button ghost small" onClick={() => void loadOperatorReport("summary")} disabled={!selectedChannel || selectedChannel.status !== "connected" || community?.status !== "active" || busyAction.startsWith("ops:")}>
+              {busyAction === "ops:summary" ? <LoaderCircle className="xeng-spin" size={14}/> : null} 7-day summary
+            </button>
+            <button className="button ghost small" onClick={() => void loadOperatorReport("queue")} disabled={!selectedChannel || selectedChannel.status !== "connected" || community?.status !== "active" || busyAction.startsWith("ops:")}>
+              {busyAction === "ops:queue" ? <LoaderCircle className="xeng-spin" size={14}/> : null} Approval queue
+            </button>
           </div>
 
           {selectedChannel?.status !== "connected" && <div className="xeng-alert warning"><AlertCircle size={16}/><span>This X channel is not connected. Reconnect it in Channels before synchronizing or publishing.</span></div>}
           {(community?.status === "paused" || community?.status === "disconnected") && <div className="xeng-alert warning"><AlertCircle size={16}/><span>This X community is paused or disconnected. Resume it in Community Operations before syncing or sending content.</span></div>}
+
+          {operatorReport && (
+            <section className="xeng-ops-report" aria-live="polite">
+              <div className="xeng-ops-report-heading">
+                <div><strong>{operatorReport.action === "summary" ? "X activity · last 7 days" : "X approval queue"}</strong><span>{operatorReport.account || accountName || "Connected X account"} · {operatorReport.note}</span></div>
+                <button className="button ghost tiny" type="button" onClick={() => setOperatorReport(null)}>Dismiss</button>
+              </div>
+              {operatorReport.action === "summary" ? (
+                <div className="xeng-ops-stats">
+                  <div><span>Recorded inbound mentions</span><strong>{operatorReport.inboundMentions ?? 0}</strong></div>
+                  <div><span>Recorded replies and posts</span><strong>{operatorReport.outboundRepliesAndPosts ?? 0}</strong></div>
+                  <div><span>Pending approvals</span><strong>{operatorReport.pendingApprovals ?? 0}</strong></div>
+                  <div><span>Last synced</span><strong>{operatorReport.lastSyncedAt ? formatDate(operatorReport.lastSyncedAt) : "Not recorded"}</strong></div>
+                </div>
+              ) : (
+                <>
+                  <div className="xeng-queue-count"><strong>{operatorReport.pendingCount ?? 0}</strong><span>pending action(s)</span></div>
+                  {(operatorReport.pendingActions ?? []).length ? (
+                    <div className="xeng-queue-list">
+                      {operatorReport.pendingActions!.map((item) => <div key={item.id}><span><strong>{item.type.replace(/_/g, " ")}</strong><small>{formatDate(item.createdAt)}</small></span><code>{item.id}</code></div>)}
+                    </div>
+                  ) : <p className="xeng-queue-empty">No actions are waiting for approval.</p>}
+                  <small className="xeng-queue-note">Read-only queue. Use the existing review controls to approve or send an action.</small>
+                </>
+              )}
+              {operatorReport.moreMentionsToSync && <p className="xeng-queue-note">Additional mention pages remain. Use Sync mentions to continue safely.</p>}
+            </section>
+          )}
 
           {community && (
             <div className="xeng-permissions">
@@ -456,7 +547,7 @@ export default function XEngagementPanel({ organizationId, currentUserId, role }
                 <input type="checkbox" checked={policy?.enabled === true} disabled={savingPolicy === "enabled"} onChange={(event) => void updatePermission("enabled", event.target.checked)}/>
               </label>
               <label className="xeng-toggle">
-                <span><strong>Allow manual replies</strong><small>Each reply requires a typed message and explicit opt-in confirmation.</small></span>
+                <span><strong>Allow AI-assisted replies</strong><small>AI drafts use trusted business knowledge; an owner/admin must approve and send each reply.</small></span>
                 <input type="checkbox" checked={canReply} disabled={savingPolicy === "reply_comments"} onChange={(event) => void updatePermission("reply_comments", event.target.checked)}/>
               </label>
               <label className="xeng-toggle">
@@ -470,7 +561,7 @@ export default function XEngagementPanel({ organizationId, currentUserId, role }
 
           <div className="xeng-section-title">
             <div><strong>Recent mentions</strong><span>{mentions.length} inbox items loaded · up to 100 mentions fetched per sync page</span></div>
-            <span className="xeng-human-badge"><ShieldCheck size={13}/> Human review only</span>
+            <span className="xeng-human-badge"><ShieldCheck size={13}/> AI-assisted · owner approved</span>
           </div>
 
           {inboxLoading ? <div className="xeng-empty"><LoaderCircle className="xeng-spin" size={18}/>Loading mentions…</div> : !mentions.length ? (
@@ -488,11 +579,17 @@ export default function XEngagementPanel({ organizationId, currentUserId, role }
                     <div className="xeng-already-replied"><CheckCircle2 size={15}/> Reply activity is already recorded in this conversation. Check the X thread before sending another response.</div>
                   ) : (
                     <form className="xeng-reply-form" onSubmit={(event) => void sendManualReply(event, mention)}>
-                      <label>Write a reply yourself
+                      <div className="xeng-ai-draft-row">
+                        <button className="button ghost small" type="button" onClick={() => void generateAiReplyDraft(mention)} disabled={!canReply || selectedChannel?.status !== "connected" || !optInConfirmed[mention.tweetId] || busyAction === "ai-draft:" + mention.tweetId}>
+                          {busyAction === "ai-draft:" + mention.tweetId ? <LoaderCircle className="xeng-spin" size={14}/> : <Sparkles size={14}/>} Generate with business knowledge
+                        </button>
+                        <span>Uses the assigned agent, recent conversation and approved business knowledge.</span>
+                      </div>
+                      <label>Review and edit reply
                         <textarea
                           value={replyDrafts[mention.tweetId] ?? ""}
                           onChange={(event) => setReplyDrafts((old) => ({ ...old, [mention.tweetId]: event.target.value }))}
-                          placeholder="Write a short, relevant response. No AI reply is generated."
+                          placeholder="Generate a business-aware draft or write your own reply."
                           maxLength={260}
                           rows={3}
                           disabled={!canReply || selectedChannel?.status !== "connected"}
@@ -505,7 +602,7 @@ export default function XEngagementPanel({ organizationId, currentUserId, role }
                           I confirm this person explicitly requested or clearly indicated they want a response.
                         </label>
                         <button className="button primary small" type="submit" disabled={!canReply || !optInConfirmed[mention.tweetId] || !(replyDrafts[mention.tweetId] ?? "").trim() || busyAction === "reply:" + mention.tweetId}>
-                          {busyAction === "reply:" + mention.tweetId ? <LoaderCircle className="xeng-spin" size={14}/> : <Send size={14}/>} Send manual reply
+                          {busyAction === "reply:" + mention.tweetId ? <LoaderCircle className="xeng-spin" size={14}/> : <Send size={14}/>} Send approved reply
                         </button>
                       </div>
                       {!canReply && <small className="xeng-permission-hint">Enable “Allow manual replies” above before sending.</small>}
@@ -527,7 +624,7 @@ export default function XEngagementPanel({ organizationId, currentUserId, role }
           )}
 
           <form className="xeng-publish" onSubmit={publishPost}>
-            <div className="xeng-publish-heading"><div><strong>Publish a new X post</strong><span>Manually written content only. No AI drafting or background posting.</span></div><Send size={17}/></div>
+            <div className="xeng-publish-heading"><div><strong>Publish a new X post</strong><span>Owner/admin-written content only. Publishing always requires explicit confirmation.</span></div><Send size={17}/></div>
             <label>Post text
               <textarea value={postText} onChange={(event) => setPostText(event.target.value)} maxLength={260} rows={3} placeholder="Write the post to publish from the connected X account." disabled={!canPublish || selectedChannel?.status !== "connected"}/>
             </label>
