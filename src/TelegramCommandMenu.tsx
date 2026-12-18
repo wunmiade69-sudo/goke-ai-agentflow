@@ -9,6 +9,7 @@ const groups: { title: string; description: string; icon: typeof Activity; comma
     description: "Read-only reports from activity observed by your connected Telegram bot.",
     icon: Activity,
     commands: [
+      { command: "/help", title: "Operator help", description: "Show commands available to your authorised Telegram operator account." },
       { command: "/community", title: "List communities", description: "Show connected Telegram groups and channels with their chat IDs." },
       { command: "/members CHAT_ID", title: "View members", description: "Show observed members and recent activity for one community." },
       { command: "/activity CHAT_ID", title: "Activity report", description: "Show observed messages, active members and joins/leaves over seven days." },
@@ -60,7 +61,7 @@ export default function TelegramCommandMenu() {
         <div>
           <div className="eyebrow">TELEGRAM OPERATOR MENU</div>
           <h2 id="telegram-command-title">Community commands</h2>
-          <p>Choose a command, copy it and send it to your connected Telegram bot from an authorised operator account.</p>
+          <p>Telegram slash commands plus shortcuts to the connected X and WhatsApp actions. Every shortcut opens the real, permission-checked dashboard controls.</p>
         </div>
         <div className="tcmd-heading-icon"><MessageCircle size={21}/></div>
       </div>
@@ -86,6 +87,17 @@ export default function TelegramCommandMenu() {
           );
         })}
       </div>
+      <div className="tcmd-platform-actions" aria-label="X and WhatsApp dashboard actions">
+        <section className="tcmd-platform-card">
+          <div><div className="eyebrow">X OPERATOR ACTIONS</div><strong>Mentions, queue and publishing</strong><p>Refresh engagement, inspect the summary and approval queue, draft business-aware replies, then review and explicitly send or publish.</p></div>
+          <button className="button ghost small" type="button" onClick={() => document.getElementById("x-engagement-panel")?.scrollIntoView({ behavior: "smooth", block: "start" })}>Open X controls</button>
+        </section>
+        <section className="tcmd-platform-card">
+          <div><div className="eyebrow">WHATSAPP GROUP ACTIONS</div><strong>Manage API-connected groups</strong><p>Sync or create eligible Meta groups, retrieve/reset invite links, send confirmed group updates and enable AI replies only to direct mentions or replies.</p></div>
+          <button className="button ghost small" type="button" onClick={() => document.getElementById("whatsapp-groups-panel")?.scrollIntoView({ behavior: "smooth", block: "start" })}>Open WhatsApp controls</button>
+        </section>
+      </div>
+      <p className="tcmd-channel-note">X and WhatsApp do not use Telegram-style slash commands here. These shortcuts open their live dashboard controls, which call the connected channel backend after permission and confirmation checks.</p>
       {copyError && <p className="tcmd-copy-error" role="status">{copyError}</p>}
       <div className="tcmd-footer"><ShieldCheck size={15}/><span>Commands cannot bypass AgentFlow permissions. Task/post creation is approval-gated; moderation remains separately authorised and audited.</span></div>
     </section>
