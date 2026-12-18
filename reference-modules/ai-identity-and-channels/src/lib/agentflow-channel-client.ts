@@ -135,7 +135,24 @@ export class AgentflowGatewayClient {
     }>("x-sync", { channelId });
   }
 
-  generateXReplyDraft(input: { channelId: string; tweetId: string; confirmedOptIn: boolean }) {
+  getXOperatorInsights(channelId: string, action: "summary" | "queue") {
+    return this.authorizedPost<{
+      ok: boolean;
+      action: "summary" | "queue";
+      account?: string;
+      periodDays?: number;
+      inboundMentions?: number;
+      outboundRepliesAndPosts?: number;
+      pendingApprovals?: number;
+      lastSyncedAt?: string | null;
+      moreMentionsToSync?: boolean;
+      pendingCount?: number;
+      pendingActions?: Array<{ id: string; type: string; createdAt: string }>;
+      note?: string;
+    }>("x-ops", { channelId, action });
+  }
+
+  generateXReplyDraft(input: { channelId: string; tweetId: string; confirmedOptIn: boolean })
     return this.authorizedPost<{ ok: boolean; draft: string; provider: string; model: string }>("x-ai-draft", input);
   }
 
