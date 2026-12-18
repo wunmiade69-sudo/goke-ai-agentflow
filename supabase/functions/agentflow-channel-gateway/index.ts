@@ -1411,9 +1411,9 @@ function telegramVerificationSvg(tiles: string[]): string {
   return '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240" viewBox="0 0 320 240"><rect width="320" height="240" rx="18" fill="#ffffff"/>' + shapes + '</svg>';
 }
 async function sendTelegramVerificationPhoto(token: string, chatId: string | number, caption: string, svg: string, replyMarkup: Record<string, unknown>): Promise<any> {
-  const response = await fetch("https://api.telegram.org/bot" + token + "/sendPhoto", {
+  const response = await fetch("https://api.telegram.org/bot" + token + "/sendDocument", {
     method: "POST",
-    body: (() => { const form = new FormData(); form.append("chat_id", String(chatId)); form.append("caption", caption); form.append("reply_markup", JSON.stringify(replyMarkup)); form.append("photo", new Blob([svg], { type: "image/svg+xml" }), "human-check.svg"); return form; })(),
+    body: (() => { const form = new FormData(); form.append("chat_id", String(chatId)); form.append("caption", caption); form.append("reply_markup", JSON.stringify(replyMarkup)); form.append("document", new Blob([svg], { type: "image/svg+xml" }), "human-check.svg"); return form; })(),
     signal: AbortSignal.timeout(12000)
   });
   const data = await response.json().catch(() => ({}));
@@ -1477,10 +1477,17 @@ async function handleTelegramVerificationCallback(channel: Channel, token: strin
   const { data: claimed } = await admin.from("community_telegram_verifications").update({ status: "verified", verified_at: new Date().toISOString() })
     .eq("id", challenge.id).eq("status", "pending").select("id").maybeSingle();
   if (!claimed) { await answerTelegramCallback(token, String(callback.id), "This challenge was already handled."); return true; }
-  if (challenge.join_request) {
-    await telegramApi(token, "approveChatJoinRequest", { chat_id: challenge.telegram_chat_id, user_id: userId });
-  } else {
-    await telegramApi(token, "restrictChatMember", { chat_id: challenge.telegram_chat_id, user_id: userId, permissions: { can_send_messages: true } });
+  try {
+    if (challenge.join_request) {
+      await telegramApi(token, "approveChatJoinRequest", { chat_id: challenge.telegram_chat_id, user_id: userId });
+    } else {
+      await telegramApi(token, "restrictChatMember", { chat_id: challenge.telegram_chat_id, user_id: userId, permissions: { can_send_messages: true } });
+    }
+  } catch (error) {
+    await admin.from("community_telegram_verifications").update({ status: "pending", verified_at: null }).eq("id", challenge.id);
+    await answerTelegramCallback(token, String(callback.id), "Verification passed, but Telegram could not restore access. Please retry or contact an admin.");
+    console.error("Telegram verification access restore failed:", error instanceof Error ? error.message : "unknown");
+    return true;
   }
   await answerTelegramCallback(token, String(callback.id), "Verified! Welcome to the community.");
   return true;
@@ -1505,7 +1512,7 @@ async function flagTelegramSpam(
   const floodLimit = Math.min(30, Math.max(3, Number(policy?.flood_message_limit ?? 8)));
   const { data: recent } = await admin.from("community_member_events").select("metadata")
     .eq("community_id", community.id).eq("member_id", memberId).eq("event_type", "message_observed")
-    .gte("occurred_at", new Date(Date.now() - 10 * 60 * 1000).toISOString())
+    .gte("occurred_at", new Date(Date.now() - recentWindow * 1000).toISOString())
     .order("occurred_at", { ascending: false }).limit(100);
   const duplicates = (recent ?? []).filter((item: any) => item.metadata?.content_hash === contentHash).length;
   const recentUserMessages = (recent ?? []).length;
@@ -1530,7 +1537,7 @@ async function flagTelegramSpam(
     action_result: { chat_id: chatId, message_id: Number(message.message_id), rule: detectionType === "flooding" ? "per_user_flood_or_duplicate" : scamPattern ? "scam_pattern" : "suspicious_links" }
   }).select("id").maybeSingle();
   const actionResult: Record<string, unknown> = {};
-  if (detectionType === "flooding" && confidence >= 0.9 && policy?.auto_restrict_spammers === true) {
+  if (detectionType === "flooding" && confidence >= 0.9 && policy?.auto_restrict_spammers === true && policy?.restrict_members === true) {
     try {
       await telegramApi(String((await getCredentials(channel.id))?.bot_token ?? ""), "restrictChatMember", {
         chat_id: chatId, user_id: Number((await admin.from("community_members").select("external_member_id").eq("id", memberId).maybeSingle()).data?.external_member_id),
