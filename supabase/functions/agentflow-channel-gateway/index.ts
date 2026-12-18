@@ -1454,7 +1454,7 @@ async function startTelegramHumanVerification(channel: Channel, community: Teleg
   }
 }
 async function handleTelegramVerificationCallback(channel: Channel, token: string, callback: any, callbackData: string): Promise<boolean> {
-  const match = callbackData.match(/^verify:([0-9a-f-]{36}):(\\d)$/i);
+  const match = callbackData.match(/^verify:([0-9a-f-]{36}):(\d)$/i);
   if (!match) return false;
   const [, challengeId, selected] = match;
   const userId = String(callback.from?.id ?? "");
@@ -2253,7 +2253,14 @@ async function handleTelegram(req: Request, url: URL): Promise<Response> {
       old_status: oldStatus, new_status: status
     });
     const policy = await getTelegramCommunityPolicy(community.id);
-    if (eventType === "member_joined" && policy?.welcome_new_members === true) {
+    if (eventType === "member_joined" && policy?.verification_enabled === true && user?.is_bot !== true) {
+      try {
+        await telegramApi(token, "restrictChatMember", { chat_id: item.chat.id, user_id: user.id, permissions: { can_send_messages: false } });
+        await startTelegramHumanVerification(channel, community, token, item.chat.id, user, false);
+      } catch (error) {
+        console.error("Telegram member verification could not be enforced:", error instanceof Error ? error.message : "unknown");
+      }
+    } else if (eventType === "member_joined" && policy?.welcome_new_members === true) {
       const welcome = safeString((channel.settings as any)?.community_welcome_message, 500)
         || "Welcome! Use /tasks to see community challenges and /leaderboard to view verified points.";
       await sendTelegramCommunityMessage(token, item.chat.id, welcome);
@@ -2269,6 +2276,10 @@ async function handleTelegram(req: Request, url: URL): Promise<Response> {
       await recordTelegramCommunityEvent(channel, community, updateId + ":join-request", "other", member?.id ?? null, {
         join_request: true, user_chat_id: item.user_chat_id ?? null
       });
+      const policy = await getTelegramCommunityPolicy(community.id);
+      if (policy?.verification_enabled === true && item.from?.is_bot !== true) {
+        await startTelegramHumanVerification(channel, community, token, item.chat.id, item.from, true, item.user_chat_id);
+      }
     }
     return json({ ok: true });
   }
@@ -2288,6 +2299,7 @@ async function handleTelegram(req: Request, url: URL): Promise<Response> {
     const callback = update.callback_query;
     const message = callback.message;
     const callbackData = safeString(callback.data, 100);
+    if (await handleTelegramVerificationCallback(channel, token, callback, callbackData)) return json({ ok: true });
     let community: TelegramCommunity | null = null;
     const chatType = safeString(message?.chat?.type, 20);
     if (chatType === "private" && callback.from?.id) {
