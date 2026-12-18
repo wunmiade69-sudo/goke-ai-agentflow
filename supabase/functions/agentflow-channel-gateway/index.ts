@@ -1429,7 +1429,8 @@ async function startTelegramHumanVerification(channel: Channel, community: Teleg
   await admin.from("community_telegram_verifications").update({ status: "expired" })
     .eq("community_id", community.id).eq("telegram_user_id", userId).eq("status", "pending");
   const challenge = telegramVerificationChallenge();
-  const ttl = Math.min(1800, Math.max(60, Number(policy.verification_timeout_seconds ?? 300)));
+  const configuredTtl = Math.min(1800, Math.max(60, Number(policy.verification_timeout_seconds ?? 300)));
+  const ttl = joinRequest ? Math.min(240, configuredTtl) : configuredTtl;
   const maxAttempts = Math.min(5, Math.max(1, Number(policy.verification_max_attempts ?? 3)));
   const { data: row, error } = await admin.from("community_telegram_verifications").insert({
     organization_id: channel.organization_id, community_id: community.id, channel_id: channel.id,
