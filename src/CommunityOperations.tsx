@@ -9,7 +9,7 @@ import TelegramCommandMenu from './TelegramCommandMenu';
 
 
 type Space={id:string;channel_id:string;platform_space_id:string|null;space_type:string;display_name:string;status:string;tracking_enabled:boolean;last_event_at:string|null;created_at:string};
-type Policy={organization_id:string;community_id:string;enabled:boolean;track_members:boolean;welcome_new_members:boolean;publish_posts:boolean;reply_comments:boolean;detect_spam:boolean;delete_spam:boolean;restrict_members:boolean;create_campaigns:boolean;award_points:boolean;approval_required_actions:string[];updated_by?:string|null};
+type Policy={organization_id:string;community_id:string;enabled:boolean;track_members:boolean;welcome_new_members:boolean;publish_posts:boolean;reply_comments:boolean;detect_spam:boolean;delete_spam:boolean;restrict_members:boolean;create_campaigns:boolean;award_points:boolean;verification_enabled:boolean;auto_delete_spam:boolean;auto_restrict_spammers:boolean;block_suspicious_links:boolean;approval_required_actions:string[];updated_by?:string|null};
 type Member={id:string;community_id:string;username:string|null;display_name:string|null;external_member_id:string;membership_status:string;first_seen_at:string;last_seen_at:string;last_activity_at:string|null;activity_count:number};
 type EventRow={id:string;community_id:string;event_type:string;occurred_at:string};
 type Campaign={id:string;community_id:string;title:string;description:string;campaign_type:string;status:string;created_at:string};
@@ -17,7 +17,7 @@ type Task={id:string;campaign_id:string;title:string;points:number};
 type Participation={id:string;campaign_id:string;task_id:string;member_id:string;status:string;submission:Record<string,unknown>;submitted_at:string|null;campaignTitle:string;communityId:string;taskTitle:string;points:number;memberName:string};
 type CaseRow={id:string;community_id:string;member_id:string|null;content_excerpt:string|null;detection_type:string;confidence:number|null;status:string;created_at:string;memberName:string};
 type ActionJob={id:string;community_id:string;action_type:string;status:string;error_message:string|null;created_at:string};
-const fallbackPolicy=(org:string,id:string):Policy=>({organization_id:org,community_id:id,enabled:true,track_members:true,welcome_new_members:false,publish_posts:false,reply_comments:false,detect_spam:true,delete_spam:false,restrict_members:false,create_campaigns:false,award_points:false,approval_required_actions:['publish_post','reply_comment','delete_spam','restrict_member','create_campaign','award_reward']});
+const fallbackPolicy=(org:string,id:string):Policy=>({organization_id:org,community_id:id,enabled:true,track_members:true,welcome_new_members:false,publish_posts:false,reply_comments:false,detect_spam:true,delete_spam:false,restrict_members:false,create_campaigns:false,award_points:false,verification_enabled:false,auto_delete_spam:false,auto_restrict_spammers:false,block_suspicious_links:false,approval_required_actions:['publish_post','reply_comment','delete_spam','restrict_member','create_campaign','award_reward']});
 const dateText=(v?:string|null)=>v?new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',year:'numeric'}).format(new Date(v)):'—';
 const words=(v:string)=>v.replace(/_/g,' ').replace(/\b\w/g,c=>c.toUpperCase());
 const numberText=(v:number)=>new Intl.NumberFormat().format(v);
@@ -132,16 +132,20 @@ export default function CommunityOperations({organizationId,role,currentUserId}:
      <div className="community-member-head"><div><strong>Observed member activity</strong><small>Member records exist only for activity delivered to the bot.</small></div><div className="community-search"><Search size={15}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Find a member"/></div></div>
      <div className="community-member-list">{displayedMembers.slice(0,12).map(x=><div className="community-member-row" key={x.id}><div className="community-avatar">{(x.display_name||x.username||'?').slice(0,1).toUpperCase()}</div><div className="grow"><strong>{x.display_name||(x.username?'@'+x.username:'Telegram member')}</strong><small>{x.username?'@'+x.username+' · ':''}{numberText(Number(x.activity_count))} observed messages · Last active {dateText(x.last_activity_at)}</small></div><span className="community-member-status">{words(x.membership_status)}</span></div>)}{!displayedMembers.length&&<p className="community-muted-empty">No member activity observed for this community yet.</p>}</div>
     </section>
-    <section className="panel community-panel"><div className="community-panel-heading"><div><div className="eyebrow">COMMUNITY SAFEGUARDS</div><h2>Channel permissions</h2><p>Permissions are saved per community. Sensitive actions remain approval-gated.</p></div><ShieldCheck size={21}/></div>
+    <section className="panel community-panel"><div className="community-panel-heading"><div><div className="eyebrow">COMMUNITY SAFEGUARDS</div><h2>Channel permissions</h2><p>Permissions are saved per community. Verification applies to Telegram groups and channel join requests; automatic moderation is limited to high-confidence signals.</p></div><ShieldCheck size={21}/></div>
      <div className="community-policy-list">{([
       ['enabled','Enable community operator','Master switch for policy-controlled features'],
       ['track_members','Track observed member activity','Only events delivered to the connected bot'],
       ['welcome_new_members','Welcome new members','Send a welcome message on join events'],
       ['publish_posts','Allow post publishing','Posting requires separate operator approval'],
       ['reply_comments','Allow replies to comments','Only eligible addressed messages and discussion threads'],
-      ['detect_spam','Detect suspicious activity','Creates review cases; does not delete messages'],
-      ['delete_spam','Allow approved spam deletion','Requires this permission and separate approval'],
-      ['restrict_members','Allow member restrictions','Not executed by this dashboard yet'],
+      ['detect_spam','Detect suspicious activity','Flags repeated messages, flooding, scam patterns and suspicious links'],
+      ['verification_enabled','Verify new Telegram members','Challenge new group members and channel join requests with math, reasoning or an image puzzle'],
+      ['block_suspicious_links','Flag suspicious links','Create a moderation case when a member posts multiple links'],
+      ['auto_restrict_spammers','Auto-restrict high-confidence flooders','Temporarily mute repeated high-confidence flooders for 10 minutes'],
+      ['delete_spam','Allow approved spam deletion','Required permission for message deletion'],
+      ['auto_delete_spam','Auto-delete high-confidence spam','Deletes only high-confidence spam when spam deletion is also allowed'],
+      ['restrict_members','Allow member restrictions','Controls whether member restrictions are permitted'],
       ['create_campaigns','Allow campaign creation','The builder saves drafts; it does not publish'],
       ['award_points','Allow verified task points','Points are recorded only after admin review']
      ] as [keyof Policy,string,string][]).map(([key,title,description])=><label className="community-toggle" key={key}><span><strong>{title}</strong><small>{description}</small></span><input type="checkbox" checked={Boolean(policy[key])} disabled={saving} onChange={e=>void savePolicy(key,e.target.checked)}/></label>)}</div>
