@@ -21,7 +21,7 @@ type Task = {
 type Event = { id: string; event_type: string; actor_type: string; actor_label: string; summary: string; created_at: string; task_id: string | null };
 type Approval = { id: string; task_id: string | null; approval_type: string; title: string; summary: string; payload: Record<string, any>; risk_level: string; status: string; requested_at: string };
 type Agent = { id: string; name: string; status: string; model_provider: string; model_name: string };
-type Connector = { id: string; label: string; provider: string; token_prefix: string; created_at: string; last_used_at: string | null; revoked_at: string | null };
+type Connector = { id: string; label: string; provider: string; token_prefix: string; scopes?: string[]; created_at: string; last_used_at: string | null; revoked_at: string | null };
 type Provider = "opencode" | "codex" | "claude_code" | "other";
 type ProjectIntegration = { id: string; project_id: string; integration_key: string; display_name: string; integration_type: string; endpoint_url: string | null; auth_mode: string; status: string; metadata: Record<string, unknown> };
 const DEVELOPER_SKILLS = [
@@ -85,6 +85,8 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
   const [plannerAgentId, setPlannerAgentId] = useState("");
   const [connectorProvider, setConnectorProvider] = useState<Provider>("opencode");
   const [connectorLabel, setConnectorLabel] = useState("OpenCode workspace");
+  const [connectorWriteAccess, setConnectorWriteAccess] = useState(false);
+  const [newTokenScopes, setNewTokenScopes] = useState<string[]>(["project:read"]);
   const [newToken, setNewToken] = useState("");
   const [tokenProvider, setTokenProvider] = useState<Provider>("opencode");
   const [newTaskTitle, setNewTaskTitle] = useState("");
@@ -279,12 +281,13 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
 
   async function connectAgent() {
     if (!selectedProject || !isAdmin) return;
+    const scopes = ["project:read", ...(connectorWriteAccess ? ["tasks:write", "events:write"] : [])];
     setSaving(true); setNotice(""); setNewToken("");
     const { data, error } = await supabase.functions.invoke("agentflow-developer-mcp", {
-      body: { action: "create_token", organizationId, projectId: selectedProject.id, provider: connectorProvider, label: connectorLabel.trim() || statusLabel(connectorProvider) }
+      body: { action: "create_token", organizationId, projectId: selectedProject.id, provider: connectorProvider, label: connectorLabel.trim() || statusLabel(connectorProvider), scopes }
     });
     if (error || data?.error || !data?.token) setNotice(data?.error || error?.message || "Connector token could not be created. Deploy the MCP Edge Function first.");
-    else { setNewToken(data.token); setTokenProvider(connectorProvider); setNotice("Connector created. Copy this token now; Goke will not show it again."); await load(true); }
+    else { setNewToken(data.token); setNewTokenScopes(scopes); setTokenProvider(connectorProvider); setNotice("Connector created. Copy this token now; Goke will not show it again."); await load(true); }
     setSaving(false);
   }
 
@@ -495,8 +498,8 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
         <section className="panel developer-connect">
           <div className="panel-heading"><div><div className="eyebrow">CONNECT A CODING AGENT</div><h3>Give your coding agent the Goke task channel</h3></div><KeyRound size={18} /></div>
           <p className="muted">Create a project-only credential. It cannot access another workspace. Keep it in your local environment, never commit it to the repository.</p>
-          {isAdmin && <div className="developer-connector-form"><label>Agent<select value={connectorProvider} onChange={(e) => setConnectorProvider(e.target.value as Provider)}><option value="opencode">OpenCode</option><option value="codex">Codex</option><option value="claude_code">Claude Code</option><option value="other">Other MCP client</option></select></label><label>Connection label<input value={connectorLabel} onChange={(e) => setConnectorLabel(e.target.value)} /></label><button className="button dark" disabled={saving} onClick={() => void connectAgent()}><KeyRound size={14} /> {saving ? "Creating…" : "Create project token"}</button></div>}
-          {newToken && <div className="developer-token-box"><div className="eyebrow">ONE-TIME TOKEN · SAVE IT NOW</div><code>{newToken}</code><button className="button ghost small" onClick={() => void copyText(newToken)}><Copy size={14} /> Copy token</button><p className="muted">This token is shown once. Goke stores only its SHA-256 hash. You can revoke this connector from the active access list below.</p><div className="developer-config"><div className="developer-config-heading"><strong>{statusLabel(tokenProvider)}</strong><button className="button ghost small" onClick={() => void copyText(config)}><Copy size={13} /> Copy setup</button></div><pre>{config}</pre></div></div>}
+          {isAdmin && <><div className="developer-connector-form"><label>Agent<select value={connectorProvider} onChange={(e) => setConnectorProvider(e.target.value as Provider)}><option value="opencode">OpenCode</option><option value="codex">Codex</option><option value="claude_code">Claude Code</option><option value="other">Other MCP client</option></select></label><label>Connection label<input value={connectorLabel} onChange={(e) => setConnectorLabel(e.target.value)} /></label><button className="button dark" disabled={saving} onClick={() => void connectAgent()}><KeyRound size={14} /> {saving ? "Creating…" : "Create project token"}</button></div><label className="developer-access-scope"><input type="checkbox" checked={connectorWriteAccess} disabled={saving} onChange={(event) => setConnectorWriteAccess(event.target.checked)} /><span><strong>Allow task and workflow writes</strong><small>When enabled, this coding agent can submit plans, claim ready tasks, report progress and results, request plan changes, and report project spend. Read-only access remains available without this permission.</small></span></label></>}
+          {newToken && <div className="developer-token-box"><div className="eyebrow">ONE-TIME TOKEN · SAVE IT NOW</div><code>{newToken}</code><button className="button ghost small" onClick={() => void copyText(newToken)}><Copy size={14} /> Copy token</button><p className="muted">Permissions: {newTokenScopes.includes("tasks:write") ? "project read + task and workflow writes." : "read-only project access."} This token is shown once. Goke stores only its SHA-256 hash. You can revoke this connector from the active access list below.</p><div className="developer-config"><div className="developer-config-heading"><strong>{statusLabel(tokenProvider)}</strong><button className="button ghost small" onClick={() => void copyText(config)}><Copy size={13} /> Copy setup</button></div><pre>{config}</pre></div></div>}
           <div className="developer-setup-note"><ShieldCheck size={15} /><span>Use <code>GOKE_AGENTFLOW_TOKEN</code> as a local environment variable. The MCP server exposes project context, task claim/progress/result, plan-change requests and external spend reporting.</span></div>
         </section>
 
@@ -504,7 +507,7 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
           <div className="panel-heading"><div><div className="eyebrow">PROJECT ACCESS</div><h3>Connected coding agents</h3></div><span className="count-pill">{connectors.filter((item) => !item.revoked_at).length} active</span></div>
           {connectors.length ? connectors.map((item) => <div className="developer-event" key={item.id}>
             <span className="developer-event-icon"><KeyRound size={15} /></span>
-            <div className="grow"><strong>{item.label} · {statusLabel(item.provider)}</strong><small>{item.token_prefix}… · Created {dateLabel(item.created_at)} · {item.last_used_at ? "Last used " + dateLabel(item.last_used_at) : "Not used yet"}</small></div>
+            <div className="grow"><strong>{item.label} · {statusLabel(item.provider)}</strong><small>{item.token_prefix}… · {item.scopes?.includes("tasks:write") ? "Read + workflow writes" : "Read-only"} · Created {dateLabel(item.created_at)} · {item.last_used_at ? "Last used " + dateLabel(item.last_used_at) : "Not used yet"}</small></div>
             {item.revoked_at ? <span className="developer-status rejected">Revoked</span> : isAdmin && <button className="button danger-outline small" disabled={saving} onClick={async () => {
               if (!window.confirm("Revoke this project token? The connected coding agent will lose access immediately.")) return;
               setSaving(true);
