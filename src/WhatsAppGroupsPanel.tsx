@@ -188,7 +188,7 @@ export default function WhatsAppGroupsPanel({ organizationId, role, currentUserI
   if (role !== "owner" && role !== "admin") return null;
   if (loading) return <section className="panel whatsapp-groups-panel"><div className="wa-groups-loading"><LoaderCircle size={18} className="wa-spin"/> Loading WhatsApp Groups API…</div></section>;
 
-  return <section className="panel whatsapp-groups-panel">
+  return <section id="whatsapp-groups-panel" className="panel whatsapp-groups-panel">
     <div className="wa-groups-heading"><div><div className="eyebrow">WHATSAPP GROUPS API</div><h2>Manage official WhatsApp groups</h2><p>Create API-managed groups, track observed participants, manage invite links and send approved text updates.</p></div><div className={"wa-groups-state " + (enabled ? "enabled" : "disabled")}>{enabled ? "Eligibility enabled" : "Not enabled"}</div></div>
     {error && <div className="notice error"><AlertCircle size={15}/><span>{error}</span><button className="wa-close" onClick={() => setError("")} aria-label="Close error"><X size={14}/></button></div>}
     {notice && <div className="notice success"><CheckCircle2 size={15}/><span>{notice}</span><button className="wa-close" onClick={() => setNotice("")} aria-label="Close notice"><X size={14}/></button></div>}
