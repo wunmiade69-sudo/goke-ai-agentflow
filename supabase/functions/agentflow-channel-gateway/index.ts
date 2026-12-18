@@ -1747,6 +1747,42 @@ async function telegramOperatorCommand(
       "\nActive in 30 days: " + Number(active ?? 0) + "\nObserved joins in 30 days: " + Number(joined ?? 0) +
       "\nThese are observed counts, not a complete Telegram member export.";
   }
+  if (command === "activity") {
+    const community = await findTelegramCommunity(channel.id, safeString(args, 80));
+    if (!community) return "Use: /activity CHAT_ID. Find the chat ID with /community.";
+    const since = new Date(Date.now() - 7 * 86400000).toISOString();
+    const [{ count: messages }, { count: joins }, { count: leaves }, { count: activeMembers }] = await Promise.all([
+      admin.from("community_member_events").select("id", { count: "exact", head: true })
+        .eq("community_id", community.id).eq("event_type", "message_observed").gte("occurred_at", since),
+      admin.from("community_member_events").select("id", { count: "exact", head: true })
+        .eq("community_id", community.id).eq("event_type", "member_joined").gte("occurred_at", since),
+      admin.from("community_member_events").select("id", { count: "exact", head: true })
+        .eq("community_id", community.id).eq("event_type", "member_left").gte("occurred_at", since),
+      admin.from("community_members").select("id", { count: "exact", head: true })
+        .eq("community_id", community.id).gte("last_activity_at", since)
+    ]);
+    return "7-DAY ACTIVITY · " + safeString(community.display_name, 100) +
+      "\\nObserved active members: " + Number(activeMembers ?? 0) +
+      "\\nMessages observed: " + Number(messages ?? 0) +
+      "\\nMembers joined: " + Number(joins ?? 0) +
+      "\\nMembers left: " + Number(leaves ?? 0) +
+      "\\nCounts reflect events received while the bot had access; they are not a complete Telegram analytics export.";
+  }
+  if (command === "actions") {
+    const community = await findTelegramCommunity(channel.id, safeString(args, 80));
+    if (!community) return "Use: /actions CHAT_ID. Find the chat ID with /community.";
+    const { data: jobs, error } = await admin.from("community_action_jobs")
+      .select("id,action_type,created_at").eq("organization_id", channel.organization_id)
+      .eq("community_id", community.id).eq("status", "pending_approval")
+      .order("created_at", { ascending: true }).limit(10);
+    if (error) return "The approval queue could not be loaded. Try again later.";
+    if (!jobs?.length) return "There are no pending actions for " + safeString(community.display_name, 100) + ".";
+    return ["PENDING APPROVALS · " + safeString(community.display_name, 100),
+      ...jobs.map((job: any) => safeString(job.action_type, 60) + "\\nAction ID: " + job.id +
+        "\\nRequested: " + (job.created_at ? new Date(job.created_at).toLocaleString("en-GB", { timeZone: "UTC" }) + " UTC" : "time unavailable") +
+        "\\nApprove supported post/task actions with /approve_action " + job.id)
+    ].join("\\n\\n");
+  }
   if (command === "create_task") {
     const pieces = args.split("|").map((value) => value.trim());
     const community = await findTelegramCommunity(channel.id, safeString(pieces[0], 80));
@@ -2160,7 +2196,7 @@ async function handleTelegram(req: Request, url: URL): Promise<Response> {
 
     if (chatType === "private") {
       const senderId = String(message.from.id);
-      const operatorCommands = ["community", "members", "create_task", "publish_post", "approve_action", "review_submissions", "verify_submission", "reject_submission", "moderation", "approve_moderation"];
+      const operatorCommands = ["community", "members", "activity", "actions", "create_task", "publish_post", "approve_action", "review_submissions", "verify_submission", "reject_submission", "moderation", "approve_moderation"];
       if (command?.name === "start") {
         const match = command.args.match(/^c_([0-9a-f]{32})$/i);
         if (match) {
