@@ -148,7 +148,7 @@ export default function CommunityOperations({organizationId,role,currentUserId}:
       ['restrict_members','Allow member restrictions','Controls whether member restrictions are permitted'],
       ['create_campaigns','Allow campaign creation','The builder saves drafts; it does not publish'],
       ['award_points','Allow verified task points','Points are recorded only after admin review']
-     ] as [keyof Policy,string,string][]).map(([key,title,description])=><label className="community-toggle" key={key}><span><strong>{title}</strong><small>{description}</small></span><input type="checkbox" checked={Boolean(policy[key])} disabled={saving} onChange={e=>void savePolicy(key,e.target.checked)}/></label>)}</div>
+     ] as [keyof Policy,string,string][]).filter(([key])=>selected.space_type!=='whatsapp_group'||!['verification_enabled','block_suspicious_links','auto_restrict_spammers','auto_delete_spam'].includes(key)).map(([key,title,description])=><label className="community-toggle" key={key}><span><strong>{title}</strong><small>{description}</small></span><input type="checkbox" checked={Boolean(policy[key])} disabled={saving} onChange={e=>void savePolicy(key,e.target.checked)}/></label>)}</div>
      <div className="community-policy-note"><Shield size={15}/><span>A permission does not bypass bot rights, API restrictions, subscription limits or required approvals.</span></div>
     </section>
    </div>}
