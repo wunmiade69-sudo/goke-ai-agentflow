@@ -502,7 +502,7 @@ export default function App() {
   const [planAllowanceOpen, setPlanAllowanceOpen] = useState('');
   const planAllowanceDialogRef = useRef<HTMLElement>(null);
   const planAllowanceSavingRef = useRef(false);
-  const [subscription, setSubscription] = useState<{ plan_code: string; status: string; currency: string; current_period_end?: string | null } | null>(null);
+  const [subscription, setSubscription] = useState<{ plan_code: string; status: string; currency: string; current_period_end?: string | null; trial_expires_at?: string | null } | null>(null);
   const [billingSaving, setBillingSaving] = useState(false);
   const [billingNotice, setBillingNotice] = useState('');
   const [billingPlans, setBillingPlans] = useState<PlanPrice[]>([]);
@@ -1194,7 +1194,7 @@ export default function App() {
       supabase.from('usage_events').select('id,event_type,quantity,unit,created_at').eq('organization_id', current.id).order('created_at', { ascending: false }).limit(100),
       supabase.from('automation_rules').select('*').eq('organization_id', current.id).order('created_at', { ascending: false }).limit(100),
       supabase.from('automation_runs').select('id,rule_id,scheduled_for,status,approval_id,error_message,created_at').eq('organization_id', current.id).order('created_at', { ascending: false }).limit(100),
-      supabase.from('subscriptions').select('plan_code,status,currency,current_period_end').eq('organization_id', current.id).maybeSingle(),
+      supabase.from('subscriptions').select('plan_code,status,currency,current_period_end,trial_expires_at').eq('organization_id', current.id).maybeSingle(),
       supabase.from('organization_billing_preferences').select('currency,payment_provider').eq('organization_id', current.id).maybeSingle()
     ]);
     setRole(member.data?.role ?? 'member');
@@ -1461,7 +1461,16 @@ export default function App() {
       setKnowledgeFormOpen(false);
     } catch (saveError) {
       if (uploadedPath) await supabase.storage.from('agentflow-knowledge').remove([uploadedPath]);
-      setKnowledgeFormError(saveError instanceof Error && saveError.message ? saveError.message : friendlyError(saveError, 'We could not save that information. Please try again.'));
+      const rawMessage = saveError instanceof Error ? saveError.message : String((saveError as { message?: string } | null)?.message ?? '');
+      if (/plan has expired|subscription.*expired|trial.*expired/i.test(rawMessage)) {
+        const expiry = subscription?.trial_expires_at ?? subscription?.current_period_end;
+        const expiryLabel = expiry ? ' Your access ended on ' + dateLabel(expiry) + '.' : '';
+        setKnowledgeFormError('Your ' + pretty(subscription?.plan_code ?? 'subscription') + ' plan has expired.' + expiryLabel + ' Renew or upgrade your plan in Plan & billing to add business knowledge. Your information has not been saved.');
+      } else if (/knowledge source limit|max_knowledge_sources|knowledge.*limit/i.test(rawMessage)) {
+        setKnowledgeFormError('You have reached the business-knowledge allowance for your current plan. Remove an unused source or upgrade in Plan & billing. Your information has not been saved.');
+      } else {
+        setKnowledgeFormError(saveError instanceof Error && saveError.message ? saveError.message : friendlyError(saveError, 'We could not save that information. Please try again.'));
+      }
     } finally {
       setBusy(false); setKnowledgeUploading(false); knowledgeFormSavingRef.current = false;
     }
@@ -2307,7 +2316,7 @@ export default function App() {
         { value: 'file', label: 'Documents', count: knowledgeCounts.file }
       ];
       const clearKnowledgeFilters = () => { setKnowledgeSearch(''); setKnowledgeSourceFilter('all'); };
-      return <><PageHeading eyebrow="BUSINESS KNOWLEDGE" title="Give your agents the facts." text="Add your business profile, product and service catalogue, current prices, availability, operating instructions, policies and FAQs. Agents use these approved sources when answering customers." action={(role === 'owner' || role === 'admin') ? <button ref={knowledgeFormTriggerRef} type="button" className="button primary" onClick={() => { setKnowledgeFormError(''); setKnowledgeFormOpen(true); }} aria-haspopup="dialog" aria-expanded={knowledgeFormOpen}><Plus size={15} /> Add knowledge source</button> : undefined} />{(role !== 'owner' && role !== 'admin') && <Notice kind="info">You can view trusted business information here. Ask your business owner or admin to add or update it.</Notice>}<section className="panel knowledge-list-panel"><PanelTitle eyebrow="SAVED INFORMATION" title="Business knowledge" action={<span className="count-pill">{visibleKnowledge.length} of {knowledge.length}</span>} />
+      return <><PageHeading eyebrow="BUSINESS KNOWLEDGE" title="Give your agents the facts." text="Add your business profile, product and service catalogue, current prices, availability, operating instructions, policies and FAQs. Agents use these approved sources when answering customers." action={(role === 'owner' || role === 'admin') ? <button ref={knowledgeFormTriggerRef} type="button" className="button primary" onClick={() => { setKnowledgeFormError(''); setKnowledgeFormOpen(true); }} aria-haspopup="dialog" aria-expanded={knowledgeFormOpen}><Plus size={15} /> Add knowledge source</button> : undefined} />{(subscription?.status === 'expired' || subscription?.status === 'canceled' || (subscription?.status === 'trial' && new Date(subscription.trial_expires_at ?? subscription.current_period_end ?? 0).getTime() <= Date.now())) && <Notice kind="error"><strong>Your {pretty(subscription?.plan_code ?? 'subscription')} plan has expired.</strong> Renew or upgrade in Plan &amp; billing to add or activate business knowledge. Existing saved information remains available for review. <button type="button" className="button ghost small" onClick={() => setPage('usage')}>Open Plan &amp; billing</button></Notice>}{(role !== 'owner' && role !== 'admin') && <Notice kind="info">You can view trusted business information here. Ask your business owner or admin to add or update it.</Notice>}<section className="panel knowledge-list-panel"><PanelTitle eyebrow="SAVED INFORMATION" title="Business knowledge" action={<span className="count-pill">{visibleKnowledge.length} of {knowledge.length}</span>} />
         {knowledge.length > 0 && <div className="knowledge-browser">
           <label className="knowledge-search"><Search size={16} aria-hidden="true" /><input type="search" aria-label="Search business knowledge" value={knowledgeSearch} onChange={(event) => setKnowledgeSearch(event.target.value)} placeholder="Search titles, FAQs or document content" />{knowledgeSearch && <button type="button" className="icon-button knowledge-search-clear" aria-label="Clear knowledge search" onClick={() => setKnowledgeSearch('')}><X size={15} /></button>}</label>
           <div className="knowledge-source-filters" role="group" aria-label="Filter knowledge by source type">
