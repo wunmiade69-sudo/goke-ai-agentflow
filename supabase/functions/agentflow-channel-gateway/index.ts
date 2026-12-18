@@ -1942,14 +1942,15 @@ async function telegramOperatorCommand(
     const { data: item } = await admin.from("community_moderation_cases").select("*")
       .eq("id", caseId).eq("organization_id", channel.organization_id).eq("status", "needs_review").maybeSingle();
     if (!item || item.recommended_action !== "delete_message") return "This moderation case is not available for deletion approval.";
+    const { data: community } = await admin.from("community_spaces").select("id,channel_id,status")
+      .eq("id", item.community_id).eq("channel_id", channel.id).maybeSingle();
+    const policy = community ? await getTelegramCommunityPolicy(community.id) : null;
+    if (!community || community.status === "disconnected") return "The target Telegram community is disconnected.";
+    if (!policy?.enabled || policy.delete_spam !== true) return "Spam deletion is not enabled for this community.";
     const { data: claimedCase } = await admin.from("community_moderation_cases").update({
       status: "action_queued", reviewed_at: new Date().toISOString()
     }).eq("id", item.id).eq("status", "needs_review").select("id").maybeSingle();
     if (!claimedCase) return "This moderation case is already being handled.";
-    const { data: community } = await admin.from("community_spaces").select("id,channel_id")
-      .eq("id", item.community_id).eq("channel_id", channel.id).maybeSingle();
-    const policy = community ? await getTelegramCommunityPolicy(community.id) : null;
-    if (!community || !policy?.enabled || policy.delete_spam !== true) return "Spam deletion is not enabled for this community.";
     const result = item.action_result && typeof item.action_result === "object" ? item.action_result as Record<string, unknown> : {};
     try {
       const credentials = await getCredentials(channel.id);
