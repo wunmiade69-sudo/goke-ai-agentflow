@@ -109,7 +109,7 @@ export default function DeveloperCoachPanel({
         <h3>Goke project coach</h3>
         <p>Discuss product decisions, architecture, features, UX, integrations, testing and next steps. Goke keeps this conversation with the project.</p>
       </div>
-      <span className="developer-status connected">{assignedAgent ? assignedAgent.name : "Coach not assigned"}</span>
+      <span className={"developer-status " + (assignedAgent ? "connected" : "paused")}>{assignedAgent ? assignedAgent.name : "Coach not assigned"}</span>
     </div>
 
     <div className="developer-coach-assignment">
