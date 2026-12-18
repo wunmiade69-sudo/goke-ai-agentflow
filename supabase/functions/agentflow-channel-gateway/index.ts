@@ -1500,27 +1500,55 @@ async function flagTelegramSpam(
   const normalized = textValue.toLowerCase().replace(/\s+/g, " ").trim();
   const contentHash = await sha256(normalized);
   const links = textValue.match(/https?:\/\/\S+/gi) ?? [];
+  const policy = await getTelegramCommunityPolicy(community.id);
+  const recentWindow = Math.min(300, Math.max(10, Number(policy?.flood_window_seconds ?? 30)));
+  const floodLimit = Math.min(30, Math.max(3, Number(policy?.flood_message_limit ?? 8)));
   const { data: recent } = await admin.from("community_member_events").select("metadata")
-    .eq("community_id", community.id).eq("event_type", "message_observed")
+    .eq("community_id", community.id).eq("member_id", memberId).eq("event_type", "message_observed")
     .gte("occurred_at", new Date(Date.now() - 10 * 60 * 1000).toISOString())
-    .order("occurred_at", { ascending: false }).limit(30);
+    .order("occurred_at", { ascending: false }).limit(100);
   const duplicates = (recent ?? []).filter((item: any) => item.metadata?.content_hash === contentHash).length;
+  const recentUserMessages = (recent ?? []).length;
+  const scamPattern = /(?:free crypto|double your money|claim your prize|wallet connect|seed phrase|giveaway winner|urgent investment|send.*otp)/i.test(textValue);
   let detectionType = "";
   let confidence = 0;
-  if (duplicates >= 2) { detectionType = "flooding"; confidence = 0.88; }
-  else if (links.length >= 4) { detectionType = "suspicious_link"; confidence = 0.72; }
+  if (recentUserMessages >= floodLimit) { detectionType = "flooding"; confidence = 0.96; }
+  else if (duplicates >= 2) { detectionType = "flooding"; confidence = 0.90; }
+  else if (scamPattern) { detectionType = "scam"; confidence = 0.94; }
+  else if (links.length >= 2 && policy?.block_suspicious_links === true) { detectionType = "suspicious_link"; confidence = 0.90; }
+  else if (links.length >= 4) { detectionType = "suspicious_link"; confidence = 0.76; }
   if (!detectionType) return;
   const platformEventId = String(eventId) + ":spam";
   const { data: existing } = await admin.from("community_moderation_cases").select("id")
     .eq("community_id", community.id).eq("platform_event_id", platformEventId).maybeSingle();
   if (existing) return;
-  await admin.from("community_moderation_cases").insert({
+  const { data: moderationCase } = await admin.from("community_moderation_cases").insert({
     organization_id: channel.organization_id, community_id: community.id, member_id: memberId,
     platform_event_id: platformEventId, content_excerpt: textValue.slice(0, 400),
     detection_type: detectionType, confidence, status: "needs_review",
     recommended_action: "delete_message",
-    action_result: { chat_id: chatId, message_id: Number(message.message_id), rule: duplicates >= 2 ? "repeated_content" : "multiple_links" }
-  });
+    action_result: { chat_id: chatId, message_id: Number(message.message_id), rule: detectionType === "flooding" ? "per_user_flood_or_duplicate" : scamPattern ? "scam_pattern" : "suspicious_links" }
+  }).select("id").maybeSingle();
+  const actionResult: Record<string, unknown> = {};
+  if (detectionType === "flooding" && confidence >= 0.9 && policy?.auto_restrict_spammers === true) {
+    try {
+      await telegramApi(String((await getCredentials(channel.id))?.bot_token ?? ""), "restrictChatMember", {
+        chat_id: chatId, user_id: Number((await admin.from("community_members").select("external_member_id").eq("id", memberId).maybeSingle()).data?.external_member_id),
+        permissions: { can_send_messages: false }, until_date: Math.floor(Date.now() / 1000) + 600
+      });
+      actionResult.restricted_for_seconds = 600;
+    } catch (error) { actionResult.restrict_error = error instanceof Error ? error.message : "restriction_failed"; }
+  }
+  if (policy?.auto_delete_spam === true && policy?.delete_spam === true && confidence >= 0.9) {
+    try {
+      const token = String((await getCredentials(channel.id))?.bot_token ?? "");
+      await telegramApi(token, "deleteMessage", { chat_id: chatId, message_id: Number(message.message_id) });
+      actionResult.message_deleted = true;
+    } catch (error) { actionResult.delete_error = error instanceof Error ? error.message : "delete_failed"; }
+  }
+  if (moderationCase?.id && Object.keys(actionResult).length) {
+    await admin.from("community_moderation_cases").update({ action_result: { ...actionResult, chat_id: chatId, message_id: Number(message.message_id) } }).eq("id", moderationCase.id);
+  }
 }
 async function trackTelegramGroupMessage(
   channel: Channel, community: TelegramCommunity, message: any, updateId: string
