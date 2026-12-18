@@ -64,7 +64,7 @@ function buildChannelIdentityPrompt(agent: any, organizationName: string, channe
     website: 'Welcome visitors naturally, answer directly and keep replies easy to scan.',
     telegram: 'Keep replies concise and readable in a messaging app.',
     whatsapp: 'Be warm and conversational. Use short paragraphs that read well on a phone.',
-    x: 'X mentions are collected for owner/admin review. Never generate or send an automatic reply. Only a human owner/admin may manually write and explicitly send a reply or post.'
+    x: 'X mentions are collected for owner/admin review. You may prepare a concise, business-aware reply draft using trusted business knowledge when the owner/admin requests it. Never send, publish or schedule the reply yourself; an owner/admin must review and explicitly send the final text.'
   };
   return [
     'CUSTOMER-FACING AGENT IDENTITY',
@@ -3064,6 +3064,50 @@ async function createXActionJob(
   return { job, created: true };
 }
 
+async function xAiReplyDraft(req: Request): Promise<Response> {
+  const body = await req.json().catch(() => ({}));
+  const channelId = safeString(body.channelId, 64);
+  const tweetId = safeString(body.tweetId, 100);
+  if (!/^[0-9]{5,30}$/.test(tweetId)) return json({ error: "Choose a valid X mention." }, 400);
+  if (body.confirmedOptIn !== true) {
+    return json({ error: "Confirm that this person explicitly requested or clearly indicated they want a response before generating a reply." }, 400);
+  }
+  const loaded = await loadXOwnerContext(req, channelId);
+  if (!loaded.context) return loaded.response!;
+  const context = loaded.context;
+  if (context.policy.enabled !== true || context.policy.reply_comments !== true) {
+    return json({ error: "Enable X replies in Community Operations before generating an AI reply." }, 403);
+  }
+  if (!await rateLimit(context.channel.id, req, 5)) {
+    return json({ error: "Please wait before generating another X reply draft." }, 429);
+  }
+  const inbound = await findXInboundMention(context.channel, tweetId);
+  if (!inbound) return json({ error: "This X mention is not present in the connected account's reviewed inbox." }, 404);
+  const { data: previousOutbound } = await admin.from("messages")
+    .select("id,metadata,created_at")
+    .eq("organization_id", context.channel.organization_id)
+    .eq("conversation_id", inbound.conversation.id)
+    .eq("provider", "x")
+    .eq("direction", "outbound")
+    .order("created_at", { ascending: false })
+    .limit(100);
+  const alreadyReplied = (previousOutbound ?? []).some((item: any) =>
+    safeString(item.metadata?.reply_to_tweet_id, 100) === tweetId
+    || (!safeString(item.metadata?.reply_to_tweet_id, 100)
+      && Date.parse(String(item.created_at ?? "")) >= Date.parse(String(inbound.message.created_at ?? "")))
+  );
+  if (alreadyReplied) return json({ error: "This X conversation already has recorded reply activity. Check the thread before drafting another response." }, 409);
+  const externalCustomerId = safeString(inbound.message.metadata?.external_customer_id, 120);
+  const generated = await generateAgentReply(
+    context.channel,
+    safeString(inbound.message.content, 4000),
+    inbound.conversation.id,
+    externalCustomerId
+  );
+  if ("error" in generated) return json({ error: generated.error }, 422);
+  return json({ ok: true, draft: xSafeReply(generated.reply, 260), provider: generated.provider, model: generated.model });
+}
+
 async function xManualReply(req: Request): Promise<Response> {
   const body = await req.json().catch(() => ({}));
   const channelId = safeString(body.channelId, 64);
@@ -3659,6 +3703,7 @@ async function main(req: Request): Promise<Response> {
   if (route === "x-callback" && req.method === "GET") return await xCallback(req, url);
   if (route === "x-sync" && req.method === "POST") return await xSync(req);
   if (route === "x-ops" && req.method === "POST") return await xOperatorInsights(req);
+  if (route === "x-ai-draft" && req.method === "POST") return await xAiReplyDraft(req);
   if (route === "x-reply" && req.method === "POST") return await xManualReply(req);
   if (route === "x-publish" && req.method === "POST") return await xManualPublish(req);
   if (route === "x-flag" && req.method === "POST") return await xFlagMention(req);
