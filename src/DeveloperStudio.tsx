@@ -3,12 +3,14 @@ import { Activity, AlertTriangle, ArrowRight, BookOpen, Check, CheckCircle2, Clo
 import { supabase } from "./lib/supabase";
 import "./developer-studio.css";
 import RemoteControlPanel from "./RemoteControlPanel";
+import DeveloperCoachPanel from "./DeveloperCoachPanel";
 import { developerSkillLibrary, developerSkillMarkdown } from "../supabase/functions/agentflow-developer-mcp/developer-skill-library";
 import { developerConnectorCatalog } from "./developer-connector-catalog";
 
 type Project = {
   id: string; organization_id: string; name: string; repository_url: string; default_branch: string;
   brief: string; instructions: string; status: string; budget_limit_usd: number; auto_accept_safe_results?: boolean;
+  goke_agent_id?: string | null; coach_conversation_id?: string | null;
   goke_spend_usd: number; reported_external_spend_usd: number; enabled_skills?: string[]; created_at: string;
 };
 type Task = {
@@ -67,7 +69,7 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
   const [agents, setAgents] = useState<Agent[]>([]);
   const [connectors, setConnectors] = useState<Connector[]>([]);
   const [projectIntegrations, setProjectIntegrations] = useState<ProjectIntegration[]>([]);
-  const [workspaceTab, setWorkspaceTab] = useState<"board" | "skills" | "connections" | "remote">("board");
+  const [workspaceTab, setWorkspaceTab] = useState<"board" | "skills" | "connections" | "remote" | "coach">("board");
   const [selectedSkills, setSelectedSkills] = useState<string[]>(["project-planning", "web-research", "supabase-engineering", "vercel-deployments", "cloudflare-engineering", "testing-qa", "security-review", "website-audit", "api-integrations", "cost-management", "browser-automation", "github-workflows"]);
   const [integrationBusy, setIntegrationBusy] = useState("");
   const [supabaseProjectRef, setSupabaseProjectRef] = useState("");
@@ -204,19 +206,21 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
     if (!/^https:\/\/(github\.com|gitlab\.com|bitbucket\.org)\/[^/]+\/[^/]+/i.test(repositoryUrl.trim())) {
       setNotice("Use a repository URL from GitHub, GitLab or Bitbucket."); return;
     }
+    const coachAgentId = plannerAgentId || agents[0]?.id || "";
+    if (!coachAgentId) { setNotice("Activate a subscribed Goke agent first. Every Developer Studio project needs a Goke project coach."); return; }
     setSaving(true); setNotice("");
     const { data: project, error } = await supabase.from("developer_projects").insert({
       organization_id: organizationId, created_by: userId, name: projectName.trim(),
       repository_url: repositoryUrl.trim().replace(/\.git$/i, ""), default_branch: defaultBranch.trim() || "main",
       brief: brief.trim(), instructions: instructions.trim(), budget_limit_usd: amount, enabled_skills: selectedSkills,
-      status: "planning", auto_accept_safe_results: true, require_human_merge: true
+      goke_agent_id: coachAgentId, status: "planning", auto_accept_safe_results: true, require_human_merge: true
     }).select("*").single();
     if (error || !project) { setNotice(error?.message || "Project could not be saved."); setSaving(false); return; }
     const saved = project as Project;
     setProjects((current) => [saved, ...current]);
     setSelectedId(saved.id);
     try {
-      const result = await generateProjectPlan(saved, plannerAgentId);
+      const result = await generateProjectPlan(saved, coachAgentId);
       setNotice("Project created. Goke generated " + result.count + " tasks. " + result.summary);
       setFormOpen(false); setProjectName(""); setRepositoryUrl(""); setBrief(""); setInstructions("");
       await load(true);
@@ -434,8 +438,13 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
       <button className={workspaceTab === "board" ? "active" : ""} onClick={() => setWorkspaceTab("board")}><GitBranch size={14}/> Project board</button>
       <button className={workspaceTab === "skills" ? "active" : ""} onClick={() => setWorkspaceTab("skills")}><BookOpen size={14}/> Skills & tools</button>
       <button className={workspaceTab === "connections" ? "active" : ""} onClick={() => setWorkspaceTab("connections")}><Link2 size={14}/> MCP & plugins</button>
+      <button className={workspaceTab === "coach" ? "active" : ""} onClick={() => setWorkspaceTab("coach")}><Sparkles size={14}/> Goke Coach</button>
       <button className={workspaceTab === "remote" ? "active" : ""} onClick={() => setWorkspaceTab("remote")}><Smartphone size={14}/> Phone control</button>
     </div>
+    {workspaceTab === "coach" && (selectedProject
+      ? <DeveloperCoachPanel organizationId={organizationId} project={selectedProject} agents={agents} role={role} onProjectUpdated={(patch) => setProjects((current) => current.map((item) => item.id === selectedProject.id ? { ...item, ...patch } : item))} />
+      : <section className="panel"><div className="remote-empty">Create or select a software project to start working with its Goke coach.</div></section>
+    )}
     {workspaceTab === "remote" && (selectedProject
       ? <RemoteControlPanel organizationId={organizationId} projectId={selectedProject.id} projectName={selectedProject.name} role={role} />
       : <section className="panel"><div className="remote-empty">Create or select a Developer Studio project before pairing a workstation.</div></section>
