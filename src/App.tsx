@@ -2097,7 +2097,7 @@ export default function App() {
       return matchesSearch && matchesStatus;
     });
 
-    if (page === 'capabilities') return <AgentCapabilities planCode={subscription?.plan_code ?? 'starter'} />;
+    if (page === 'capabilities') return <AgentCapabilities open={setPage} planCode={subscription?.plan_code ?? 'starter'} />;
 
     if (page === 'developer') return <DeveloperStudio organizationId={org.id} userId={session.user.id} role={role} />;
 

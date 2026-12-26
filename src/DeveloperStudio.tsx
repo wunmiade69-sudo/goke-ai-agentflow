@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react
 import { Activity, AlertTriangle, ArrowRight, BookOpen, Check, CheckCircle2, Clock3, Copy, ExternalLink, GitBranch, KeyRound, Link2, Plus, Puzzle, RefreshCw, Server, ShieldAlert, ShieldCheck, Sparkles, Smartphone, Terminal, X, XCircle } from "lucide-react";
 import { supabase } from "./lib/supabase";
 import "./developer-studio.css";
+import "./studio-ui.css";
 import RemoteControlPanel from "./RemoteControlPanel";
 import DeveloperCoachPanel from "./DeveloperCoachPanel";
 import { developerSkillLibrary, developerSkillMarkdown } from "../supabase/functions/agentflow-developer-mcp/developer-skill-library";
@@ -87,7 +88,7 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
   const [budget, setBudget] = useState("25");
   const [plannerAgentId, setPlannerAgentId] = useState("");
   const [connectorProvider, setConnectorProvider] = useState<Provider>("opencode");
-  const [connectorLabel, setConnectorLabel] = useState("OpenCode workspace");
+  const [connectorLabel, setConnectorLabel] = useState("");
   const [connectorWriteAccess, setConnectorWriteAccess] = useState(false);
   const [newTokenScopes, setNewTokenScopes] = useState<string[]>(["project:read"]);
   const [newToken, setNewToken] = useState("");
@@ -95,6 +96,10 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
   const [newTaskTitle, setNewTaskTitle] = useState("");
   const [newTaskDescription, setNewTaskDescription] = useState("");
   const [budgetDraft, setBudgetDraft] = useState("");
+  const [showToken, setShowToken] = useState(false);
+  const [selectedOnly, setSelectedOnly] = useState(false);
+  const [addedOnly, setAddedOnly] = useState(false);
+  const clients = {opencode:"OpenCode", codex:"Codex", claude_code:"Claude Code", other:"Other MCP client"};
   const [skillSearch, setSkillSearch] = useState("");
   const [connectorSearch, setConnectorSearch] = useState("");
 
@@ -257,7 +262,7 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
   async function toggleIntegration(item: typeof ALL_DEVELOPER_CONNECTORS[number]) {
     if (!selectedProject || !isAdmin) return;
     setIntegrationBusy(item.key); setNotice("");
-    if (item.key === "supabase-mcp" && !/^[a-z0-9]{20}$/.test(supabaseProjectRef.trim())) { setNotice("Enter the 20-character Supabase project ref to scope this connector."); setIntegrationBusy(""); return; }
+    if (item.key === "supabase-mcp" && !projectIntegrations.some(row => row.integration_key === item.key && row.status !== "disabled") && !/^[a-z0-9]{20}$/.test(supabaseProjectRef.trim())) { setNotice("Enter the 20-character Supabase project ref to scope this connector."); setIntegrationBusy(""); return; }
     const integrationEndpoint = item.key === "supabase-mcp" ? item.endpoint.replace("YOUR_SUPABASE_PROJECT_REF", supabaseProjectRef.trim()) : item.endpoint;
     const existing = projectIntegrations.find((row) => row.integration_key === item.key && row.status !== "disabled");
     if (existing) {
@@ -290,7 +295,7 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
     const scopes = ["project:read", ...(connectorWriteAccess ? ["tasks:write", "events:write"] : [])];
     setSaving(true); setNotice(""); setNewToken("");
     const { data, error } = await supabase.functions.invoke("agentflow-developer-mcp", {
-      body: { action: "create_token", organizationId, projectId: selectedProject.id, provider: connectorProvider, label: connectorLabel.trim() || statusLabel(connectorProvider), scopes }
+      body: { action: "create_token", organizationId, projectId: selectedProject.id, provider: connectorProvider, label: connectorLabel.trim() || clients[connectorProvider], scopes }
     });
     if (error || data?.error || !data?.token) setNotice(data?.error || error?.message || "Connector token could not be created. Deploy the MCP Edge Function first.");
     else { setNewToken(data.token); setNewTokenScopes(scopes); setTokenProvider(connectorProvider); setNotice("Connector created. Copy this token now; Goke will not show it again."); await load(true); }
@@ -393,6 +398,7 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
       'bearer_token_env_var = "GOKE_AGENTFLOW_TOKEN"',
       'enabled = true'
     ].join("\n");
+    if (tokenProvider === "other") return `Transport: HTTP\nURL: ${url}\nAuthorization: Bearer <project token>`;
     return `# Set GOKE_AGENTFLOW_TOKEN in your shell environment before running Claude Code.\nexport GOKE_AGENTFLOW_TOKEN="PASTE_TOKEN_HERE"\nclaude mcp add --transport http --scope user --header "Authorization: Bearer $GOKE_AGENTFLOW_TOKEN" goke-agentflow ${url}`;
   }, [newToken, tokenProvider]);
 
@@ -405,26 +411,27 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
   const budgetLimit = Number(selectedProject?.budget_limit_usd ?? 0);
   const progress = tasks.length ? Math.round(tasks.reduce((sum, task) => sum + (task.status === "accepted" ? 100 : task.progress_percent), 0) / tasks.length) : 0;
 
+  const skills = visibleSkills.filter(skill => !selectedOnly || selectedSkills.includes(skill.slug));
+  const integrations = visibleConnectors.filter(item => !addedOnly || projectIntegrations.some(row => row.integration_key === item.key && row.status !== "disabled"));
   if (loading && !projects.length) return <section className="panel"><div className="developer-loading"><RefreshCw className="spin" /> Loading Developer Studio…</div></section>;
 
   return <div className="developer-studio">
     <div className="page-heading">
-      <div><div className="eyebrow">GOKE DEVELOPER STUDIO</div><h1>Turn your project plan into shipped work.</h1><p className="muted">Goke coordinates the plan, gives coding agents bounded project instructions, records progress and pauses for human decisions when risk or scope changes.</p></div>
+      <h1>Developer Studio</h1>
+      {projects.length > 0 && <select className="studio-select" aria-label="Current project" disabled={saving || loading || !!integrationBusy} value={selectedId} onChange={e => {
+        if (newToken && !window.confirm("Switch projects? The current token will no longer be visible.")) return;
+        setSelectedId(e.target.value); setNewToken(""); setShowToken(false); setConnectorWriteAccess(false); setConnectorLabel(""); setSupabaseProjectRef(""); setConnectors([]); setProjectIntegrations([]); setTasks([]); setBudgetDraft(""); setNotice("");
+      }}>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select>}
       {isAdmin && <button className="button primary" onClick={() => setFormOpen((value) => !value)}><Plus size={16} /> New project</button>}
     </div>
-    {notice && <div className="notice info"><Activity size={15} /><span>{notice}</span><button className="icon-button" onClick={() => setNotice("")}><X size={14} /></button></div>}
-    <section className="developer-hero">
-      <div><div className="eyebrow light"><Sparkles size={13} /> PROJECT ORCHESTRATION</div><h2>One plan. Multiple coding agents. One accountable delivery flow.</h2><p>OpenCode, Codex, Claude Code and compatible MCP clients work against the same Goke task queue. Goke remembers the goal, rules, dependencies, decisions and progress.</p></div>
-      <div className="developer-hero-stats"><div><strong>{projects.length}</strong><span>Projects</span></div><div><strong>{activeTasks}</strong><span>Open tasks</span></div><div><strong>{pendingApprovals}</strong><span>Need review</span></div></div>
-    </section>
-
+    {notice && <div className="notice info" role="status"><Activity size={15} /><span>{notice}</span><button className="icon-button" onClick={() => setNotice("")}><X size={14} /></button></div>}
     {formOpen && <section className="panel developer-create">
-      <div className="panel-heading"><div><div className="eyebrow">NEW SOFTWARE PROJECT</div><h3>Give Goke the project brief</h3></div><button className="icon-button" onClick={() => setFormOpen(false)}><X size={16} /></button></div>
+      <div className="panel-heading"><div><div className="eyebrow">NEW SOFTWARE PROJECT</div><h3>New project</h3></div><button className="icon-button" onClick={() => setFormOpen(false)}><X size={16} /></button></div>
       <form className="form-stack" onSubmit={createProject}>
         <div className="form-grid"><label>Project name<input value={projectName} onChange={(e) => setProjectName(e.target.value)} placeholder="e.g. Customer portal" minLength={2} required /></label><label>Repository URL<input type="url" value={repositoryUrl} onChange={(e) => setRepositoryUrl(e.target.value)} placeholder="https://github.com/owner/repository" required /></label></div>
         <div className="form-grid"><label>Default branch<input value={defaultBranch} onChange={(e) => setDefaultBranch(e.target.value)} placeholder="main" /></label><label>Project budget (USD)<input type="number" min="1" step="0.01" value={budget} onChange={(e) => setBudget(e.target.value)} required /></label></div>
         <label>What are we building?<textarea rows={5} value={brief} onChange={(e) => setBrief(e.target.value)} placeholder="Describe the product, users, features, stack, expected outcome and constraints…" required /></label>
-        <label>Permanent project instructions<textarea rows={3} value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder="Coding standards, preferred stack, architecture rules, deployment restrictions, design system…" /></label>
+        <label>Project instructions<textarea rows={3} value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder="Coding standards, preferred stack, architecture rules, deployment restrictions, design system…" /></label>
         <label>Goke planning agent<select value={plannerAgentId} onChange={(e) => setPlannerAgentId(e.target.value)}><option value="">Use the first active Goke agent</option>{agents.map((agent) => <option key={agent.id} value={agent.id}>{agent.name} · {agent.model_provider} / {agent.model_name}</option>)}</select></label>
         <section className="developer-skill-selection">
           <div className="eyebrow">PROJECT SKILLS</div>
@@ -432,14 +439,14 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
           <div className="developer-skill-picks">{ALL_DEVELOPER_SKILLS.map((skill) => <label key={skill.slug}><input type="checkbox" checked={selectedSkills.includes(skill.slug)} onChange={(event) => setSelectedSkills((current) => event.target.checked ? [...current, skill.slug] : current.filter((name) => name !== skill.slug))} /><span><strong>{skill.name}</strong><small>{skill.description}</small></span></label>)}</div>
         </section>
         <div className="notice info"><ShieldCheck size={15} /> Goke will generate phases, task dependencies and acceptance criteria using your existing AgentFlow AI allowance. It will not grant the coding agent access to other projects.</div>
-        <button className="button primary" disabled={saving}>{saving ? "Creating project and generating plan…" : "Create project and generate plan"} <ArrowRight size={15} /></button>
+        <button className="button primary" disabled={saving}>{saving ? "Planning…" : "Create project"} <ArrowRight size={15} /></button>
       </form>
     </section>}
 
     <div className="developer-workspace-tabs">
       <button className={workspaceTab === "board" ? "active" : ""} onClick={() => setWorkspaceTab("board")}><GitBranch size={14}/> Project board</button>
-      <button className={workspaceTab === "skills" ? "active" : ""} onClick={() => setWorkspaceTab("skills")}><BookOpen size={14}/> Skills & tools</button>
-      <button className={workspaceTab === "connections" ? "active" : ""} onClick={() => setWorkspaceTab("connections")}><Link2 size={14}/> MCP & plugins</button>
+      <button className={workspaceTab === "skills" ? "active" : ""} onClick={() => setWorkspaceTab("skills")}><BookOpen size={14}/> Project skills</button>
+      <button className={workspaceTab === "connections" ? "active" : ""} onClick={() => setWorkspaceTab("connections")}><Link2 size={14}/> Connections</button>
       <button className={workspaceTab === "coach" ? "active" : ""} onClick={() => setWorkspaceTab("coach")}><Sparkles size={14}/> Goke Coach</button>
       <button className={workspaceTab === "remote" ? "active" : ""} onClick={() => setWorkspaceTab("remote")}><Smartphone size={14}/> Phone control</button>
     </div>
@@ -452,50 +459,87 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
       : <section className="panel"><div className="remote-empty">Create or select a Developer Studio project before pairing a workstation.</div></section>
     )}
     {workspaceTab === "skills" && <section className="panel developer-catalog">
-      <div className="panel-heading"><div><div className="eyebrow">ON-DEMAND CAPABILITIES</div><h3>Developer skills library</h3></div><span className="count-pill">{ALL_DEVELOPER_SKILLS.length} skills</span></div>
-      <p className="muted">A downloaded .md file is saved to this device for manual installation; it is not sent to the AI agent. To give a connected coding agent a skill, enable it under Project skill access below and save. The agent can then load that skill through the Goke MCP connection.</p>
-      <label className="developer-supabase-project-ref">Search skills<input value={skillSearch} onChange={(event) => setSkillSearch(event.target.value)} placeholder="Search e-commerce, fintech, game development, security…" /></label>
-      <div className="developer-skill-grid">{visibleSkills.map((skill) => <article key={skill.slug} className="developer-skill-card"><div className="developer-skill-icon"><BookOpen size={17}/></div><span className="eyebrow">{skill.category}</span><strong>{skill.name}</strong><p>{skill.description}</p><span className={"developer-status " + ((selectedProject?.enabled_skills ?? selectedSkills).includes(skill.slug) ? "connected" : "paused")}>{(selectedProject?.enabled_skills ?? selectedSkills).includes(skill.slug) ? "Enabled for selected project" : "Available in catalog"}</span><button className="button ghost small" onClick={() => downloadSkill(skill)}><BookOpen size={13}/> Download .md to device</button></article>)}</div>
-      {!visibleSkills.length && <div className="developer-subempty">No skills match this search.</div>}
-      {selectedProject && <div className="developer-skill-manage"><div><strong>Project skill access</strong><p className="muted">Choose the guidance connected coding agents may load in this project.</p></div><div className="developer-skill-picks">{ALL_DEVELOPER_SKILLS.map((skill) => <label key={skill.slug}><input type="checkbox" checked={selectedSkills.includes(skill.slug)} onChange={(event) => setSelectedSkills((current) => event.target.checked ? [...current, skill.slug] : current.filter((name) => name !== skill.slug))}/><span><strong>{skill.name}</strong><small>{skill.description}</small></span></label>)}</div><button className="button primary small" disabled={saving || !isAdmin} onClick={() => void saveProjectSkills()}>{saving ? "Saving…" : "Save project skills"} <Check size={13}/></button></div>}
-      <div className="notice info"><ShieldCheck size={15}/> Runtime access still follows plan limits, enabled project skills, explicit tool permissions and connected provider accounts.</div>
+      <div className="studio-bar"><input type="search" aria-label="Search project skills" value={skillSearch} onChange={e => setSkillSearch(e.target.value)} placeholder="Search skills"/>
+        {selectedProject && <><button className="studio-chip" aria-pressed={selectedOnly} onClick={() => setSelectedOnly(!selectedOnly)}>Selected ({selectedSkills.length})</button>
+        {isAdmin && <button className="button primary small" disabled={saving} onClick={() => void saveProjectSkills()}>Save skills</button>}</>}
+      </div>
+      {skills.map(skill => <div className="skill-line" key={skill.slug}>
+        <label>{selectedProject && <input type="checkbox" disabled={!isAdmin || saving} checked={selectedSkills.includes(skill.slug)} onChange={e => setSelectedSkills(e.target.checked ? [...selectedSkills, skill.slug] : selectedSkills.filter(key => key !== skill.slug))}/>}
+        <span><strong>{skill.name}</strong><small>{skill.category}</small><p>{skill.description}</p></span></label>
+        <button className="button ghost small" aria-label={`Download ${skill.name}`} onClick={() => downloadSkill(skill)}>Download .md</button>
+      </div>)}
+      {!skills.length && <button className="button ghost" onClick={() => {setSelectedOnly(false);setSkillSearch("")}}>No matches · Clear filters</button>}
     </section>}
-    {workspaceTab === "connections" && <section className="panel developer-catalog">
-      <div className="panel-heading"><div><div className="eyebrow">CONNECTIVITY HUB</div><h3>MCP servers, plugins and platform tools</h3></div><span className="count-pill">{projectIntegrations.filter((item) => item.status !== "disabled").length} configured</span></div>
-      <p className="muted">Goke stores connection metadata only. OAuth tokens and API credentials remain in the coding-agent client or vendor secret manager.</p>
-      <label className="developer-supabase-project-ref">Target Supabase project ref<input value={supabaseProjectRef} onChange={(event) => setSupabaseProjectRef(event.target.value.trim())} placeholder="20-character Supabase project ref" maxLength={20}/></label>
-      <label className="developer-supabase-project-ref">Search integrations and build tools<input value={connectorSearch} onChange={(event) => setConnectorSearch(event.target.value)} placeholder="Search analytics, flights, payments, movie data, wallets, security…" /></label>
-      <div className="developer-connector-grid">{visibleConnectors.map((item) => {
+    {workspaceTab === "connections" && <>
+      {selectedProject ? <div className="studio-link">
+        <section className="panel developer-connect">
+          <h3>Connect a coding agent</h3>
+          {isAdmin && !newToken && <>
+            <div className="client-picker" role="group" aria-label="Coding client">{(Object.keys(clients) as Provider[]).map(key => <button key={key} disabled={saving} aria-pressed={connectorProvider === key} onClick={() => setConnectorProvider(key)}><Terminal size={16}/>{clients[key]}</button>)}</div>
+            <label>Connection name<input value={connectorLabel} disabled={saving} placeholder={clients[connectorProvider]} onChange={e => setConnectorLabel(e.target.value)}/></label>
+            <label className="developer-access-scope"><input type="checkbox" checked={connectorWriteAccess} disabled={saving} onChange={event => setConnectorWriteAccess(event.target.checked)}/><span><strong>Allow task and workflow writes</strong><small>{connectorWriteAccess ? "Can claim tasks, submit plans and report results and costs." : "Read-only access to this project."}</small></span></label>
+            <button className="button primary" disabled={saving} onClick={() => void connectAgent()}><KeyRound size={15}/> {saving ? "Creating…" : "Create project token"}</button>
+          </>}
+          {newToken && <div className="studio-setup">
+            <strong>1. Save your token</strong><p>Set <code>GOKE_AGENTFLOW_TOKEN</code> in your local environment. You can only view this token now.</p>
+            <code>{showToken ? newToken : "••••••••••••••••"}</code>
+            <div className="studio-bar"><button className="button ghost small" onClick={() => setShowToken(!showToken)}>{showToken ? "Hide" : "Reveal"}</button><button className="button ghost small" onClick={() => void copyText(newToken)}><Copy size={14}/> Copy token</button></div>
+            <small>Permissions: {newTokenScopes.includes("tasks:write") ? "Read and update tasks" : "Read only"}</small>
+            <strong>2. Configure {clients[tokenProvider]}</strong>
+            <p>{{opencode:"Merge into opencode.json.",codex:"Add to ~/.codex/config.toml.",claude_code:"Run in your terminal.",other:"Enter the URL and token in your MCP client."}[tokenProvider]}</p>
+            <pre>{config}</pre><button className="button ghost small" onClick={() => void copyText(config)}>Copy setup</button>
+            <strong>3. Check access</strong><p>Run <code>get_project_context</code> in your client. Check the last used time under Project access.</p>
+            <button className="button primary" onClick={() => {setNewToken("");setShowToken(false);setNotice("");}}>Done</button>
+          </div>}
+        </section>
+        <section className="panel developer-connectors">
+          <div className="panel-heading"><h3>Project access</h3><button className="button ghost small" onClick={() => void load()} disabled={loading}><RefreshCw size={14}/>Refresh</button></div>
+          {connectors.length ? connectors.map((item) => <div className="developer-event" key={item.id}>
+            <span className="developer-event-icon"><KeyRound size={15} /></span>
+            <div className="grow"><strong>{item.label} · {statusLabel(item.provider)}</strong><small>{item.token_prefix}… · {item.scopes?.includes("tasks:write") ? "Read + workflow writes" : "Read-only"} · Created {dateLabel(item.created_at)} · {item.last_used_at ? "Last used " + dateLabel(item.last_used_at) : "Awaiting first use"}</small></div>
+            {item.revoked_at ? <span className="developer-status rejected">Revoked</span> : isAdmin && <button className="button danger-outline small" disabled={saving} onClick={async () => {
+              if (!window.confirm("Revoke this project token? The connected coding agent will lose access immediately.")) return;
+              setSaving(true);
+              const { data, error } = await supabase.functions.invoke("agentflow-developer-mcp", { body: { action: "revoke_token", organizationId, projectId: selectedProject.id, tokenId: item.id } });
+              if (error || data?.error) setNotice(data?.error || "Token could not be revoked.");
+              else { setNewToken(""); setShowToken(false); setNotice("Project token revoked."); await load(true); }
+              setSaving(false);
+            }}>Revoke</button>}
+          </div>) : <div className="developer-subempty">No tokens issued.</div>}
+        </section>
+
+      </div> : <p>Select a project to connect an agent.</p>}
+      <section className="panel developer-catalog">
+        <h3>Integrations</h3><p className="muted">Add tools here, then sign in through your coding client.</p>
+        <div className="studio-bar"><input type="search" aria-label="Search integrations" value={connectorSearch} onChange={e => setConnectorSearch(e.target.value)} placeholder="Search integrations"/>
+        {selectedProject && <button className="studio-chip" aria-pressed={addedOnly} onClick={() => setAddedOnly(!addedOnly)}>Added to project</button>}</div>
+      <div className="developer-connector-grid">{integrations.map((item) => {
         const existing = projectIntegrations.find((row) => row.integration_key === item.key && row.status !== "disabled");
         const integrationUrl = item.key === "supabase-mcp" ? item.endpoint.replace("YOUR_SUPABASE_PROJECT_REF", supabaseProjectRef || "YOUR_SUPABASE_PROJECT_REF") : item.endpoint;
         return <article key={item.key} className="developer-connector-card">
           <div className="developer-connector-top"><div className="developer-skill-icon">{item.type === "mcp" ? <Server size={17}/> : item.type === "plugin" ? <Puzzle size={17}/> : <BookOpen size={17}/>}</div><span className={"developer-status " + (existing ? existing.status : "paused")}>{existing ? statusLabel(existing.status) : "Not added"}</span></div>
           <span className="eyebrow">{statusLabel(item.type)} · {item.auth}</span><strong>{item.name}</strong><p>{item.description}</p>
+          {item.key === "supabase-mcp" && !existing && <label>Supabase project ref<input value={supabaseProjectRef} onChange={e => setSupabaseProjectRef(e.target.value.trim())} placeholder="20-character reference"/></label>}
+          <details><summary>Setup details</summary>
           {integrationUrl.startsWith("https://") && !integrationUrl.includes("YOUR_BROWSERBASE_API_KEY")
             ? <a href={integrationUrl} target="_blank" rel="noreferrer">{integrationUrl} <ExternalLink size={12}/></a>
             : <div className="developer-local-command"><small>{item.auth === "Local stdio" ? "Run in your coding-agent client" : "Configure with a local secret"}</small><code>{integrationUrl}</code></div>}
-          <div className="developer-connector-actions"><button className="button ghost small" onClick={() => downloadConnectorSetup(item)}><BookOpen size={13}/> Download setup</button><button className="button ghost small" onClick={() => void copyText(integrationUrl)}><Copy size={13}/> Copy link</button>{isAdmin && <button className="button ghost small" disabled={integrationBusy === item.key} onClick={() => void toggleIntegration(item)}>{integrationBusy === item.key ? "Saving…" : existing ? "Disable" : "Add to project"}</button>}</div>
+          </details><div className="developer-connector-actions"><button className="button ghost small" onClick={() => downloadConnectorSetup(item)}><BookOpen size={13}/> Download setup</button><button className="button ghost small" onClick={() => void copyText(integrationUrl)}><Copy size={13}/> Copy setup value</button>{isAdmin && <button className="button ghost small" disabled={!selectedProject || !!integrationBusy} onClick={() => void toggleIntegration(item)}>{integrationBusy === item.key ? "Saving…" : existing ? "Disable" : "Add to project"}</button>}</div>
         </article>;
       })}</div>
-      {!visibleConnectors.length && <div className="developer-subempty">No integrations match this search.</div>}
-      <div className="notice info"><ShieldAlert size={15}/> This directory provides connector documentation and safe setup templates. “Add to project” records the selected integration; it does not sign in or establish live API access. Complete vendor OAuth/API-key setup before use. Keep secrets in a secret manager, use least privilege and require approval for payments, bookings, wallet signatures, production changes and destructive actions.</div>
-    </section>}
-    {workspaceTab === "board" && (!projects.length ? <section className="panel developer-empty"><div className="developer-empty-icon"><Terminal size={24} /></div><h3>Your first build workspace starts here.</h3><p>Create a project, give Goke the brief and let it produce a task plan. Then connect OpenCode, Codex or Claude Code from inside that project.</p>{isAdmin && <button className="button primary" onClick={() => setFormOpen(true)}><Plus size={15} /> Create first project</button>}</section> :
+      {!integrations.length && <div className="developer-subempty">No integrations match this search.</div>}
+    </section></>}
+    {workspaceTab === "board" && (!projects.length ? <section className="panel developer-empty"><div className="developer-empty-icon"><Terminal size={24} /></div><h3>No projects yet</h3><p>Create a project, give Goke the brief and let it produce a task plan. Then connect OpenCode, Codex or Claude Code from inside that project.</p>{isAdmin && <button className="button primary" onClick={() => setFormOpen(true)}><Plus size={15} /> Create first project</button>}</section> :
     <div className="developer-layout">
-      <aside className="developer-project-list panel">
-        <div className="panel-heading"><div><div className="eyebrow">WORKSPACES</div><h3>Your projects</h3></div><button className="icon-button" title="Refresh" onClick={() => void load()}><RefreshCw size={15} /></button></div>
-        {projects.map((project) => <button key={project.id} className={"developer-project-option " + (project.id === selectedProject?.id ? "selected" : "")} onClick={() => { setSelectedId(project.id); setNewToken(""); }}>
-          <span className="developer-project-icon"><GitBranch size={16} /></span><span className="developer-project-label"><strong>{project.name}</strong><small>{project.repository_url.replace("https://github.com/", "")}</small></span><span className={"developer-status " + project.status}>{statusLabel(project.status)}</span>
-        </button>)}
-      </aside>
       {selectedProject && <div className="developer-main">
         <section className="panel developer-project-summary">
           <div className="developer-summary-top"><div><div className="eyebrow">SELECTED PROJECT</div><h2>{selectedProject.name}</h2><a href={selectedProject.repository_url} target="_blank" rel="noreferrer">{selectedProject.repository_url}</a></div><span className={"developer-status " + selectedProject.status}>{statusLabel(selectedProject.status)}</span></div>
-          <p>{selectedProject.brief}</p>
+          <div className="studio-bar"><span>{activeTasks} open tasks · {pendingApprovals} pending approvals</span><button className="button ghost small" onClick={() => setWorkspaceTab("connections")}><Link2 size={14}/>Connect agent</button></div>
+          <details><summary>Brief & settings</summary><p>{selectedProject.brief}</p>
           <div className="developer-auto-accept">
             <label><input type="checkbox" checked={selectedProject.auto_accept_safe_results !== false} disabled={!isAdmin} onChange={(event) => void setAutoAcceptSafeResults(event.target.checked)} /><span><strong>Auto-accept low-risk task reports</strong><small>Goke accepts tasks when the coding agent reports passing tests and supplies commit, pull-request and changed-file evidence. This does not independently verify CI or inspect the repository diff. Turn this off to review every completion manually.</small></span></label>
           </div>
-          <div className="developer-progress"><div><span>Delivery progress</span><strong>{progress}%</strong></div><div className="developer-progress-track"><i style={{ width: progress + "%" }} /></div></div>
+          </details><div className="developer-progress"><div><span>Delivery progress</span><strong>{progress}%</strong></div><div className="developer-progress-track"><i style={{ width: progress + "%" }} /></div></div>
           <div className="developer-metrics">
             <div><span>Tasks accepted</span><strong>{completedTasks}/{tasks.length}</strong></div>
             <div><span>Goke AI spend</span><strong>${gokeSpend.toFixed(4)}</strong></div>
@@ -503,31 +547,7 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
             <div><span>Budget remaining</span><strong>${Math.max(0, budgetLimit - totalSpend).toFixed(2)}</strong></div>
           </div>
           {isAdmin && <form className="developer-budget-form" onSubmit={saveBudget}><label>Project budget (USD)<input type="number" min="0.01" step="0.01" value={budgetDraft || String(selectedProject.budget_limit_usd)} onChange={(e) => setBudgetDraft(e.target.value)} /></label><button className="button ghost small">Update budget</button></form>}
-          <small className="developer-footnote">Goke AI spend uses recorded model token-price estimates where pricing is available. External coding-agent spend is reported by the connected agent and is not provider-verified without a billing integration. Both count toward the project budget; a budget pause prevents new task claims.</small>
-        </section>
-
-        <section className="panel developer-connect">
-          <div className="panel-heading"><div><div className="eyebrow">CONNECT A CODING AGENT</div><h3>Give your coding agent the Goke task channel</h3></div><KeyRound size={18} /></div>
-          <p className="muted">Create a project-only credential. It cannot access another workspace. Keep it in your local environment, never commit it to the repository.</p>
-          {isAdmin && <><div className="developer-connector-form"><label>Agent<select value={connectorProvider} onChange={(e) => setConnectorProvider(e.target.value as Provider)}><option value="opencode">OpenCode</option><option value="codex">Codex</option><option value="claude_code">Claude Code</option><option value="other">Other MCP client</option></select></label><label>Connection label<input value={connectorLabel} onChange={(e) => setConnectorLabel(e.target.value)} /></label><button className="button dark" disabled={saving} onClick={() => void connectAgent()}><KeyRound size={14} /> {saving ? "Creating…" : "Create project token"}</button></div><label className="developer-access-scope"><input type="checkbox" checked={connectorWriteAccess} disabled={saving} onChange={(event) => setConnectorWriteAccess(event.target.checked)} /><span><strong>Allow task and workflow writes</strong><small>When enabled, this coding agent can submit plans, claim ready tasks, report progress and results, request plan changes, and report project spend. Read-only access remains available without this permission.</small></span></label></>}
-          {newToken && <div className="developer-token-box"><div className="eyebrow">ONE-TIME TOKEN · SAVE IT NOW</div><code>{newToken}</code><button className="button ghost small" onClick={() => void copyText(newToken)}><Copy size={14} /> Copy token</button><p className="muted">Permissions: {newTokenScopes.includes("tasks:write") ? "project read + task and workflow writes." : "read-only project access."} This token is shown once. Goke stores only its SHA-256 hash. You can revoke this connector from the active access list below.</p><div className="developer-config"><div className="developer-config-heading"><strong>{statusLabel(tokenProvider)}</strong><button className="button ghost small" onClick={() => void copyText(config)}><Copy size={13} /> Copy setup</button></div><pre>{config}</pre></div></div>}
-          <div className="developer-setup-note"><ShieldCheck size={15} /><span>Use <code>GOKE_AGENTFLOW_TOKEN</code> as a local environment variable. The MCP server exposes project context, task claim/progress/result, plan-change requests and external spend reporting.</span></div>
-        </section>
-
-        <section className="panel developer-connectors">
-          <div className="panel-heading"><div><div className="eyebrow">PROJECT ACCESS</div><h3>Connected coding agents</h3></div><span className="count-pill">{connectors.filter((item) => !item.revoked_at).length} active</span></div>
-          {connectors.length ? connectors.map((item) => <div className="developer-event" key={item.id}>
-            <span className="developer-event-icon"><KeyRound size={15} /></span>
-            <div className="grow"><strong>{item.label} · {statusLabel(item.provider)}</strong><small>{item.token_prefix}… · {item.scopes?.includes("tasks:write") ? "Read + workflow writes" : "Read-only"} · Created {dateLabel(item.created_at)} · {item.last_used_at ? "Last used " + dateLabel(item.last_used_at) : "Not used yet"}</small></div>
-            {item.revoked_at ? <span className="developer-status rejected">Revoked</span> : isAdmin && <button className="button danger-outline small" disabled={saving} onClick={async () => {
-              if (!window.confirm("Revoke this project token? The connected coding agent will lose access immediately.")) return;
-              setSaving(true);
-              const { data, error } = await supabase.functions.invoke("agentflow-developer-mcp", { body: { action: "revoke_token", organizationId, projectId: selectedProject.id, tokenId: item.id } });
-              if (error || data?.error) setNotice(data?.error || "Token could not be revoked.");
-              else { setNotice("Project token revoked."); await load(true); }
-              setSaving(false);
-            }}>Revoke</button>}
-          </div>) : <div className="developer-subempty">No coding-agent tokens have been created for this project.</div>}
+          <small className="developer-footnote">AI costs are estimates. External spend is reported by your coding agent.</small>
         </section>
 
         <section className="panel developer-tasks">
