@@ -60,4 +60,7 @@
   .skill-line small{display:block;margin:4px 0}
   .client-picker button{padding:8px;font-size:12px}
   .studio-link .developer-event{flex-wrap:wrap}
-}
+.developer-connector-grid{overflow-x:auto;overflow-y:hidden}
+.library-row summary:focus-within{outline:2px solid #3872e2;outline-offset:2px;border-radius:inherit}
+.access-label{border-radius:999px}
+
