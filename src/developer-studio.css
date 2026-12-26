@@ -67,6 +67,10 @@
 .developer-summary-top,.developer-task-title,.developer-task-meta{min-width:0;flex-wrap:wrap}
 .developer-task-content,.developer-approval,.developer-event{min-width:0;overflow-wrap:anywhere}
 .developer-task-content p,.developer-approval p{overflow-wrap:anywhere}
+.developer-tasks .developer-task{display:grid;grid-template-columns:auto minmax(0,1fr)}
+.developer-task>details{grid-column:2;overflow-wrap:anywhere;font-size:.9rem}
+.developer-task>details summary{cursor:pointer;font-weight:600}
+.developer-task>details .button,.developer-tasks .developer-subempty .button{display:block;margin-top:10px;white-space:normal;height:auto}
 @media(max-width:760px){
   .developer-catalog .developer-skill-grid{grid-template-columns:1fr}
   .developer-catalog .developer-connector-grid{grid-template-columns:1fr}

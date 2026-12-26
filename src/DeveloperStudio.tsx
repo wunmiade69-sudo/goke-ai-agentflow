@@ -13,6 +13,7 @@ type Project = {
   goke_agent_id?: string | null; coach_conversation_id?: string | null;
   goke_spend_usd: number; reported_external_spend_usd: number; enabled_skills?: string[]; created_at: string;
 };
+import { planRows } from './planRows';
 type Task = {
   id: string; project_id: string; phase: number; title: string; description: string;
   acceptance_criteria: unknown; dependency_task_ids: string[]; priority: string; status: string;
@@ -148,7 +149,7 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
   }, [load]);
 
   async function generateProjectPlan(project: Project, selectedAgentId: string) {
-    const agent = agents.find((item) => item.id === selectedAgentId) ?? agents[0];
+    const agent = agents.find((item) => item.id === selectedAgentId);
     if (!agent) throw new Error("Create and activate a Goke AI agent before asking Goke to plan this project.");
     const prompt = [
       "Act as Goke's senior software architect and project delivery lead.",
@@ -169,33 +170,33 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
     const jsonMatch = raw.match(/\{[\s\S]*\}/);
     if (!jsonMatch) throw new Error("Goke replied, but the plan was not valid JSON. The project was saved; try generating the plan again.");
     const parsed = JSON.parse(jsonMatch[0]);
-    const planned: any[] = [];
-    for (const phase of Array.isArray(parsed.phases) ? parsed.phases : []) {
-      for (const item of Array.isArray(phase.tasks) ? phase.tasks : []) planned.push({ ...item, phase: Number(phase.phase) || 1 });
-    }
-    if (!planned.length) throw new Error("Goke returned an empty task plan. Edit the brief and try again.");
-    const ids: string[] = [];
-    for (let index = 0; index < planned.length; index++) {
-      const item = planned[index];
-      const depends = Array.isArray(item.depends_on) ? item.depends_on.map((n: unknown) => ids[Number(n)]).filter(Boolean) : [];
-      const { data: saved, error: insertError } = await supabase.from("developer_tasks").insert({
-        organization_id: organizationId, project_id: project.id, phase: Number(item.phase) || 1,
-        title: String(item.title ?? "Implementation task").slice(0, 180),
-        description: String(item.description ?? "").slice(0, 8000),
-        acceptance_criteria: Array.isArray(item.acceptance_criteria) ? item.acceptance_criteria : [],
-        dependency_task_ids: depends,
-        priority: ["low", "medium", "high", "critical"].includes(item.priority) ? item.priority : "medium",
-        status: "ready"
-      }).select("id").single();
-      if (insertError || !saved) throw new Error("The plan was generated, but one task could not be saved. Refresh and check the saved tasks before retrying.");
-      ids.push(saved.id);
-    }
+    const planned = planRows(parsed.phases, organizationId, project.id);
+    const { data: existing, error: checkError } = await supabase.from('developer_tasks').select('id').eq('project_id', project.id).limit(1);
+    if (checkError || existing?.length) throw new Error('Could not confirm an empty board. Refresh and check existing tasks.');
+    const { error: insertError } = await supabase.from('developer_tasks').insert(planned);
+    if (insertError) throw new Error('Could not confirm the plan was saved. Refresh before retrying.');
     const { data: latestProject } = await supabase.from("developer_projects").select("status,budget_limit_usd,goke_spend_usd,reported_external_spend_usd")
       .eq("id", project.id).eq("organization_id", organizationId).maybeSingle();
     const totalSpend = Number(latestProject?.goke_spend_usd ?? 0) + Number(latestProject?.reported_external_spend_usd ?? 0);
     const projectStatus = latestProject?.status === "budget_paused" || totalSpend >= Number(latestProject?.budget_limit_usd ?? project.budget_limit_usd) ? "budget_paused" : "ready";
-    await supabase.from("developer_projects").update({ status: projectStatus, updated_at: new Date().toISOString() }).eq("id", project.id);
+    const { error: statusError } = await supabase.from("developer_projects").update({ status: projectStatus, updated_at: new Date().toISOString() }).eq("id", project.id).eq('status','planning');
+    if (statusError) throw new Error('Tasks saved, but project status could not be updated. Refresh to review.');
     return { count: planned.length, summary: String(parsed.summary ?? "") };
+  }
+
+  async function retryPlan(project: Project) {
+    if (!isAdmin || saving || !project.goke_agent_id || project.status !== 'planning') return;
+    setSaving(true);
+    setNotice('Generating a plan with Goke…');
+    try {
+      const result = await generateProjectPlan(project, project.goke_agent_id);
+      setNotice(`Goke generated ${result.count} tasks. ${result.summary}`);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Unable to generate the plan.');
+    } finally {
+      setSaving(false);
+      await load(true);
+    }
   }
 
   async function createProject(event: FormEvent<HTMLFormElement>) {
@@ -225,6 +226,7 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
       setFormOpen(false); setProjectName(""); setRepositoryUrl(""); setBrief(""); setInstructions("");
       await load(true);
     } catch (planError) {
+      setFormOpen(false);
       setNotice(planError instanceof Error ? planError.message : "Project saved, but Goke could not finish the plan.");
     }
     setSaving(false);
@@ -533,7 +535,25 @@ export default function DeveloperStudio({ organizationId, userId, role }: { orga
           {tasks.length ? tasks.map((task) => <article className="developer-task" key={task.id}>
             <div className="developer-task-status">{task.status === "accepted" ? <CheckCircle2 size={17} /> : task.status === "needs_human_review" || task.status === "review_pending" ? <AlertTriangle size={17} /> : task.status === "blocked" ? <XCircle size={17} /> : <Clock3 size={17} />}</div>
             <div className="developer-task-content"><div className="developer-task-title"><strong>{task.title}</strong><span className={"developer-status " + task.status}>{statusLabel(task.status)}</span></div><p>{task.description}</p><div className="developer-task-meta"><span>Phase {task.phase}</span><span>{statusLabel(task.priority)} priority</span>{task.assigned_agent && <span>Assigned to {task.assigned_agent}</span>}{task.tests_passed !== null && <span>Tests {task.tests_passed ? "passed" : "failed"}</span>}</div>{task.progress_percent > 0 && <div className="developer-task-progress"><i style={{ width: task.progress_percent + "%" }} /></div>}{task.pull_request_url && <a href={task.pull_request_url} target="_blank" rel="noreferrer">Open pull request ↗</a>}{task.risk_flags?.length > 0 && <small className="developer-risk">Review flags: {task.risk_flags.join(", ")}</small>}</div>
-          </article>) : <div className="developer-subempty">No tasks yet. Generate a plan with Goke or add a task manually.</div>}
+            {task.project_id === selectedProject.id && <details>
+              <summary>Task details</summary>
+              {Array.isArray(task.acceptance_criteria) && <ul>{task.acceptance_criteria.map((c,i) => <li key={i}>{String(c)}</li>)}</ul>}
+              {task.dependency_task_ids?.map(id => {
+                const dep = tasks.find(t => t.id === id);
+                return <p key={id}>Requires: {dep ? `${dep.title} (${statusLabel(dep.status)})` : 'Unavailable'}</p>;
+              })}
+              {task.result_summary && <p>{task.result_summary}</p>}
+              {task.test_summary && <p>Tests: {task.test_summary}</p>}
+              {isAdmin && task.status === 'ready' && <button className="button ghost small" onClick={() => void copyText([
+                `Use Goke MCP get_project_context and list_project_tasks. Verify project ${selectedProject.id} and task ${task.id}.`,
+                `Respect dependencies, budget and approvals. Call claim_next_task with task_id ${task.id}. Only implement if this exact task is returned. Otherwise stop and report the blocker.`,
+                task.title, task.description, `Acceptance criteria: ${JSON.stringify(task.acceptance_criteria)}`,
+                'Run tests and submit_task_result with changed files, test evidence, commit and PR. Leave merging and deployment to the owner.'
+              ].join('\n'))}>Copy coding-agent handoff</button>}
+            </details>}
+          </article>) : <div className="developer-subempty">No tasks yet.
+            {isAdmin && selectedProject.status === 'planning' && selectedProject.goke_agent_id && <button className="button ghost small" disabled={saving || loading} onClick={() => void retryPlan(selectedProject)}>Generate plan with Goke</button>}
+          </div>}
           {isAdmin && <form className="developer-add-task" onSubmit={addTask}><input value={newTaskTitle} onChange={(e) => setNewTaskTitle(e.target.value)} placeholder="Add a manual task…" minLength={2} required /><input value={newTaskDescription} onChange={(e) => setNewTaskDescription(e.target.value)} placeholder="Implementation notes (optional)" /><button className="button ghost small"><Plus size={14} /> Add task</button></form>}
         </section>
 
