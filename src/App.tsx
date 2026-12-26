@@ -224,7 +224,7 @@ function validateChannelSetupDraft(draft: ChannelSetupDraft, hasActiveAgent: boo
     const ids = draft.operatorTelegramUserIds.split(',').map((value) => value.trim()).filter(Boolean);
     if (ids.length > 20) {
       errors.operatorTelegramUserIds = 'Add no more than 20 authorised operator IDs.';
-    } else if (ids.some((value) => !/^\\d{1,30}$/.test(value))) {
+    } else if (ids.some((value) => !/^[0-9]{1,30}$/.test(value))) {
       errors.operatorTelegramUserIds = 'Use numeric Telegram user IDs only, separated by commas.';
     } else if (new Set(ids).size !== ids.length) {
       errors.operatorTelegramUserIds = 'Remove duplicate Telegram user IDs.';
@@ -236,8 +236,8 @@ function validateChannelSetupDraft(draft: ChannelSetupDraft, hasActiveAgent: boo
     else if (draft.accessToken.trim().length > 4000) errors.accessToken = 'The access token is too long.';
     if (!draft.appSecret.trim()) errors.appSecret = 'Enter the Meta app secret.';
     else if (draft.appSecret.trim().length > 500) errors.appSecret = 'The app secret is too long.';
-    if (!/^\\d{1,100}$/.test(draft.phoneNumberId.trim())) errors.phoneNumberId = 'Enter the numeric Phone Number ID from Meta.';
-    if (!/^\\d{1,100}$/.test(draft.wabaId.trim())) errors.wabaId = 'Enter the numeric WhatsApp Business Account ID from Meta.';
+    if (!/^[0-9]{1,100}$/.test(draft.phoneNumberId.trim())) errors.phoneNumberId = 'Enter the numeric Phone Number ID from Meta.';
+    if (!/^[0-9]{1,100}$/.test(draft.wabaId.trim())) errors.wabaId = 'Enter the numeric WhatsApp Business Account ID from Meta.';
   }
 
   return errors;
@@ -1812,10 +1812,10 @@ export default function App() {
     try {
       const { data, error: messageError } = await supabase.from('messages')
         .select('id,role,content,created_at,provider,direction,delivery_status,metadata').eq('conversation_id', item.id).eq('organization_id', org?.id)
-        .order('created_at', { ascending: true });
+        .order('created_at', { ascending: false });
       if (requestId !== conversationLoadSequenceRef.current) return;
       if (messageError) setConversationLoadError(friendlyError(messageError, 'We could not load this conversation. Please try again.'));
-      else setMessages(data ?? []);
+      else setMessages((data ?? []).reverse());
     } catch (loadError) {
       if (requestId === conversationLoadSequenceRef.current) {
         setConversationLoadError(friendlyError(loadError, 'We could not load this conversation. Please try again.'));
@@ -2015,8 +2015,9 @@ export default function App() {
           .select('role,content,created_at,metadata')
           .eq('organization_id', org.id).eq('conversation_id', candidate.id)
           .in('role', ['user', 'assistant'])
-          .order('created_at', { ascending: true }).limit(150);
+          .order('created_at', { ascending: false }).limit(150);
         if (rowError || !rows?.length) continue;
+        rows.reverse();
         let matchingUserIndex = -1;
         for (let index = rows.length - 1; index >= 0; index -= 1) {
           const row = rows[index];
@@ -2027,9 +2028,9 @@ export default function App() {
           }
         }
         const savedReply = matchingUserIndex >= 0
-          ? rows.slice(matchingUserIndex + 1).find((row: any) => row.role === 'assistant')
+          ? rows[matchingUserIndex + 1]
           : null;
-        if (!savedReply) continue;
+        if (savedReply?.role !== 'assistant') continue;
 
         setChatConversationId(candidate.id);
         setChatMessages(rows.map((row: any) => ({
@@ -2059,13 +2060,13 @@ export default function App() {
     setChatBusy(true); setChatError(''); setChatFailureCode('');
     const { data, error: messageError } = await supabase.from('messages')
       .select('role,content').eq('organization_id', org.id).eq('conversation_id', item.id)
-      .in('role', ['user', 'assistant']).order('created_at', { ascending: true }).limit(100);
+      .in('role', ['user', 'assistant']).order('created_at', { ascending: false }).limit(100);
     if (messageError) {
       setChatError(friendlyError(messageError, 'We could not reopen this chat. Please try again.'));
       setChatBusy(false); return;
     }
     setChatConversationId(item.id); setChatProviderNotice('');
-    setChatMessages((data ?? []).filter((row: any) => row.role === 'user' || row.role === 'assistant').map((row: any) => ({ role: row.role, content: String(row.content ?? '') })));
+    setChatMessages((data ?? []).reverse().map((row: any) => ({ role: row.role, content: String(row.content ?? '') })));
     setChatSources([]); setChatSearchQueries([]); setChatSearchSuggestionHtml('');
     setChatRetryMessage(''); setChatRetryable(false); setChatDraft('');
     setChatBusy(false);

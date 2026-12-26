@@ -29,3 +29,8 @@ test('history cannot skip a correction and resurrect an obsolete choice', () => 
   const turns = [{content:'Use SQLite'}, {content:'Switch to Postgres'.padEnd(1200)}, ...recent];
   assert.deepEqual(trim(turns).map(t => t.content.length), [3500, 3500]);
 });
+test('profit report respects the selected historical month', () => {
+  const month = new Function('requestedMonth', block('const monthStart =', 'const { data: report, error }') + 'return monthStart;');
+  assert.equal(month('2022-02-01'), '2022-02-01');
+  assert.equal(month('2022-13-01'), month(''));
+});

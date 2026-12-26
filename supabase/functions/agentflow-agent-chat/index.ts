@@ -605,7 +605,7 @@ const authenticatedHandler = withSupabase({ auth: 'user' }, async (req, ctx): Pr
       .select('user_id').eq('user_id', user.id).maybeSingle();
     if (!platformAdmin) return json({ error: 'Only a platform administrator can view platform revenue and AI cost reporting.' }, 403);
     const requestedMonth = typeof (input as any).monthStart === 'string' ? String((input as any).monthStart) : '';
-    const monthStart = /^\\d{4}-\\d{2}-01$/.test(requestedMonth)
+    const monthStart = /^[0-9]{4}-(?:0[1-9]|1[0-2])-01$/.test(requestedMonth)
       ? requestedMonth
       : new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1)).toISOString().slice(0, 10);
     const { data: report, error } = await ctx.supabaseAdmin.rpc('platform_profit_summary', {
